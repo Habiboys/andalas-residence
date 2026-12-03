@@ -251,6 +251,15 @@ export type WorkflowProps = {
     programs: Program[];
     buildings: Building[];
     masterHousingUrl: string | null;
+    pricingUrl?: string | null;
+    periodsUrl?: string | null;
+    activePeriod?: {
+        id: string;
+        nama_periode: string;
+        angkatan_maba?: number | string | null;
+        tanggal_mulai?: string | null;
+        tanggal_selesai?: string | null;
+    } | null;
     policyCatalog: Record<
         string,
         Array<{ id: string; name: string; rates: Rate[]; issue: string | null }>
@@ -265,6 +274,17 @@ export type WorkflowProps = {
     invoiceGroups: InvoiceGroupItem[];
     publicStays?: PublicStay[];
 };
+
+export const ALWAYS_OPEN_CATEGORIES = [
+    'international',
+    'summer_course',
+    'non_student',
+] as const;
+
+export const DOCUMENT_EXEMPT_CATEGORIES = [
+    'summer_course',
+    'non_student',
+] as const;
 
 export const CATEGORY_LABELS: Record<string, string> = {
     local_non_kipk: 'Lokal non-KIP-K',

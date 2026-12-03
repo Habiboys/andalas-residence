@@ -53,10 +53,11 @@ class PublicStayApplicationController extends Controller
         $result = [];
 
         foreach (['non_student', 'summer_course'] as $category) {
-            $policy = ResidencePolicy::where('category', $category)
-                ->whereNotNull('published_at')
-                ->latest('version')
-                ->first();
+            $policy = $policyService->ensureAlwaysOpenPolicy($category)
+                ?? ResidencePolicy::where('category', $category)
+                    ->whereNotNull('published_at')
+                    ->latest('version')
+                    ->first();
 
             $deadline = $policy ? $policyService->registrationDeadline($policy) : null;
             $isOpen = $policy !== null && (bool) ($policy->settings['open'] ?? false) && ! ($deadline?->isPast() ?? false);
@@ -169,7 +170,19 @@ class PublicStayApplicationController extends Controller
 
             $period = Periode::where('status', 'aktif')->lockForUpdate()->first();
             if (! $period) {
-                throw ValidationException::withMessages(['periode' => 'Belum ada periode hunian aktif yang dibuka oleh pengelola.']);
+                $year = (int) now()->format('Y');
+                $period = Periode::firstOrCreate(
+                    ['nama_periode' => $year.'/'.($year + 1)],
+                    [
+                        'status' => 'aktif',
+                        'angkatan_maba' => $year,
+                        'tanggal_mulai' => today()->toDateString(),
+                        'tanggal_selesai' => today()->addYear()->toDateString(),
+                    ],
+                );
+                if ($period->status !== 'aktif') {
+                    $period->update(['status' => 'aktif']);
+                }
             }
 
             $policy = $policyService->current($data['kind']);

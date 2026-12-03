@@ -6,9 +6,9 @@ use App\Http\Controllers\RolePageController;
 use Illuminate\Support\Facades\Route;
 
 $pages = [
-    'mahasiswa' => ['dashboard', 'registration', 'data-hunian', 'detail-kamar', 'tagihan', 'checkout', 'bebas-asrama', 'perizinan', 'jadwal', 'absensi', 'lapor-kerusakan'],
-    'admin' => ['residence-management', 'invoices', 'dashboard', 'registration-review', 'mahasiswa', 'verifikasi-pembayaran', 'penempatan-kamar', 'pemetaan-kamar', 'kelola-bangunan', 'kelola-aset', 'approval-bebas-asrama', 'keuangan', 'kelola-profil', 'kelola-informasi', 'kelola-program', 'kelola-testimoni', 'jadwal-kegiatan', 'penilaian-teknisi', 'stok-aset', 'perizinan'],
-    'admin_layanan' => ['residence-management', 'invoices', 'dashboard', 'mahasiswa', 'registration-review', 'verifikasi-pembayaran', 'penempatan-kamar', 'approval-bebas-asrama', 'keuangan', 'jadwal-kegiatan'],
+    'mahasiswa' => ['dashboard', 'registration', 'data-hunian', 'detail-kamar', 'tagihan', 'checkout', 'perizinan', 'jadwal', 'absensi', 'lapor-kerusakan'],
+    'admin' => ['residence-management', 'invoices', 'dashboard', 'registration-review', 'mahasiswa', 'verifikasi-pembayaran', 'penempatan-kamar', 'pemetaan-kamar', 'kelola-bangunan', 'kelola-aset', 'keuangan', 'kelola-profil', 'kelola-informasi', 'kelola-program', 'kelola-testimoni', 'jadwal-kegiatan', 'penilaian-teknisi', 'stok-aset', 'perizinan'],
+    'admin_layanan' => ['residence-management', 'invoices', 'dashboard', 'mahasiswa', 'registration-review', 'verifikasi-pembayaran', 'penempatan-kamar', 'keuangan', 'jadwal-kegiatan'],
     'fasilitator' => ['dashboard', 'jadwal-kegiatan', 'pemetaan-kamar', 'monitoring-kamar', 'checkout-approval', 'perizinan', 'kelola-aset'],
     'go' => ['dashboard', 'pemetaan-kamar', 'monitoring-kamar', 'checkout-inspection'],
     'admin_aset' => ['dashboard', 'pemetaan-kamar', 'kelola-bangunan', 'kelola-aset', 'stok-aset'],
@@ -60,7 +60,6 @@ $componentAliases = [
     'admin_layanan.mahasiswa' => 'admin/data-mahasiswa',
     'admin_layanan.verifikasi-pembayaran' => 'admin/verifikasi-pembayaran',
     'admin_layanan.penempatan-kamar' => 'admin/penempatan-kamar',
-    'admin_layanan.approval-bebas-asrama' => 'admin/approval-bebas-asrama',
     'admin_aset.pemetaan-kamar' => 'admin/pemetaan-kamar',
     'fasilitator.pemetaan-kamar' => 'admin/pemetaan-kamar',
     'go.pemetaan-kamar' => 'admin/pemetaan-kamar',
@@ -89,7 +88,6 @@ foreach ($pages as $role => $rolePages) {
                 'admin_layanan.mahasiswa' => 'data-mahasiswa',
                 'admin_layanan.verifikasi-pembayaran' => 'verifikasi-pembayaran',
                 'admin_layanan.penempatan-kamar' => 'penempatan-kamar',
-                'admin_layanan.approval-bebas-asrama' => 'approval-bebas-asrama',
                 'admin_aset.pemetaan-kamar' => 'pemetaan-kamar',
                 'admin_aset.kelola-bangunan' => 'kelola-bangunan',
                 'admin_aset.kelola-aset' => 'kelola-aset',

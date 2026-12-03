@@ -33,19 +33,55 @@ class PlaceResidenceRegistration
             throw ValidationException::withMessages(['kamar_id' => 'Kamar sedang dalam pemeliharaan.']);
         }
 
-        $hasActivePlacement = PenempatanKamar::query()
+        $existingPlacement = PenempatanKamar::query()
             ->where('mahasiswa_id', $registration->student_profile_id)
             ->where('status', 'aktif')
             ->lockForUpdate()
-            ->exists();
+            ->first();
 
-        if ($hasActivePlacement) {
-            throw ValidationException::withMessages(['kamar_id' => 'Mahasiswa sudah memiliki penempatan aktif.']);
+        if ($existingPlacement !== null) {
+            if ($existingPlacement->periode_id === $registration->periode_id) {
+                throw ValidationException::withMessages(['kamar_id' => 'Mahasiswa sudah memiliki penempatan aktif.']);
+            }
+
+            if ($existingPlacement->kamar_id === $room->id) {
+                $existingPlacement->update([
+                    'periode_id' => $registration->periode_id,
+                    'tanggal_mulai' => $registration->starts_at ?? now()->toDateString(),
+                    'tanggal_selesai' => $registration->ends_at,
+                    'diproses_oleh' => $officerId,
+                ]);
+                $registration->studentProfile()->update(['periode_id' => $registration->periode_id]);
+
+                return $existingPlacement;
+            }
+
+            // Transitioning from previous academic year to a different building/room: close old placement and refresh old room capacity.
+            $oldRoomId = $existingPlacement->kamar_id;
+            $existingPlacement->update([
+                'status' => 'berakhir',
+                'tanggal_selesai' => now()->toDateString(),
+                'relocated_at' => now(),
+            ]);
+            if ($oldRoomId && $oldRoomId !== $room->id) {
+                $oldRoom = Kamar::query()->lockForUpdate()->find($oldRoomId);
+                if ($oldRoom !== null && $oldRoom->status !== 'maintenance') {
+                    $oldActive = PenempatanKamar::where('kamar_id', $oldRoom->id)->where('status', 'aktif')->count();
+                    $oldHeld = app(RoomReservations::class)->count($oldRoom, $registration->id);
+                    $oldTotal = $oldActive + $oldHeld;
+                    $oldRoom->update(['status' => match (true) {
+                        $oldTotal === 0 => 'kosong',
+                        $oldTotal >= $oldRoom->kapasitas => 'penuh',
+                        default => 'terisi_sebagian',
+                    }]);
+                }
+            }
         }
 
         $occupancy = PenempatanKamar::query()
             ->where('kamar_id', $room->id)
             ->where('status', 'aktif')
+            ->where('mahasiswa_id', '!=', $registration->student_profile_id)
             ->lockForUpdate()
             ->count();
 

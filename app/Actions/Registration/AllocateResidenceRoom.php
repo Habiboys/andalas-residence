@@ -23,12 +23,17 @@ class AllocateResidenceRoom
                 return;
             }
             $buildings = $r->policy->settings['building_ids'];
-            if ($selectedRoom && $r->policy->category === 'local_non_kipk' && ! app(ResidencePolicyService::class)->catalog($r->policy, $r->studentProfile)->contains('id', $selectedRoom)) {
+            $currentActiveRoomId = $r->studentProfile->penempatanKamar()
+                ->where('status', 'aktif')
+                ->where('periode_id', '!=', $r->periode_id)
+                ->value('kamar_id');
+            $isKeepingCurrentRoom = $selectedRoom !== null && $currentActiveRoomId !== null && $selectedRoom === $currentActiveRoomId;
+            if ($selectedRoom && ! $isKeepingCurrentRoom && $r->policy->category === 'local_non_kipk' && ! app(ResidencePolicyService::class)->catalog($r->policy, $r->studentProfile)->contains('id', $selectedRoom)) {
                 throw ValidationException::withMessages(['preferences' => 'Kamar tidak tersedia pada lantai prioritas yang dibuka.']);
             }
             foreach ($buildings as $buildingId) {
                 Gedung::whereKey($buildingId)->lockForUpdate()->firstOrFail();
-                $rooms = Kamar::with('lantai.gedung')->whereHas('lantai', fn ($q) => $q->where('gedung_id', $buildingId)->where('booking_open', true))
+                $rooms = Kamar::with('lantai.gedung')->whereHas('lantai', fn ($q) => $q->where('gedung_id', $buildingId)->when(! $isKeepingCurrentRoom, fn ($floors) => $floors->where('booking_open', true)))
                     ->when($selectedRoom, fn ($q) => $q->whereKey($selectedRoom))->where('status', '!=', 'maintenance')->lockForUpdate()->get()
                     ->sortBy(fn (Kamar $room): array => [$room->lantai->booking_priority, $room->lantai->nomor_lantai, $room->nomor_kamar, $room->id]);
                 foreach ($rooms as $room) {
@@ -45,7 +50,12 @@ class AllocateResidenceRoom
                         if (! RoomEligibility::allowsType($room->lantai->gedung, $room->tipe_kamar, $room->kapasitas)) {
                             continue;
                         }
-                        $occupied = count($room->penempatanKamar()->where('status', 'aktif')->lockForUpdate()->get(['id'])->all());
+                        $occupied = count($room->penempatanKamar()
+                            ->where('status', 'aktif')
+                            ->where('mahasiswa_id', '!=', $r->student_profile_id)
+                            ->lockForUpdate()
+                            ->get(['id'])
+                            ->all());
                         $held = app(RoomReservations::class)->count($room, $r->id);
                         if ($occupied + $held >= $room->kapasitas || ($isFullRoomBasis && $occupied + $held > 0)) {
                             continue;

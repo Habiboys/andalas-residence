@@ -1,11 +1,23 @@
 import * as workflow from '@/actions/App/Http/Controllers/ResidenceWorkflowController';
 import { ConfirmDialog } from '@/andalas/components/ui';
 import { formatRupiah } from '@/andalas/lib/format';
-import { router, useForm } from '@inertiajs/react';
+import { Link, router, useForm } from '@inertiajs/react';
+import {
+    ArrowLeft,
+    ArrowRight,
+    Building2,
+    Calendar,
+    Check,
+    CheckCircle2,
+    FileText,
+    ShieldCheck,
+} from 'lucide-react';
 import { useState } from 'react';
 import { WorkflowPanel, fieldInputClass } from './shared';
 import {
+    ALWAYS_OPEN_CATEGORIES,
     CATEGORY_LABELS,
+    DOCUMENT_EXEMPT_CATEGORIES,
     STANDARD_DOC_KINDS,
     formatDocumentLabel,
     type Building,
@@ -16,6 +28,21 @@ import {
 } from './types';
 
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+const RATE_UNIT_LABELS: Record<string, string> = {
+    year: 'Per Tahun',
+    semester: 'Per 6 Bulan',
+    month: 'Per Bulan',
+    day: 'Per Hari',
+};
+
+function isAlwaysOpen(category: string): boolean {
+    return (ALWAYS_OPEN_CATEGORIES as readonly string[]).includes(category);
+}
+
+function isDocumentExempt(category: string): boolean {
+    return (DOCUMENT_EXEMPT_CATEGORIES as readonly string[]).includes(category);
+}
 
 function toWibDate(raw?: string | null): Date | null {
     const trimmed = raw?.trim();
@@ -40,7 +67,10 @@ function toWibInputValue(raw?: string | null): string {
     return new Date(date.getTime() + WIB_OFFSET_MS).toISOString().slice(0, 16);
 }
 
-function isDeadlineExpired(raw?: string | null): boolean {
+function isDeadlineExpired(category: string, raw?: string | null): boolean {
+    if (isAlwaysOpen(category)) {
+        return false;
+    }
     const date = toWibDate(raw);
 
     return date !== null && date.getTime() <= Date.now();
@@ -51,6 +81,9 @@ export default function PoliciesTab({
     policyCatalog,
     policies,
     masterHousingUrl,
+    pricingUrl = null,
+    periodsUrl = null,
+    activePeriod = null,
     templates = [],
 }: {
     buildings: Building[];
@@ -60,24 +93,56 @@ export default function PoliciesTab({
     >;
     policies: Policy[];
     masterHousingUrl: string | null;
+    pricingUrl?: string | null;
+    periodsUrl?: string | null;
+    activePeriod?: {
+        id: string;
+        nama_periode: string;
+        angkatan_maba?: number | string | null;
+        tanggal_mulai?: string | null;
+        tanggal_selesai?: string | null;
+    } | null;
     templates?: TemplateItem[];
 }) {
-    const defaults: Settings = {
-        open: false,
-        documents: ['perjanjian'],
-        building_ids: [],
-        rates: [],
-        month_days: 30,
-        day_basis: 'nights',
-        monthly_allowed: false,
-        registration_deadline: '',
-    };
+    function initialSettingsFor(category: string): Settings {
+        const existing = policies.find(
+            (policy) => policy.category === category,
+        )?.settings;
+        const readyIds = (policyCatalog[category] ?? [])
+            .filter((b) => !b.issue)
+            .map((b) => b.id);
+        const existingReadyIds = (existing?.building_ids ?? []).filter((id) =>
+            readyIds.includes(id),
+        );
+
+        return {
+            open: isAlwaysOpen(category)
+                ? true
+                : Boolean(existing?.open ?? false),
+            documents: isDocumentExempt(category)
+                ? []
+                : existing?.documents && existing.documents.length > 0
+                  ? existing.documents
+                  : ['perjanjian'],
+            building_ids:
+                existingReadyIds.length > 0 ? existingReadyIds : readyIds,
+            rates: existing?.rates ?? [],
+            month_days: existing?.month_days ?? 30,
+            day_basis: existing?.day_basis ?? 'nights',
+            monthly_allowed:
+                existing?.monthly_allowed ??
+                (category === 'asn' || category === 'international'),
+            registration_deadline: isAlwaysOpen(category)
+                ? ''
+                : (existing?.registration_deadline ?? ''),
+        };
+    }
+
     const firstCategory = 'local_non_kipk';
+    const [wizardStep, setWizardStep] = useState<number>(1);
     const form = useForm({
         category: firstCategory,
-        settings:
-            policies.find((policy) => policy.category === firstCategory)
-                ?.settings ?? defaults,
+        settings: initialSettingsFor(firstCategory),
     });
     const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
     const [deletingTemplate, setDeletingTemplate] =
@@ -85,39 +150,95 @@ export default function PoliciesTab({
     const [templateBusy, setTemplateBusy] = useState<string | null>(null);
     const [templateError, setTemplateError] = useState<string | null>(null);
 
-    const active = policies.find(
-        (policy) => policy.category === form.data.category,
-    );
+    const category = form.data.category;
+    const alwaysOpen = isAlwaysOpen(category);
+    const docExempt = isDocumentExempt(category);
+    const active = policies.find((policy) => policy.category === category);
     const hasOpenFlag = Boolean(active?.published_at && active.settings.open);
     const activeExpired =
         hasOpenFlag &&
-        isDeadlineExpired(active?.settings.registration_deadline);
-    const isOpen = hasOpenFlag && !activeExpired;
-    const catalog = policyCatalog[form.data.category] ?? [];
+        isDeadlineExpired(category, active?.settings.registration_deadline);
+    const isOpen = (hasOpenFlag || alwaysOpen) && !activeExpired;
+
+    const catalog = policyCatalog[category] ?? [];
     const ready = catalog.filter((building) => !building.issue);
     const blocked = catalog.filter((building) => building.issue);
     const policyCategories = Object.entries(CATEGORY_LABELS).filter(
-        ([category]) => category !== 'postgraduate',
+        ([catKey]) => catKey !== 'postgraduate',
     );
 
-    const selectedDocs = form.data.settings.documents.filter(Boolean);
+    const selectedBuildingIds =
+        form.data.settings.building_ids.length > 0
+            ? form.data.settings.building_ids.filter((id) =>
+                  ready.some((b) => b.id === id),
+              )
+            : ready.map((b) => b.id);
+
+    const selectedDocs = docExempt
+        ? []
+        : form.data.settings.documents.filter(Boolean);
     const extraCustomDocs = selectedDocs.filter(
         (kind) => !STANDARD_DOC_KINDS.some((std) => std.key === kind),
     );
-    const templateKinds = Array.from(new Set([...selectedDocs, 'perjanjian']));
+    const templateKinds = docExempt
+        ? []
+        : Array.from(new Set([...selectedDocs, 'perjanjian']));
 
-    function selectCategory(category: string) {
+    const wizardSteps = [
+        {
+            number: 1,
+            title: 'Kategori & Jadwal',
+            subtitle: 'Pilih jalur & periode',
+            icon: Calendar,
+        },
+        {
+            number: 2,
+            title: 'Gedung & Tarif',
+            subtitle: `${selectedBuildingIds.length} gedung dipilih`,
+            icon: Building2,
+        },
+        {
+            number: 3,
+            title: 'Dokumen & Skema',
+            subtitle: docExempt
+                ? 'Tanpa surat perjanjian'
+                : `${selectedDocs.length} berkas`,
+            icon: FileText,
+        },
+        {
+            number: 4,
+            title: 'Konfirmasi & Buka',
+            subtitle: 'Review & publikasikan',
+            icon: ShieldCheck,
+        },
+    ];
+
+    function selectCategory(nextCategory: string) {
         form.setData({
-            category,
-            settings:
-                policies.find((policy) => policy.category === category)
-                    ?.settings ?? defaults,
+            category: nextCategory,
+            settings: initialSettingsFor(nextCategory),
         });
         form.clearErrors();
         setTemplateError(null);
     }
 
+    function toggleBuilding(buildingId: string, checked: boolean) {
+        const current = new Set(selectedBuildingIds);
+        if (checked) {
+            current.add(buildingId);
+        } else {
+            current.delete(buildingId);
+        }
+        form.setData('settings', {
+            ...form.data.settings,
+            building_ids: Array.from(current),
+        });
+    }
+
     function toggleDocument(kind: string, checked: boolean) {
+        if (docExempt) {
+            return;
+        }
         const current = new Set(selectedDocs);
         if (checked) {
             current.add(kind);
@@ -131,16 +252,24 @@ export default function PoliciesTab({
     }
 
     function changeStatus(open: boolean) {
-        form.transform(({ category, settings }) => ({
-            category,
+        const effectiveOpen = alwaysOpen ? true : open;
+        form.transform(({ category: cat, settings }) => ({
+            category: cat,
             settings: {
-                open,
-                documents: settings.documents.filter(Boolean),
+                open: effectiveOpen,
+                documents: isDocumentExempt(cat)
+                    ? []
+                    : settings.documents.filter(Boolean),
+                building_ids:
+                    selectedBuildingIds.length > 0
+                        ? selectedBuildingIds
+                        : ready.map((b) => b.id),
                 month_days: settings.month_days,
                 day_basis: settings.day_basis,
                 monthly_allowed: settings.monthly_allowed,
-                registration_deadline:
-                    settings.registration_deadline?.trim() || null,
+                registration_deadline: isAlwaysOpen(cat)
+                    ? null
+                    : settings.registration_deadline?.trim() || null,
             },
         }));
         form.post(workflow.policy.url(), {
@@ -170,241 +299,305 @@ export default function PoliciesTab({
 
     return (
         <div className="space-y-5">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                {policyCategories.map(([catKey, catLabel]) => {
-                    const catPolicy = policies.find(
-                        (p) => p.category === catKey,
-                    );
-                    const catHasOpenFlag = Boolean(
-                        catPolicy?.published_at && catPolicy.settings.open,
-                    );
-                    const catExpired =
-                        catHasOpenFlag &&
-                        isDeadlineExpired(
-                            catPolicy?.settings.registration_deadline,
-                        );
-                    const catOpen = catHasOpenFlag && !catExpired;
-                    const catReadyCount = (policyCatalog[catKey] ?? []).filter(
-                        (b) => !b.issue,
-                    ).length;
-                    const selected = form.data.category === catKey;
+            {/* Sequential Wizard Progress Bar */}
+            <div className="border-base-300 bg-base-100 rounded-2xl border p-4 shadow-xs">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <p className="text-primary text-xs font-bold tracking-wider uppercase">
+                            Alur Pengaturan Pendaftaran (4 Tahap Berurutan)
+                        </p>
+                        <p className="text-base-content/70 text-xs">
+                            Kategori aktif:{' '}
+                            <strong>
+                                {CATEGORY_LABELS[category] ?? category}
+                            </strong>{' '}
+                            · Periode:{' '}
+                            <strong>
+                                {activePeriod?.nama_periode ??
+                                    'Otomatis dibuat saat buka'}
+                            </strong>
+                        </p>
+                    </div>
+                    <span
+                        className={`badge badge-sm ${
+                            alwaysOpen
+                                ? 'badge-info'
+                                : isOpen
+                                  ? 'badge-success'
+                                  : activeExpired
+                                    ? 'badge-warning'
+                                    : 'badge-ghost'
+                        }`}
+                    >
+                        {alwaysOpen
+                            ? 'Selalu Dibuka (Setiap Hari)'
+                            : isOpen
+                              ? 'Dibuka'
+                              : activeExpired
+                                ? 'Ditutup (Kedaluwarsa)'
+                                : 'Ditutup'}
+                    </span>
+                </div>
 
-                    return (
-                        <button
-                            key={catKey}
-                            type="button"
-                            onClick={() => selectCategory(catKey)}
-                            className={`rounded-xl border p-4 text-left transition ${
-                                selected
-                                    ? 'border-primary bg-primary/5 ring-primary/20 ring-2'
-                                    : 'border-base-300 bg-base-100 hover:border-primary/50'
-                            }`}
-                        >
-                            <div className="flex items-center justify-between gap-2">
-                                <span
-                                    className={`badge badge-xs ${
-                                        catOpen
-                                            ? 'badge-success'
-                                            : catExpired
-                                              ? 'badge-warning'
-                                              : 'badge-ghost'
+                <ol
+                    className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4"
+                    aria-label="Tahapan pengaturan pendaftaran"
+                >
+                    {wizardSteps.map((s) => {
+                        const isCurrent = wizardStep === s.number;
+                        const isDone = wizardStep > s.number;
+                        return (
+                            <li key={s.number}>
+                                <button
+                                    type="button"
+                                    onClick={() => setWizardStep(s.number)}
+                                    aria-current={
+                                        isCurrent ? 'step' : undefined
+                                    }
+                                    className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
+                                        isCurrent
+                                            ? 'border-primary bg-primary/10 text-primary'
+                                            : isDone
+                                              ? 'border-emerald-300 bg-emerald-50/70 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300'
+                                              : 'border-base-300 bg-base-100 text-base-content/70 hover:border-primary/40'
                                     }`}
                                 >
-                                    {catOpen
-                                        ? 'Dibuka'
-                                        : catExpired
-                                          ? 'Kedaluwarsa'
-                                          : 'Ditutup'}
-                                </span>
-                                {catPolicy?.version ? (
-                                    <span className="text-base-content/50 text-xs">
-                                        v{catPolicy.version}
+                                    <span
+                                        className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                                            isCurrent
+                                                ? 'bg-primary text-primary-content'
+                                                : isDone
+                                                  ? 'bg-emerald-600 text-white'
+                                                  : 'bg-base-200 text-base-content/70'
+                                        }`}
+                                    >
+                                        {isDone ? (
+                                            <Check className="size-3.5" />
+                                        ) : (
+                                            s.number
+                                        )}
                                     </span>
-                                ) : null}
-                            </div>
-                            <p className="mt-2 font-semibold">{catLabel}</p>
-                            <p className="text-base-content/60 mt-1 text-xs">
-                                {catReadyCount} gedung siap dibuka
-                            </p>
-                        </button>
-                    );
-                })}
+                                    <span className="min-w-0">
+                                        <span className="block truncate text-sm font-semibold">
+                                            {s.title}
+                                        </span>
+                                        <span className="block truncate text-xs opacity-75">
+                                            {s.subtitle}
+                                        </span>
+                                    </span>
+                                </button>
+                            </li>
+                        );
+                    })}
+                </ol>
             </div>
 
-            <WorkflowPanel title="Buka / Tutup Pendaftaran">
-                <div className="flex flex-wrap items-end justify-between gap-4">
-                    <label className="block min-w-64 flex-1 space-y-1 text-sm font-medium">
-                        <span>Kategori pendaftaran</span>
-                        <select
-                            className={fieldInputClass}
-                            value={form.data.category}
-                            onChange={(event) =>
-                                selectCategory(event.target.value)
-                            }
-                        >
-                            {policyCategories.map(([category, label]) => (
-                                <option key={category} value={category}>
-                                    {label}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    <div className="bg-base-200/60 border-base-300 rounded-lg border px-4 py-2.5 text-sm">
-                        Status{' '}
-                        <strong
-                            className={
-                                isOpen
-                                    ? 'text-success'
-                                    : activeExpired
-                                      ? 'text-warning'
-                                      : 'text-base-content'
-                            }
-                        >
-                            {isOpen
-                                ? 'Dibuka'
-                                : activeExpired
-                                  ? 'Ditutup (Batas Waktu Berakhir)'
-                                  : 'Ditutup'}
-                        </strong>
-                        {hasOpenFlag &&
-                            active?.settings.registration_deadline && (
-                                <span className="text-base-content/70 block text-xs">
-                                    Batas akhir:{' '}
-                                    {toWibInputValue(
-                                        active.settings.registration_deadline,
-                                    ).replace('T', ' ')}{' '}
-                                    WIB
-                                </span>
-                            )}
-                    </div>
-                </div>
+            {Object.values(form.errors).map((error, index) => (
+                <p
+                    key={index}
+                    role="alert"
+                    className="alert alert-error py-2 text-sm"
+                >
+                    {error}
+                </p>
+            ))}
 
-                {activeExpired && (
-                    <p
-                        role="alert"
-                        className="alert alert-warning py-2 text-sm"
-                    >
-                        Batas waktu pendaftaran jalur ini sudah berakhir
-                        sehingga mahasiswa tidak dapat mendaftar. Perbarui
-                        tanggal batas waktu di bawah lalu klik Perbarui
-                        konfigurasi pembukaan.
-                    </p>
-                )}
-
-                <label className="block max-w-sm space-y-1 text-sm font-medium">
-                    <span>
-                        Batas Waktu Pendaftaran &amp; Penyelesaian Pembayaran
-                        (WIB)
-                    </span>
-                    <input
-                        type="datetime-local"
-                        className={fieldInputClass}
-                        value={toWibInputValue(
-                            form.data.settings.registration_deadline,
+            {/* STEP 1: Kategori & Jadwal */}
+            {wizardStep === 1 && (
+                <WorkflowPanel
+                    title="Tahap 1 — Pilih Kategori & Jadwal Pendaftaran"
+                    subtitle="Pilih kategori hunian yang ingin dikonfigurasi. Untuk Internasional, Summer Course, dan Penyewa Umum pendaftaran selalu terbuka setiap hari tanpa batas waktu."
+                >
+                    <div className="bg-base-200/50 border-base-300 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 text-sm">
+                        <div>
+                            <p className="font-semibold">
+                                Periode Tahun Ajaran Aktif:{' '}
+                                {activePeriod
+                                    ? `${activePeriod.nama_periode}${activePeriod.angkatan_maba ? ` (Angkatan Maba ${activePeriod.angkatan_maba})` : ''}`
+                                    : 'Belum diaktifkan (akan dibuat otomatis saat buka pendaftaran)'}
+                            </p>
+                            {activePeriod?.tanggal_mulai &&
+                                activePeriod?.tanggal_selesai && (
+                                    <p className="text-base-content/70 text-xs">
+                                        Rentang periode:{' '}
+                                        {activePeriod.tanggal_mulai} s.d.{' '}
+                                        {activePeriod.tanggal_selesai}
+                                    </p>
+                                )}
+                        </div>
+                        {periodsUrl && (
+                            <Link
+                                href={periodsUrl}
+                                className="btn btn-xs btn-outline"
+                            >
+                                Kelola Periode Tahun Ajaran
+                            </Link>
                         )}
-                        onChange={(event) =>
-                            form.setData('settings', {
-                                ...form.data.settings,
-                                registration_deadline: event.target.value,
-                            })
-                        }
-                    />
-                    <span className="text-base-content/65 block text-xs font-normal">
-                        Batas waktu penyelesaian pembayaran pendaftar pada jalur
-                        ini otomatis mengikuti batas waktu pendaftaran ini
-                        (WIB).
-                    </span>
-                </label>
-
-                <div className="border-base-300 space-y-3 rounded-xl border p-4">
-                    <div>
-                        <h3 className="font-semibold">Gedung yang siap</h3>
-                        <p className="text-base-content/70 text-sm">
-                            Sistem mengambil kategori penghuni, tipe kamar, dan
-                            tarif dari Gedung &amp; Kamar secara otomatis tanpa
-                            input berulang.
-                        </p>
                     </div>
-                    {ready.length > 0 ? (
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            {ready.map((building) => (
-                                <div
-                                    key={building.id}
-                                    className="bg-base-200/50 border-base-300 space-y-2 rounded-lg border p-3"
+
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        {policyCategories.map(([catKey, catLabel]) => {
+                            const catPolicy = policies.find(
+                                (p) => p.category === catKey,
+                            );
+                            const catAlwaysOpen = isAlwaysOpen(catKey);
+                            const catHasOpenFlag = Boolean(
+                                catPolicy?.published_at &&
+                                catPolicy.settings.open,
+                            );
+                            const catExpired =
+                                catHasOpenFlag &&
+                                isDeadlineExpired(
+                                    catKey,
+                                    catPolicy?.settings.registration_deadline,
+                                );
+                            const catOpen =
+                                (catHasOpenFlag || catAlwaysOpen) &&
+                                !catExpired;
+                            const catReadyCount = (
+                                policyCatalog[catKey] ?? []
+                            ).filter((b) => !b.issue).length;
+                            const selected = category === catKey;
+
+                            return (
+                                <button
+                                    key={catKey}
+                                    type="button"
+                                    onClick={() => selectCategory(catKey)}
+                                    className={`rounded-xl border p-4 text-left transition ${
+                                        selected
+                                            ? 'border-primary bg-primary/5 ring-primary/20 ring-2'
+                                            : 'border-base-300 bg-base-100 hover:border-primary/50'
+                                    }`}
                                 >
                                     <div className="flex items-center justify-between gap-2">
-                                        <span className="font-semibold">
-                                            {building.name}
+                                        <span
+                                            className={`badge badge-xs ${
+                                                catAlwaysOpen
+                                                    ? 'badge-info'
+                                                    : catOpen
+                                                      ? 'badge-success'
+                                                      : catExpired
+                                                        ? 'badge-warning'
+                                                        : 'badge-ghost'
+                                            }`}
+                                        >
+                                            {catAlwaysOpen
+                                                ? 'Selalu Dibuka'
+                                                : catOpen
+                                                  ? 'Dibuka'
+                                                  : catExpired
+                                                    ? 'Kedaluwarsa'
+                                                    : 'Ditutup'}
                                         </span>
-                                        <span className="badge badge-success badge-xs">
-                                            Siap
-                                        </span>
+                                        {catPolicy?.version ? (
+                                            <span className="text-base-content/50 text-xs">
+                                                v{catPolicy.version}
+                                            </span>
+                                        ) : null}
                                     </div>
-                                    {building.rates.length > 0 && (
-                                        <ul className="text-base-content/70 space-y-1 text-xs">
-                                            {building.rates.map((r, idx) => (
-                                                <li key={idx}>
-                                                    Tipe {r.type} ({r.unit}):{' '}
-                                                    {formatRupiah(
-                                                        Number(r.amount),
-                                                    )}
-                                                    {Number(r.room_amount) > 0
-                                                        ? ` · Sewa kamar: ${formatRupiah(Number(r.room_amount))}`
-                                                        : ''}
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    )}
-                                </div>
-                            ))}
+                                    <p className="mt-2 font-semibold">
+                                        {catLabel}
+                                    </p>
+                                    <p className="text-base-content/60 mt-1 text-xs">
+                                        {catReadyCount} gedung siap dibuka
+                                    </p>
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    {alwaysOpen ? (
+                        <div className="alert alert-info text-sm">
+                            <CheckCircle2 className="size-4 shrink-0" />
+                            <span>
+                                Kategori{' '}
+                                <strong>
+                                    {CATEGORY_LABELS[category] ?? category}
+                                </strong>{' '}
+                                selalu dibuka setiap hari tanpa batas waktu
+                                pendaftaran karena jadwal kedatangan penghuni
+                                bersifat fleksibel.
+                            </span>
                         </div>
                     ) : (
-                        <p className="text-base-content/70 text-sm">
-                            Belum ada gedung siap untuk kategori ini.
-                        </p>
-                    )}
-                </div>
-
-                {(blocked.length > 0 || !ready.length) && (
-                    <div
-                        className="border-warning/40 bg-warning/10 space-y-3 rounded-xl border p-4"
-                        role="status"
-                    >
-                        <p className="font-medium">
-                            Gedung yang belum siap tidak ikut dibuka.
-                        </p>
-                        <div className="space-y-2">
-                            {blocked.map((building) => {
-                                const url = buildings.find(
-                                    (item) => item.id === building.id,
-                                )?.settings_url;
-                                return (
-                                    <div
-                                        key={building.id}
-                                        className="bg-base-100/80 border-base-300 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
-                                    >
-                                        <p>
-                                            <strong>{building.name}</strong> ·{' '}
-                                            {building.issue}
-                                        </p>
-                                        {url && (
-                                            <a
-                                                className="btn btn-xs btn-outline"
-                                                href={url}
-                                                target="_blank"
-                                                rel="noreferrer"
-                                            >
-                                                Atur gedung
-                                            </a>
-                                        )}
-                                    </div>
-                                );
-                            })}
+                        <div className="space-y-3">
+                            {activeExpired && (
+                                <p
+                                    role="alert"
+                                    className="alert alert-warning py-2 text-sm"
+                                >
+                                    Batas waktu pendaftaran jalur ini sudah
+                                    berakhir sehingga mahasiswa tidak dapat
+                                    mendaftar. Perbarui tanggal batas waktu di
+                                    bawah lalu lanjutkan hingga Tahap 4.
+                                </p>
+                            )}
+                            <label className="block max-w-md space-y-1 text-sm font-medium">
+                                <span>
+                                    Batas Waktu Pendaftaran &amp; Penyelesaian
+                                    Pembayaran (WIB)
+                                </span>
+                                <input
+                                    type="datetime-local"
+                                    className={fieldInputClass}
+                                    value={toWibInputValue(
+                                        form.data.settings
+                                            .registration_deadline,
+                                    )}
+                                    onChange={(event) =>
+                                        form.setData('settings', {
+                                            ...form.data.settings,
+                                            registration_deadline:
+                                                event.target.value,
+                                        })
+                                    }
+                                />
+                                <span className="text-base-content/65 block text-xs font-normal">
+                                    Kosongkan jika pendaftaran dibuka tanpa
+                                    batas waktu otomatis.
+                                </span>
+                            </label>
                         </div>
-                        <div className="flex flex-wrap gap-2 pt-1">
+                    )}
+
+                    <div className="border-base-300 flex flex-wrap items-center justify-end gap-2 border-t pt-4">
+                        <button
+                            type="button"
+                            className="btn btn-primary gap-1.5"
+                            onClick={() => setWizardStep(2)}
+                        >
+                            <span>Lanjut: Cek Gedung &amp; Tarif</span>
+                            <ArrowRight className="size-4" />
+                        </button>
+                    </div>
+                </WorkflowPanel>
+            )}
+
+            {/* STEP 2: Kesiapan Gedung & Tarif */}
+            {wizardStep === 2 && (
+                <WorkflowPanel
+                    title={`Tahap 2 — Kesiapan Gedung & Tarif (${CATEGORY_LABELS[category] ?? category})`}
+                    subtitle="Centang gedung yang akan dibuka pada kategori ini. Tarif otomatis ditarik dari menu Harga Gedung & Master Gedung."
+                >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-medium">
+                            Gedung siap dibuka: <strong>{ready.length}</strong>{' '}
+                            · Dipilih:{' '}
+                            <strong>{selectedBuildingIds.length}</strong>
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                            {pricingUrl && (
+                                <Link
+                                    href={pricingUrl}
+                                    className="btn btn-xs btn-primary btn-outline"
+                                >
+                                    Atur Harga Gedung
+                                </Link>
+                            )}
                             {masterHousingUrl && (
                                 <a
-                                    className="btn btn-sm"
+                                    className="btn btn-xs btn-outline"
                                     href={masterHousingUrl}
                                     target="_blank"
                                     rel="noreferrer"
@@ -414,239 +607,506 @@ export default function PoliciesTab({
                             )}
                             <button
                                 type="button"
-                                className="btn btn-sm btn-outline"
+                                className="btn btn-xs btn-ghost"
                                 onClick={() =>
                                     router.reload({
                                         only: ['policyCatalog', 'buildings'],
                                     })
                                 }
                             >
-                                Periksa ulang konfigurasi
+                                Muat Ulang Tarif
                             </button>
                         </div>
                     </div>
-                )}
 
-                <details className="border-base-300 rounded-xl border p-4" open>
-                    <summary className="cursor-pointer font-medium">
-                        Persyaratan Dokumen &amp; Template Resmi
-                    </summary>
-                    <div className="mt-3 space-y-4">
-                        <fieldset className="space-y-2">
-                            <legend className="text-sm font-medium">
-                                Dokumen wajib diunggah pendaftar
-                            </legend>
-                            <div className="grid gap-2 sm:grid-cols-2">
-                                {STANDARD_DOC_KINDS.map(({ key, label }) => (
+                    {ready.length > 0 ? (
+                        <div className="grid gap-3 sm:grid-cols-2">
+                            {ready.map((building) => {
+                                const checked = selectedBuildingIds.includes(
+                                    building.id,
+                                );
+                                return (
                                     <label
-                                        key={key}
-                                        className="bg-base-200/40 border-base-300 flex items-center gap-2 rounded-lg border p-2.5 text-sm"
+                                        key={building.id}
+                                        className={`cursor-pointer space-y-2 rounded-xl border p-3.5 transition ${
+                                            checked
+                                                ? 'border-primary bg-primary/5'
+                                                : 'border-base-300 bg-base-200/40'
+                                        }`}
                                     >
-                                        <input
-                                            type="checkbox"
-                                            className="checkbox checkbox-sm"
-                                            checked={selectedDocs.includes(key)}
-                                            disabled={key === 'perjanjian'}
-                                            onChange={(e) =>
-                                                toggleDocument(
-                                                    key,
-                                                    e.target.checked,
-                                                )
-                                            }
-                                        />
-                                        <span>
-                                            {label}
-                                            {key === 'perjanjian' && (
-                                                <span className="text-base-content/50 ml-1 text-xs">
-                                                    (wajib sistem)
-                                                </span>
-                                            )}
-                                        </span>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="flex items-center gap-2 font-semibold">
+                                                <input
+                                                    type="checkbox"
+                                                    className="checkbox checkbox-sm checkbox-primary"
+                                                    checked={checked}
+                                                    onChange={(e) =>
+                                                        toggleBuilding(
+                                                            building.id,
+                                                            e.target.checked,
+                                                        )
+                                                    }
+                                                />
+                                                {building.name}
+                                            </span>
+                                            <span className="badge badge-success badge-xs">
+                                                Siap
+                                            </span>
+                                        </div>
+                                        {building.rates.length > 0 && (
+                                            <ul className="text-base-content/75 space-y-1 pl-6 text-xs">
+                                                {building.rates.map(
+                                                    (r, idx) => (
+                                                        <li key={idx}>
+                                                            Tipe{' '}
+                                                            <strong className="capitalize">
+                                                                {r.type.replaceAll(
+                                                                    '_',
+                                                                    ' ',
+                                                                )}
+                                                            </strong>{' '}
+                                                            (
+                                                            {RATE_UNIT_LABELS[
+                                                                r.unit
+                                                            ] ?? r.unit}
+                                                            ):{' '}
+                                                            {formatRupiah(
+                                                                Number(
+                                                                    r.amount,
+                                                                ),
+                                                            )}
+                                                            {Number(
+                                                                r.room_amount,
+                                                            ) > 0
+                                                                ? ` · 1 Kamar: ${formatRupiah(Number(r.room_amount))}`
+                                                                : ''}
+                                                        </li>
+                                                    ),
+                                                )}
+                                            </ul>
+                                        )}
                                     </label>
-                                ))}
-                            </div>
-                            {extraCustomDocs.length > 0 && (
-                                <p className="text-base-content/70 text-xs">
-                                    Dokumen tambahan aktif:{' '}
-                                    {extraCustomDocs.join(', ')}
-                                </p>
-                            )}
-                        </fieldset>
+                                );
+                            })}
+                        </div>
+                    ) : (
+                        <p className="alert alert-warning text-sm">
+                            Belum ada gedung siap untuk kategori ini. Lengkapi
+                            tipe kamar &amp; tarif di menu Harga Gedung terlebih
+                            dahulu.
+                        </p>
+                    )}
 
-                        <label className="flex items-center gap-2 text-sm">
-                            <input
-                                type="checkbox"
-                                className="checkbox checkbox-sm"
-                                checked={form.data.settings.monthly_allowed}
-                                onChange={(event) =>
-                                    form.setData('settings', {
-                                        ...form.data.settings,
-                                        monthly_allowed: event.target.checked,
-                                    })
-                                }
-                            />
-                            Izinkan pengajuan skema pembayaran bulanan sesuai
-                            syarat
-                        </label>
-
-                        <div className="border-base-200 space-y-2 border-t pt-3">
+                    {blocked.length > 0 && (
+                        <div
+                            className="border-warning/40 bg-warning/10 space-y-2 rounded-xl border p-4"
+                            role="status"
+                        >
                             <p className="text-sm font-medium">
-                                Template Dokumen (Word / PDF)
+                                Gedung yang belum siap tidak ikut dibuka (
+                                {blocked.length}):
                             </p>
-                            <p className="text-base-content/70 text-xs">
-                                Unggah format resmi per jenis dokumen agar
-                                mahasiswa dapat mengunduh, mengisi, dan
-                                mengunggah kembali.
-                            </p>
-                            {templateError && (
-                                <p
-                                    role="alert"
-                                    className="alert alert-error py-2 text-xs"
-                                >
-                                    {templateError}
-                                </p>
-                            )}
                             <div className="space-y-2">
-                                {templateKinds.map((kind) => {
-                                    const tpl = templates.find(
-                                        (t) =>
-                                            t.category === form.data.category &&
-                                            t.kind === kind,
-                                    );
+                                {blocked.map((building) => {
+                                    const url = buildings.find(
+                                        (item) => item.id === building.id,
+                                    )?.settings_url;
                                     return (
                                         <div
-                                            key={kind}
-                                            className="bg-base-200/40 flex min-w-0 flex-wrap items-center justify-between gap-2 overflow-hidden rounded-lg p-2.5 text-xs"
+                                            key={building.id}
+                                            className="bg-base-100/80 border-base-300 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-xs"
                                         >
-                                            <div className="min-w-0">
-                                                <strong className="text-sm">
-                                                    {formatDocumentLabel(kind)}
-                                                </strong>
-                                                <span className="text-base-content/70 block break-all">
-                                                    {tpl
-                                                        ? `Tersedia: ${tpl.original_name}`
-                                                        : 'Belum ada template'}
-                                                </span>
-                                            </div>
-                                            <div className="flex max-w-full flex-wrap items-center gap-2">
-                                                {tpl && (
-                                                    <>
-                                                        <a
-                                                            className="btn btn-xs btn-outline"
-                                                            href={`/residence-process/templates/${form.data.category}/${kind}`}
-                                                        >
-                                                            Unduh
-                                                        </a>
-                                                        <button
-                                                            type="button"
-                                                            className="btn btn-xs btn-ghost text-error"
-                                                            onClick={() =>
-                                                                setDeletingTemplate(
-                                                                    tpl,
-                                                                )
-                                                            }
-                                                        >
-                                                            Hapus
-                                                        </button>
-                                                    </>
-                                                )}
-                                                <input
-                                                    type="file"
-                                                    accept=".doc,.docx,.pdf,.odt,.rtf"
-                                                    aria-label={`Unggah template ${kind}`}
-                                                    disabled={
-                                                        templateBusy === kind
-                                                    }
-                                                    className="file-input file-input-xs max-w-52"
-                                                    onChange={(e) => {
-                                                        const file =
-                                                            e.target.files?.[0];
-                                                        if (!file) return;
-                                                        setTemplateError(null);
-                                                        setTemplateBusy(kind);
-                                                        router.post(
-                                                            '/residence-process/templates',
-                                                            {
-                                                                category:
-                                                                    form.data
-                                                                        .category,
-                                                                kind,
-                                                                file,
-                                                            },
-                                                            {
-                                                                forceFormData: true,
-                                                                preserveScroll: true,
-                                                                onError: (
-                                                                    errs,
-                                                                ) =>
-                                                                    setTemplateError(
-                                                                        String(
-                                                                            Object.values(
-                                                                                errs,
-                                                                            )[0] ??
-                                                                                'Gagal mengunggah template.',
-                                                                        ),
-                                                                    ),
-                                                                onFinish: () =>
-                                                                    setTemplateBusy(
-                                                                        null,
-                                                                    ),
-                                                            },
-                                                        );
-                                                        e.target.value = '';
-                                                    }}
-                                                />
-                                            </div>
+                                            <p>
+                                                <strong>{building.name}</strong>{' '}
+                                                · {building.issue}
+                                            </p>
+                                            {url && (
+                                                <a
+                                                    className="btn btn-xs btn-outline"
+                                                    href={url}
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                >
+                                                    Atur gedung
+                                                </a>
+                                            )}
                                         </div>
                                     );
                                 })}
                             </div>
                         </div>
-                    </div>
-                </details>
+                    )}
 
-                {Object.values(form.errors).map((error, index) => (
-                    <p
-                        key={index}
-                        role="alert"
-                        className="alert alert-error py-2 text-sm"
-                    >
-                        {error}
-                    </p>
-                ))}
-
-                <div className="border-base-300 flex flex-wrap gap-2 border-t pt-4">
-                    <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={form.processing || !ready.length}
-                        onClick={() => changeStatus(true)}
-                    >
-                        {isOpen
-                            ? 'Perbarui konfigurasi pembukaan'
-                            : 'Buka Pendaftaran'}
-                    </button>
-                    {hasOpenFlag && (
+                    <div className="border-base-300 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
                         <button
                             type="button"
-                            className="btn btn-outline"
-                            disabled={form.processing}
-                            onClick={() => setConfirmCloseOpen(true)}
+                            className="btn btn-outline gap-1.5"
+                            onClick={() => setWizardStep(1)}
                         >
-                            Tutup Pendaftaran
+                            <ArrowLeft className="size-4" />
+                            <span>Sebelumnya</span>
                         </button>
-                    )}
-                </div>
-            </WorkflowPanel>
+                        <button
+                            type="button"
+                            className="btn btn-primary gap-1.5"
+                            disabled={selectedBuildingIds.length === 0}
+                            onClick={() => setWizardStep(3)}
+                        >
+                            <span>Lanjut: Dokumen &amp; Skema</span>
+                            <ArrowRight className="size-4" />
+                        </button>
+                    </div>
+                </WorkflowPanel>
+            )}
 
-            {confirmCloseOpen && (
+            {/* STEP 3: Dokumen & Skema */}
+            {wizardStep === 3 && (
+                <WorkflowPanel
+                    title={`Tahap 3 — Persyaratan Dokumen & Skema (${CATEGORY_LABELS[category] ?? category})`}
+                    subtitle={
+                        docExempt
+                            ? 'Kategori ini tidak memerlukan unggah surat perjanjian asrama.'
+                            : 'Tentukan berkas wajib pendaftar, opsi pembayaran bulanan, dan template surat resmi.'
+                    }
+                >
+                    {docExempt ? (
+                        <div className="alert alert-success text-sm">
+                            <CheckCircle2 className="size-4 shrink-0" />
+                            <span>
+                                Peserta{' '}
+                                <strong>
+                                    {CATEGORY_LABELS[category] ?? category}
+                                </strong>{' '}
+                                tidak memiliki akun mahasiswa sehingga{' '}
+                                <strong>
+                                    tidak wajib mengunggah berkas Surat
+                                    Perjanjian Tinggal di Asrama
+                                </strong>
+                                . Anda dapat langsung melanjutkan ke tahap
+                                konfirmasi.
+                            </span>
+                        </div>
+                    ) : (
+                        <div className="space-y-4">
+                            <fieldset className="space-y-2">
+                                <legend className="text-sm font-medium">
+                                    Dokumen wajib diunggah pendaftar
+                                </legend>
+                                <div className="grid gap-2 sm:grid-cols-2">
+                                    {STANDARD_DOC_KINDS.map(
+                                        ({ key, label }) => (
+                                            <label
+                                                key={key}
+                                                className="bg-base-200/40 border-base-300 flex items-center gap-2 rounded-lg border p-2.5 text-sm"
+                                            >
+                                                <input
+                                                    type="checkbox"
+                                                    className="checkbox checkbox-sm"
+                                                    checked={selectedDocs.includes(
+                                                        key,
+                                                    )}
+                                                    disabled={
+                                                        key === 'perjanjian'
+                                                    }
+                                                    onChange={(e) =>
+                                                        toggleDocument(
+                                                            key,
+                                                            e.target.checked,
+                                                        )
+                                                    }
+                                                />
+                                                <span>
+                                                    {label}
+                                                    {key === 'perjanjian' && (
+                                                        <span className="text-base-content/50 ml-1 text-xs">
+                                                            (wajib sistem)
+                                                        </span>
+                                                    )}
+                                                </span>
+                                            </label>
+                                        ),
+                                    )}
+                                </div>
+                                {extraCustomDocs.length > 0 && (
+                                    <p className="text-base-content/70 text-xs">
+                                        Dokumen tambahan aktif:{' '}
+                                        {extraCustomDocs.join(', ')}
+                                    </p>
+                                )}
+                            </fieldset>
+
+                            <label className="flex items-center gap-2 text-sm">
+                                <input
+                                    type="checkbox"
+                                    className="checkbox checkbox-sm"
+                                    checked={form.data.settings.monthly_allowed}
+                                    onChange={(event) =>
+                                        form.setData('settings', {
+                                            ...form.data.settings,
+                                            monthly_allowed:
+                                                event.target.checked,
+                                        })
+                                    }
+                                />
+                                Izinkan pengajuan skema pembayaran bulanan
+                                sesuai syarat (Semester 9+ &amp; ASN otomatis
+                                diizinkan)
+                            </label>
+
+                            <div className="border-base-200 space-y-2 border-t pt-3">
+                                <p className="text-sm font-medium">
+                                    Template Dokumen Resmi (Word / PDF)
+                                </p>
+                                <p className="text-base-content/70 text-xs">
+                                    Unggah format resmi per jenis dokumen agar
+                                    pendaftar dapat mengunduh, mengisi, dan
+                                    mengunggah kembali.
+                                </p>
+                                {templateError && (
+                                    <p
+                                        role="alert"
+                                        className="alert alert-error py-2 text-xs"
+                                    >
+                                        {templateError}
+                                    </p>
+                                )}
+                                <div className="space-y-2">
+                                    {templateKinds.map((kind) => {
+                                        const tpl = templates.find(
+                                            (t) =>
+                                                t.category === category &&
+                                                t.kind === kind,
+                                        );
+                                        return (
+                                            <div
+                                                key={kind}
+                                                className="bg-base-200/40 flex min-w-0 flex-wrap items-center justify-between gap-2 overflow-hidden rounded-lg p-2.5 text-xs"
+                                            >
+                                                <div className="min-w-0">
+                                                    <strong className="text-sm">
+                                                        {formatDocumentLabel(
+                                                            kind,
+                                                        )}
+                                                    </strong>
+                                                    <span className="text-base-content/70 block break-all">
+                                                        {tpl
+                                                            ? `Tersedia: ${tpl.original_name}`
+                                                            : 'Belum ada template'}
+                                                    </span>
+                                                </div>
+                                                <div className="flex max-w-full flex-wrap items-center gap-2">
+                                                    {tpl && (
+                                                        <>
+                                                            <a
+                                                                className="btn btn-xs btn-outline"
+                                                                href={`/residence-process/templates/${category}/${kind}`}
+                                                            >
+                                                                Unduh
+                                                            </a>
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-xs btn-ghost text-error"
+                                                                onClick={() =>
+                                                                    setDeletingTemplate(
+                                                                        tpl,
+                                                                    )
+                                                                }
+                                                            >
+                                                                Hapus
+                                                            </button>
+                                                        </>
+                                                    )}
+                                                    <input
+                                                        type="file"
+                                                        accept=".doc,.docx,.pdf,.odt,.rtf"
+                                                        aria-label={`Unggah template ${kind}`}
+                                                        disabled={
+                                                            templateBusy ===
+                                                            kind
+                                                        }
+                                                        className="file-input file-input-xs max-w-52"
+                                                        onChange={(e) => {
+                                                            const file =
+                                                                e.target
+                                                                    .files?.[0];
+                                                            if (!file) return;
+                                                            setTemplateError(
+                                                                null,
+                                                            );
+                                                            setTemplateBusy(
+                                                                kind,
+                                                            );
+                                                            router.post(
+                                                                '/residence-process/templates',
+                                                                {
+                                                                    category,
+                                                                    kind,
+                                                                    file,
+                                                                },
+                                                                {
+                                                                    forceFormData: true,
+                                                                    preserveScroll: true,
+                                                                    onError: (
+                                                                        errs,
+                                                                    ) =>
+                                                                        setTemplateError(
+                                                                            String(
+                                                                                Object.values(
+                                                                                    errs,
+                                                                                )[0] ??
+                                                                                    'Gagal mengunggah template.',
+                                                                            ),
+                                                                        ),
+                                                                    onFinish:
+                                                                        () =>
+                                                                            setTemplateBusy(
+                                                                                null,
+                                                                            ),
+                                                                },
+                                                            );
+                                                            e.target.value = '';
+                                                        }}
+                                                    />
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="border-base-300 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+                        <button
+                            type="button"
+                            className="btn btn-outline gap-1.5"
+                            onClick={() => setWizardStep(2)}
+                        >
+                            <ArrowLeft className="size-4" />
+                            <span>Sebelumnya</span>
+                        </button>
+                        <button
+                            type="button"
+                            className="btn btn-primary gap-1.5"
+                            onClick={() => setWizardStep(4)}
+                        >
+                            <span>Lanjut: Ringkasan &amp; Publikasi</span>
+                            <ArrowRight className="size-4" />
+                        </button>
+                    </div>
+                </WorkflowPanel>
+            )}
+
+            {/* STEP 4: Ringkasan & Konfirmasi Publikasi */}
+            {wizardStep === 4 && (
+                <WorkflowPanel
+                    title="Tahap 4 — Ringkasan & Konfirmasi Pembukaan"
+                    subtitle="Periksa kembali konfigurasi di bawah sebelum mempublikasikan pembukaan pendaftaran."
+                >
+                    <dl className="divide-base-200 border-base-300 divide-y rounded-xl border text-sm">
+                        <div className="grid gap-1 px-4 py-3 sm:grid-cols-3">
+                            <dt className="text-base-content/70">Kategori</dt>
+                            <dd className="font-semibold sm:col-span-2">
+                                {CATEGORY_LABELS[category] ?? category}
+                            </dd>
+                        </div>
+                        <div className="grid gap-1 px-4 py-3 sm:grid-cols-3">
+                            <dt className="text-base-content/70">
+                                Jadwal &amp; Batas Waktu
+                            </dt>
+                            <dd className="font-medium sm:col-span-2">
+                                {alwaysOpen
+                                    ? 'Selalu Dibuka Setiap Hari (Tanpa Batas Waktu)'
+                                    : form.data.settings.registration_deadline
+                                      ? `${toWibInputValue(form.data.settings.registration_deadline).replace('T', ' ')} WIB`
+                                      : 'Tanpa batas waktu otomatis'}
+                            </dd>
+                        </div>
+                        <div className="grid gap-1 px-4 py-3 sm:grid-cols-3">
+                            <dt className="text-base-content/70">
+                                Gedung Dibuka ({selectedBuildingIds.length})
+                            </dt>
+                            <dd className="sm:col-span-2">
+                                {ready
+                                    .filter((b) =>
+                                        selectedBuildingIds.includes(b.id),
+                                    )
+                                    .map((b) => b.name)
+                                    .join(', ') || '-'}
+                            </dd>
+                        </div>
+                        <div className="grid gap-1 px-4 py-3 sm:grid-cols-3">
+                            <dt className="text-base-content/70">
+                                Dokumen Wajib
+                            </dt>
+                            <dd className="sm:col-span-2">
+                                {docExempt
+                                    ? 'Tidak diperlukan (bebas unggah surat perjanjian)'
+                                    : selectedDocs
+                                          .map((k) => formatDocumentLabel(k))
+                                          .join(', ')}
+                            </dd>
+                        </div>
+                        {!docExempt && (
+                            <div className="grid gap-1 px-4 py-3 sm:grid-cols-3">
+                                <dt className="text-base-content/70">
+                                    Skema Bulanan
+                                </dt>
+                                <dd className="sm:col-span-2">
+                                    {form.data.settings.monthly_allowed
+                                        ? 'Diizinkan sesuai syarat'
+                                        : 'Khusus Semester 9+ & ASN'}
+                                </dd>
+                            </div>
+                        )}
+                    </dl>
+
+                    <div className="border-base-300 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+                        <button
+                            type="button"
+                            className="btn btn-outline gap-1.5"
+                            onClick={() => setWizardStep(3)}
+                        >
+                            <ArrowLeft className="size-4" />
+                            <span>Sebelumnya</span>
+                        </button>
+                        <div className="flex flex-wrap gap-2">
+                            {hasOpenFlag && !alwaysOpen && (
+                                <button
+                                    type="button"
+                                    className="btn btn-outline btn-error"
+                                    disabled={form.processing}
+                                    onClick={() => setConfirmCloseOpen(true)}
+                                >
+                                    Tutup Pendaftaran
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                className="btn btn-primary"
+                                disabled={
+                                    form.processing ||
+                                    selectedBuildingIds.length === 0
+                                }
+                                onClick={() => changeStatus(true)}
+                            >
+                                {isOpen
+                                    ? 'Simpan & Perbarui Konfigurasi'
+                                    : 'Buka Pendaftaran Sekarang'}
+                            </button>
+                        </div>
+                    </div>
+                </WorkflowPanel>
+            )}
+
+            {confirmCloseOpen && !alwaysOpen && (
                 <ConfirmDialog
                     open
                     onClose={() => setConfirmCloseOpen(false)}
                     onConfirm={() => changeStatus(false)}
                     loading={form.processing}
                     title="Tutup Pendaftaran Kategori Ini?"
-                    message={`Calon penghuni pada kategori ${CATEGORY_LABELS[form.data.category] ?? form.data.category} tidak akan dapat mengajukan pendaftaran baru setelah ditutup.`}
+                    message={`Calon penghuni pada kategori ${CATEGORY_LABELS[category] ?? category} tidak akan dapat mengajukan pendaftaran baru setelah ditutup.`}
                     confirmLabel="Ya, Tutup Pendaftaran"
                 />
             )}

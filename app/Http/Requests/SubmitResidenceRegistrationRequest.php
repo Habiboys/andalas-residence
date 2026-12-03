@@ -33,11 +33,29 @@ class SubmitResidenceRegistrationRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
+        $student = $this->user()?->mahasiswaProfil;
+        $canContinue = $student !== null && app(ResidenceLifecycle::class)->canContinueToNewPeriod($student);
+        $currentRoomId = $canContinue
+            ? $student->penempatanKamar()->where('status', 'aktif')->latest('tanggal_mulai')->value('kamar_id')
+            : null;
+
         return [
             'periode_id' => ['required', 'uuid', Rule::exists('periode', 'id')->where('status', 'aktif')],
             'is_kipk' => ['required', 'boolean'],
             'preferences' => [Rule::requiredIf(! $this->boolean('is_kipk')), Rule::excludeIf($this->boolean('is_kipk')), 'array', 'size:1'],
-            'preferences.*.kamar_id' => ['required', 'uuid', 'distinct', Rule::exists('kamar', 'id')->whereIn('status', ['kosong', 'terisi_sebagian'])],
+            'preferences.*.kamar_id' => [
+                'required',
+                'uuid',
+                'distinct',
+                Rule::exists('kamar', 'id')->where(function ($query) use ($currentRoomId): void {
+                    $query->whereIn('status', ['kosong', 'terisi_sebagian']);
+                    if ($currentRoomId !== null) {
+                        $query->orWhere(function ($own) use ($currentRoomId): void {
+                            $own->where('id', $currentRoomId)->where('status', '!=', 'maintenance');
+                        });
+                    }
+                }),
+            ],
             'preferences.*.notes' => ['nullable', 'string', 'max:1000'],
             'notes' => ['nullable', 'string', 'max:2000'],
             'rate_unit' => ['sometimes', 'in:period,year,semester,month,day'],

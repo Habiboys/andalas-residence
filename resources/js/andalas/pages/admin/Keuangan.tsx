@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useForm } from '@inertiajs/react';
+import { Link, useForm } from '@inertiajs/react';
 import {
     PageHeader,
     Table,
@@ -116,7 +116,15 @@ export default function Keuangan({
                 title="Keuangan"
                 subtitle="Dashboard keuangan & buku besar kas operasional"
                 actions={
-                    <Button onClick={startCreate}>Tambah Transaksi</Button>
+                    <div className="flex flex-wrap gap-2">
+                        <Link
+                            href="/keuangan/rekap-tagihan"
+                            className="btn btn-outline btn-sm"
+                        >
+                            Rekap Tagihan (Clearing UKT)
+                        </Link>
+                        <Button onClick={startCreate}>Tambah Transaksi</Button>
+                    </div>
                 }
             />
 

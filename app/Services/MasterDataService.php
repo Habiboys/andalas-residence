@@ -9,6 +9,7 @@ use App\Models\KategoriTransaksi;
 use App\Models\Periode;
 use App\Models\Prodi;
 use App\Models\Province;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -113,7 +114,12 @@ class MasterDataService
                 Periode::where('status', 'aktif')->update(['status' => 'nonaktif']);
             }
 
-            return Periode::create($data);
+            $periode = Periode::create($data);
+            if ($periode->status === 'aktif') {
+                self::syncBinaanToHunianForPeriod($periode);
+            }
+
+            return $periode;
         });
     }
 
@@ -125,9 +131,33 @@ class MasterDataService
                 Periode::where('id', '!=', $periode->id)->where('status', 'aktif')->update(['status' => 'nonaktif']);
             }
             $periode->update($data);
+            if ($periode->status === 'aktif') {
+                self::syncBinaanToHunianForPeriod($periode);
+            }
 
             return $periode;
         });
+    }
+
+    /**
+     * When a new academic year period is activated, former year-1 Binaan KIP-K residents
+     * automatically transition into regular Mahasiswa Hunian ('local_non_kipk') so they
+     * can seamlessly continue their stay under Year 2+ tariff rules.
+     */
+    private static function syncBinaanToHunianForPeriod(Periode $periode): void
+    {
+        if (! $periode->angkatan_maba) {
+            return;
+        }
+
+        $mabaYear = (int) $periode->angkatan_maba;
+        User::query()
+            ->where('client_profile_category', 'local_kipk')
+            ->whereHas('mahasiswaProfil', function ($q) use ($mabaYear): void {
+                $q->whereNotNull('angkatan')
+                    ->where('angkatan', '<', $mabaYear);
+            })
+            ->update(['client_profile_category' => 'local_non_kipk']);
     }
 
     public static function deletePeriode(Periode $periode): void

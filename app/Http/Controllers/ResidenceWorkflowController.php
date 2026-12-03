@@ -136,7 +136,19 @@ class ResidenceWorkflowController extends Controller
             'fakultas' => Faculty::orderBy('name')->get(['id', 'name']),
             'departemen' => Departemen::orderBy('name')->get(['id', 'name', 'faculty_id']),
             'programs' => Prodi::orderBy('name')->get(['id', 'name', 'jenjang', 'departemen_id']),
-            'policies' => $manager ? ResidencePolicy::orderBy('category')->orderByDesc('version')->get() : [],
+            'policies' => $manager ? (function () use ($section) {
+                if ($section === 'opening') {
+                    $policyService = app(ResidencePolicyService::class);
+                    foreach (ResidencePolicyService::ALWAYS_OPEN_CATEGORIES as $alwaysOpenCat) {
+                        $policyService->ensureAlwaysOpenPolicy($alwaysOpenCat);
+                    }
+                }
+
+                return ResidencePolicy::orderBy('category')->orderByDesc('version')->get();
+            })() : [],
+            'activePeriod' => $manager ? Periode::where('status', 'aktif')->first(['id', 'nama_periode', 'angkatan_maba', 'tanggal_mulai', 'tanggal_selesai']) : null,
+            'pricingUrl' => $manager ? route('admin.pengaturan-harga') : null,
+            'periodsUrl' => $user->hasAnyRole(['staff_admin', 'superadmin']) ? route('admin.master-data-section', ['section' => 'periode']) : null,
             'templates' => ResidenceDocumentTemplate::orderBy('category')->orderBy('kind')->get(['id', 'category', 'kind', 'original_name', 'updated_at']),
             'buildings' => $manager ? Gedung::orderBy('kode_gedung')->get(['id', 'kode_gedung', 'nama_gedung'])
                 ->map(fn (Gedung $building): array => [
@@ -372,7 +384,14 @@ class ResidenceWorkflowController extends Controller
             $settings = $request->validated('settings');
             $service = app(ResidencePolicyService::class);
             $category = $request->validated('category');
-            if (! isset($settings['building_ids'])) {
+            if (ResidencePolicyService::isAlwaysOpenCategory($category)) {
+                $settings['open'] = true;
+                $settings['registration_deadline'] = null;
+            }
+            if (ResidencePolicyService::isDocumentExemptCategory($category)) {
+                $settings['documents'] = [];
+            }
+            if (! isset($settings['building_ids']) || $settings['building_ids'] === []) {
                 $settings['building_ids'] = $service->masterCatalog($category)->whereNull('issue')->pluck('id')->all();
             }
             if ($settings['open'] && $settings['building_ids'] === []) {
@@ -393,7 +412,9 @@ class ResidenceWorkflowController extends Controller
                     $period->update(['status' => 'aktif']);
                 }
             }
-            $settings['registration_deadline'] = isset($settings['registration_deadline']) && is_string($settings['registration_deadline'])
+            $settings['registration_deadline'] = ! ResidencePolicyService::isAlwaysOpenCategory($category)
+                && isset($settings['registration_deadline'])
+                && is_string($settings['registration_deadline'])
                 ? $service->parseDeadline($settings['registration_deadline'])?->timezone(config('residence.timezone', 'Asia/Jakarta'))->toIso8601String()
                 : null;
             $settings['rates'] = $settings['open'] ? $service->snapshotRates($category, $settings['building_ids']) : [];

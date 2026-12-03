@@ -40,6 +40,9 @@ class ResidenceMasterImport
                         $categories[] = $category;
                     }
                 }
+                if (strtoupper($code) === 'ASN') {
+                    $categories[] = 'asn';
+                }
                 $rates = [];
                 $roomTypes = [];
                 foreach (range(13, 17) as $row) {

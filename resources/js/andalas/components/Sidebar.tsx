@@ -89,11 +89,6 @@ const MAHASISWA_NAV: NavGroup[] = [
     {
         group: 'Pengajuan',
         items: [
-            {
-                label: 'Surat Keterangan Bebas Asrama',
-                page: 'bebas-asrama',
-                icon: FileText,
-            },
             { label: 'Perizinan', page: 'perizinan', icon: ArrowRightLeft },
         ],
     },
@@ -156,8 +151,8 @@ const ADMIN_LAYANAN_NAV: NavGroup[] = [
                 icon: BedDouble,
             },
             {
-                label: 'Bebas Asrama',
-                page: 'approval-bebas-asrama',
+                label: 'Rekap Tagihan (Clearing UKT)',
+                page: 'rekap-tagihan',
                 icon: FileText,
             },
             { label: 'Keuangan', page: 'keuangan', icon: Wallet },
@@ -342,11 +337,6 @@ const ADMIN_NAV: NavGroup[] = [
         group: 'Pengajuan',
         items: [
             {
-                label: 'Bebas Asrama',
-                page: 'approval-bebas-asrama',
-                icon: FileText,
-            },
-            {
                 label: 'Penandatangan Surat',
                 page: 'kelola-penandatangan',
                 icon: Signature,
@@ -357,6 +347,11 @@ const ADMIN_NAV: NavGroup[] = [
     {
         group: 'Keuangan',
         items: [
+            {
+                label: 'Rekap Tagihan (Clearing UKT)',
+                page: 'rekap-tagihan',
+                icon: FileText,
+            },
             {
                 label: 'Pembayaran & Buku Besar',
                 page: 'keuangan',
@@ -458,6 +453,11 @@ const PIMPINAN_NAV: NavGroup[] = [
     {
         group: 'Laporan',
         items: [
+            {
+                label: 'Rekap Tagihan (Clearing UKT)',
+                page: 'rekap-tagihan',
+                icon: FileText,
+            },
             {
                 label: 'Laporan Keuangan',
                 page: 'laporan-keuangan',

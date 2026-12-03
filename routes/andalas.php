@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AbsensiController;
 use App\Http\Controllers\ActivityMasterController;
+use App\Http\Controllers\Admin\FinanceBillingRecapController;
 use App\Http\Controllers\Admin\PricingSettingsController;
 use App\Http\Controllers\AdminUserController;
 use App\Http\Controllers\AsetController;
@@ -34,7 +35,6 @@ use App\Http\Controllers\PublicStayApplicationController;
 use App\Http\Controllers\ResidenceDetailController;
 use App\Http\Controllers\ResidenceManagementController;
 use App\Http\Controllers\ResidenceRegistrationController;
-use App\Http\Controllers\RolePageController;
 use App\Http\Controllers\RoomInvitationController;
 use App\Http\Controllers\RoomTypeController;
 use App\Http\Controllers\StokAsetController;
@@ -42,9 +42,7 @@ use App\Http\Controllers\TeknisiController;
 use App\Http\Controllers\TemporaryStayController;
 use App\Http\Controllers\TiketController;
 use App\Http\Middleware\EnsureResidenceAccountAccess;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
-use Inertia\Inertia;
 
 // ─── Public landing pages ────────────────────────────────────────────────────
 Route::get('/', [LandingController::class, 'beranda'])->name('landing');
@@ -79,16 +77,30 @@ Route::middleware(['auth', 'verified', EnsureResidenceAccountAccess::class])->gr
     require __DIR__.'/role-pages.php';
     require __DIR__.'/residence-workflow.php';
 
-    Route::get('/mahasiswa/layanan', function (Request $request) {
-        return Inertia::render('mahasiswa/layanan', [
-            'role' => 'mahasiswa',
-            'page' => 'layanan',
-            'initialUser' => app(RolePageController::class)->userPayload($request),
-            'housingUrl' => route('mahasiswa.registration'),
-            'letterUrl' => route('mahasiswa.bebas-asrama'),
-            'dashboardUrl' => route('mahasiswa.dashboard'),
-        ]);
+    Route::get('/mahasiswa/layanan', function () {
+        return redirect()->route('mahasiswa.registration');
     })->middleware('role:mahasiswa')->name('mahasiswa.layanan');
+
+    // Layanan Surat Bebas Asrama ditiadakan & dialihkan ke Rekap Tagihan Keuangan (Clearing UKT).
+    Route::get('/mahasiswa/bebas-asrama', function () {
+        return redirect()->route('mahasiswa.tagihan')->with('toast', [
+            'type' => 'info',
+            'message' => 'Layanan Surat Bebas Asrama telah ditiadakan. Bagian Keuangan memverifikasi status lunas asrama Anda langsung melalui Rekap Tagihan Keuangan (Clearing UKT).',
+        ]);
+    })->middleware('role:mahasiswa')->name('mahasiswa.bebas-asrama');
+
+    Route::get('/admin/approval-bebas-asrama', fn () => redirect()->route('keuangan.rekap-tagihan'))
+        ->middleware('role:staff_admin|superadmin')
+        ->name('admin.approval-bebas-asrama');
+
+    Route::get('/admin_layanan/approval-bebas-asrama', fn () => redirect()->route('keuangan.rekap-tagihan'))
+        ->middleware('role:admin_layanan')
+        ->name('admin_layanan.approval-bebas-asrama');
+
+    Route::middleware('role:staff_admin|admin_layanan|pimpinan|superadmin')->group(function () {
+        Route::get('/keuangan/rekap-tagihan', [FinanceBillingRecapController::class, 'index'])->name('keuangan.rekap-tagihan');
+        Route::get('/keuangan/rekap-tagihan/export', [FinanceBillingRecapController::class, 'export'])->name('keuangan.rekap-tagihan.export');
+    });
 
     Route::get('/mahasiswa/tagihan/{tagihan}', [PembayaranController::class, 'show'])
         ->middleware('role:mahasiswa')
@@ -97,7 +109,7 @@ Route::middleware(['auth', 'verified', EnsureResidenceAccountAccess::class])->gr
     Route::get('/dashboard/redirect', function () {
         $role = request()->user()->roles->first()?->name ?? 'mahasiswa';
         if ($role === 'mahasiswa' && request()->user()->mahasiswaProfil?->status_huni !== 'aktif') {
-            return redirect()->route('mahasiswa.layanan');
+            return redirect()->route('mahasiswa.registration');
         }
         $prefix = in_array($role, ['staff_admin', 'superadmin'], true) ? 'admin' : $role;
 

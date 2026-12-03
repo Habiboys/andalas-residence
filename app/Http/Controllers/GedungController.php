@@ -48,7 +48,7 @@ class GedungController extends Controller
             'alamat' => 'nullable|string',
             'deskripsi' => 'nullable|string',
             'allowed_categories' => ['sometimes', 'array'],
-            'allowed_categories.*' => ['required', 'distinct', Rule::in(['local_kipk', 'local_non_kipk', 'student', 'international_student', 'international_free_facility', 'non_student', 'summer_course'])],
+            'allowed_categories.*' => ['required', 'distinct', Rule::in(['local_kipk', 'local_non_kipk', 'student', 'international_student', 'international_free_facility', 'non_student', 'summer_course', 'asn'])],
             'foto' => [
                 'nullable',
                 Rule::when($request->hasFile('foto'), ['image', 'mimes:jpeg,jpg,png,webp', 'max:2048'], ['string']),
@@ -87,7 +87,7 @@ class GedungController extends Controller
             'alamat' => 'nullable|string',
             'deskripsi' => 'nullable|string',
             'allowed_categories' => ['sometimes', 'array'],
-            'allowed_categories.*' => ['required', 'distinct', Rule::in(['local_kipk', 'local_non_kipk', 'student', 'international_student', 'international_free_facility', 'non_student', 'summer_course'])],
+            'allowed_categories.*' => ['required', 'distinct', Rule::in(['local_kipk', 'local_non_kipk', 'student', 'international_student', 'international_free_facility', 'non_student', 'summer_course', 'asn'])],
             'foto' => [
                 'nullable',
                 Rule::when($request->hasFile('foto'), ['image', 'mimes:jpeg,jpg,png,webp', 'max:2048'], ['string']),

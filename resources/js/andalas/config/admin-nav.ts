@@ -72,10 +72,10 @@ export const ANDALAS_ADMIN_NAV: AndalasAdminNavItem[] = [
         group: 'Aset & Fasilitas',
     },
     {
-        title: 'Bebas Asrama',
-        page: 'approval-bebas-asrama',
+        title: 'Rekap Tagihan (Clearing UKT)',
+        page: 'rekap-tagihan',
         icon: FileText,
-        group: 'Pengajuan',
+        group: 'Keuangan',
     },
     { title: 'Keuangan', page: 'keuangan', icon: Wallet, group: 'Keuangan' },
     {

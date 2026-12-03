@@ -70,6 +70,21 @@ type Props = {
     payment_accounts?: PaymentBankAccountItem[];
     virtual_accounts?: VirtualAccountItem[];
     room_invitations?: RoomInvitation[];
+    continuation?: {
+        eligible: boolean;
+        from_period?: string | null;
+        to_period?: string | null;
+        current_room: {
+            id: string;
+            nomor_kamar: string;
+            tipe_kamar: string;
+            kapasitas: number;
+            gedung_id: string;
+            gedung_nama: string;
+            lantai_nama: string;
+            can_keep: boolean;
+        };
+    } | null;
     registration?: Array<
         Partial<WorkflowRegistration> & {
             id: string;
@@ -162,9 +177,12 @@ export default function Registration({
     virtual_accounts = [],
     registration = [],
     room_invitations = [],
+    continuation = null,
 }: Props) {
     const periods = periode.filter((p) => p.status === 'aktif');
     const kipk = initialUser?.is_kipk === true;
+    const isAsnInit = initialUser?.client_profile_category === 'asn';
+    const canContinue = Boolean(continuation?.eligible);
     const [step, setStep] = useState(kipk ? 2 : 0);
     const [stepPreview, setStepPreview] = useState<number | null>(null);
     const [confirmOpen, setConfirmOpen] = useState(false);
@@ -184,8 +202,16 @@ export default function Registration({
     const form = useForm({
         periode_id: periods[0]?.id ?? '',
         is_kipk: kipk,
-        preferences: [{ kamar_id: '', notes: '' }],
-        rate_unit: 'period',
+        preferences: [
+            {
+                kamar_id:
+                    canContinue && continuation?.current_room.can_keep
+                        ? continuation.current_room.id
+                        : '',
+                notes: '',
+            },
+        ],
+        rate_unit: isAsnInit ? 'month' : 'period',
         billing_basis: 'person',
         starts_at: '',
         ends_at: '',
@@ -381,7 +407,9 @@ export default function Registration({
                             ),
                     );
                     const activeCheckedInReg =
-                        !currentReg && initialUser?.status_huni === 'aktif'
+                        !currentReg &&
+                        !canContinue &&
+                        initialUser?.status_huni === 'aktif'
                             ? registration.find(
                                   (r) =>
                                       Boolean(r.completed_at) &&
@@ -506,7 +534,7 @@ export default function Registration({
                         );
                     }
 
-                    if (initialUser?.status_huni === 'aktif') {
+                    if (initialUser?.status_huni === 'aktif' && !canContinue) {
                         return (
                             <p>
                                 Anda masih menghuni asrama. Selesaikan check-out
@@ -535,7 +563,7 @@ export default function Registration({
                     return null;
                 })()}
                 {!pending &&
-                    initialUser?.status_huni !== 'aktif' &&
+                    (initialUser?.status_huni !== 'aktif' || canContinue) &&
                     housingProfileReady && (
                         <form
                             className="space-y-4"
@@ -550,6 +578,47 @@ export default function Registration({
                                 setConfirmOpen(true);
                             }}
                         >
+                            {canContinue && continuation && (
+                                <div className="border-primary/35 bg-primary/5 space-y-2 rounded-xl border p-4 text-sm">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <p className="text-primary font-semibold">
+                                            Lanjut Hunian Tahun Ajaran Baru (
+                                            {continuation.to_period ??
+                                                'Periode Baru'}
+                                            ) — Mahasiswa Hunian
+                                        </p>
+                                        <span className="badge badge-primary badge-sm">
+                                            Tanpa Check-Out Fisik
+                                        </span>
+                                    </div>
+                                    <p className="text-base-content/80 text-xs">
+                                        Anda saat ini menempati{' '}
+                                        <strong>
+                                            {
+                                                continuation.current_room
+                                                    .gedung_nama
+                                            }{' '}
+                                            ·{' '}
+                                            {
+                                                continuation.current_room
+                                                    .lantai_nama
+                                            }{' '}
+                                            · Kamar{' '}
+                                            {
+                                                continuation.current_room
+                                                    .nomor_kamar
+                                            }
+                                        </strong>
+                                        . Untuk tahun ajaran baru, status Anda
+                                        berlanjut menjadi{' '}
+                                        <strong>Mahasiswa Hunian</strong>{' '}
+                                        (berlaku sampai check-out). Anda dapat
+                                        tetap di kamar saat ini, pindah gedung /
+                                        tipe kamar, serta memilih skema
+                                        pembayaran yang sesuai tahun studi Anda.
+                                    </p>
+                                </div>
+                            )}
                             <LinearStepper activeStep={step} kipk={kipk} />
                             {step === 0 &&
                                 pendingIncomingInvitations.length > 0 && (
@@ -809,47 +878,112 @@ export default function Registration({
                                         </div>
                                     )}
                                     {step === 1 && (
-                                        <RoomCatalog
-                                            rooms={rooms}
-                                            rates={rates}
-                                            selected={
-                                                form.data.preferences[0]
-                                                    .kamar_id
-                                            }
-                                            onSelect={(id) => {
-                                                const nextRoom = rooms.find(
-                                                    (item) => item.id === id,
-                                                );
-                                                const nextMax = Math.max(
-                                                    0,
-                                                    (nextRoom?.available_places ??
-                                                        nextRoom?.kapasitas ??
-                                                        1) - 1,
-                                                );
-                                                form.setData({
-                                                    ...form.data,
-                                                    preferences: [
-                                                        {
-                                                            kamar_id: id,
-                                                            notes: '',
-                                                        },
-                                                    ],
-                                                    invitee_nims:
-                                                        form.data.invitee_nims.slice(
-                                                            0,
-                                                            nextMax,
-                                                        ),
-                                                });
-                                            }}
-                                            onReview={() => setStep(2)}
-                                            unit={rateUnit}
-                                            basis={form.data.billing_basis}
-                                            allowedUnits={allowedUnits}
-                                            isStudent={
-                                                initialUser?.client_profile_category !==
-                                                'non_student'
-                                            }
-                                        />
+                                        <div className="space-y-4">
+                                            {canContinue &&
+                                                continuation?.current_room
+                                                    .can_keep && (
+                                                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50/70 p-4 text-sm dark:border-emerald-800 dark:bg-emerald-950/25">
+                                                        <div>
+                                                            <p className="font-semibold text-emerald-900 dark:text-emerald-200">
+                                                                Tetap di Kamar
+                                                                Saat Ini
+                                                            </p>
+                                                            <p className="text-base-content/75 text-xs">
+                                                                {
+                                                                    continuation
+                                                                        .current_room
+                                                                        .gedung_nama
+                                                                }{' '}
+                                                                ·{' '}
+                                                                {
+                                                                    continuation
+                                                                        .current_room
+                                                                        .lantai_nama
+                                                                }{' '}
+                                                                · Kamar{' '}
+                                                                {
+                                                                    continuation
+                                                                        .current_room
+                                                                        .nomor_kamar
+                                                                }{' '}
+                                                                (otomatis lanjut
+                                                                tanpa serah
+                                                                kunci ulang) —
+                                                                atau pilih kamar
+                                                                lain di bawah
+                                                                jika ingin
+                                                                pindah gedung /
+                                                                tipe kamar.
+                                                            </p>
+                                                        </div>
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            onClick={() => {
+                                                                form.setData({
+                                                                    ...form.data,
+                                                                    preferences:
+                                                                        [
+                                                                            {
+                                                                                kamar_id:
+                                                                                    continuation
+                                                                                        .current_room
+                                                                                        .id,
+                                                                                notes: 'Lanjut di kamar saat ini',
+                                                                            },
+                                                                        ],
+                                                                });
+                                                                setStep(2);
+                                                            }}
+                                                        >
+                                                            Lanjut di Kamar Ini
+                                                            →
+                                                        </Button>
+                                                    </div>
+                                                )}
+                                            <RoomCatalog
+                                                rooms={rooms}
+                                                rates={rates}
+                                                selected={
+                                                    form.data.preferences[0]
+                                                        .kamar_id
+                                                }
+                                                onSelect={(id) => {
+                                                    const nextRoom = rooms.find(
+                                                        (item) =>
+                                                            item.id === id,
+                                                    );
+                                                    const nextMax = Math.max(
+                                                        0,
+                                                        (nextRoom?.available_places ??
+                                                            nextRoom?.kapasitas ??
+                                                            1) - 1,
+                                                    );
+                                                    form.setData({
+                                                        ...form.data,
+                                                        preferences: [
+                                                            {
+                                                                kamar_id: id,
+                                                                notes: '',
+                                                            },
+                                                        ],
+                                                        invitee_nims:
+                                                            form.data.invitee_nims.slice(
+                                                                0,
+                                                                nextMax,
+                                                            ),
+                                                    });
+                                                }}
+                                                onReview={() => setStep(2)}
+                                                unit={rateUnit}
+                                                basis={form.data.billing_basis}
+                                                allowedUnits={allowedUnits}
+                                                isStudent={
+                                                    initialUser?.client_profile_category !==
+                                                    'non_student'
+                                                }
+                                            />
+                                        </div>
                                     )}
                                     {step === 2 && (
                                         <div className="grid gap-4 lg:grid-cols-3">

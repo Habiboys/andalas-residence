@@ -65,6 +65,7 @@ const categories: Array<[string, string]> = [
     ['international_student', 'Internasional/S2/S3 pribadi'],
     ['international_free_facility', 'Internasional/S2/S3 ditanggung'],
     ['student', 'Mahasiswa S1 non-maba'],
+    ['asn', 'ASN / Dosen (Rusun ASN)'],
     ['non_student', 'Non-mahasiswa'],
     ['summer_course', 'Summer Course'],
 ];

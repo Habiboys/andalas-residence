@@ -173,7 +173,7 @@ class SsoAuthController extends Controller
             return redirect()->intended(route('mahasiswa.registration'));
         }
         if ($user->hasRole('mahasiswa') && $profile && (! $user->gender || (! $profile->is_external_campus && ! $profile->prodi_id) || ! $profile->angkatan)) {
-            return redirect()->route('mahasiswa.layanan');
+            return redirect()->route('mahasiswa.registration');
         }
 
         return redirect()->intended(route('dashboard.redirect'));

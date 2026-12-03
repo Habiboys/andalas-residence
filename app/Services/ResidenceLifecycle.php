@@ -114,4 +114,46 @@ class ResidenceLifecycle
         return Tagihan::where('mahasiswa_id', $student->id)->where('status', '!=', 'batal')
             ->whereColumn('total', '>', 'total_dibayar')->exists();
     }
+
+    /**
+     * Determine whether an active resident from a previous academic period can seamlessly
+     * continue into the currently active academic period (e.g., Binaan -> Mahasiswa Hunian)
+     * without performing a physical check-out first.
+     */
+    public function canContinueToNewPeriod(MahasiswaProfil $student, ?Periode $activePeriod = null): bool
+    {
+        $period = $activePeriod ?? Periode::where('status', 'aktif')->first();
+        if ($period === null) {
+            return false;
+        }
+
+        $activePlacement = $student->penempatanKamar()
+            ->where('status', 'aktif')
+            ->latest('tanggal_mulai')
+            ->first();
+
+        if ($activePlacement === null) {
+            return false;
+        }
+
+        if ($activePlacement->periode_id === $period->id) {
+            return false;
+        }
+
+        $hasRegistrationForActivePeriod = $student->residenceRegistrations()
+            ->where('periode_id', $period->id)
+            ->whereNotIn('status', ['draft', 'rejected', 'cancelled'])
+            ->exists();
+
+        if ($hasRegistrationForActivePeriod) {
+            return false;
+        }
+
+        $hasPendingRegistration = $student->residenceRegistrations()
+            ->whereNull('completed_at')
+            ->whereNotIn('status', ['draft', 'rejected', 'cancelled'])
+            ->exists();
+
+        return ! $hasPendingRegistration;
+    }
 }

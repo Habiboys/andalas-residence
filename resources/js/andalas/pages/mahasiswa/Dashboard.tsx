@@ -1,12 +1,8 @@
 import { Link } from '@inertiajs/react';
 import { useState } from 'react';
-import { registration, bebasAsrama } from '@/routes/mahasiswa';
+import { registration } from '@/routes/mahasiswa';
 import { QrCode, Receipt, BedDouble, Wrench } from 'lucide-react';
-import {
-    absensi,
-    tagihan,
-    detailKamar,
-} from '@/routes/mahasiswa';
+import { absensi, tagihan, detailKamar } from '@/routes/mahasiswa';
 import { index as damageReportIndex } from '@/actions/App/Http/Controllers/DamageReportController';
 
 const RESIDENCE_STATUS_LABELS: Record<string, string> = {
@@ -38,38 +34,33 @@ export default function MahasiswaDashboard({
     const { currentUser } = useAuth();
     const [welcomeOpen, setWelcomeOpen] = useState(true);
     const hasLeft = currentUser?.status_huni === 'keluar';
-    const legacyCandidate =
-        currentUser?.status_huni === 'calon' &&
-        Boolean(currentUser?.angkatan) &&
-        Number(currentUser?.angkatan) <= 2025;
-    const letterPriority = hasLeft || legacyCandidate;
     const showServices = currentUser?.needs_service_selection || hasLeft;
     const services = (
         <div className="grid gap-3 sm:grid-cols-2">
             <Link
-                className={`border-base-300 hover:border-primary rounded-lg border p-4 ${letterPriority ? 'order-2' : ''}`}
+                className="border-base-300 hover:border-primary rounded-lg border p-4"
                 href={registration.url()}
             >
                 <h3 className="font-semibold">
-                    {letterPriority
+                    {hasLeft
                         ? 'Daftar hunian kembali'
                         : 'Pilih kamar / daftar asrama'}
                 </h3>
                 <p className="text-muted mt-1 text-sm">
-                    {letterPriority
-                        ? 'Gunakan hanya jika ingin tinggal di asrama lagi. Tidak diperlukan untuk mengurus surat.'
-                        : 'Ajukan hunian, pantau pendaftaran dan lanjutkan pembayaran. Kamar peserta KIP-K dialokasikan otomatis sesuai prioritas dan kapasitas.'}
+                    Ajukan hunian, pantau pendaftaran, dan lanjutkan pembayaran.
+                    Kamar peserta KIP-K dialokasikan otomatis sesuai prioritas
+                    dan kapasitas.
                 </p>
             </Link>
             <Link
                 className="border-base-300 hover:border-primary rounded-lg border p-4"
-                href={bebasAsrama.url()}
+                href={tagihan.url()}
             >
-                <h3 className="font-semibold">Layanan bebas asrama</h3>
+                <h3 className="font-semibold">Tagihan &amp; Status Lunas</h3>
                 <p className="text-muted mt-1 text-sm">
-                    {letterPriority
-                        ? 'Urus surat sesuai riwayat hunian dan pelunasan, tanpa mendaftar kamar kembali.'
-                        : 'Ajukan surat sesuai riwayat hunian dan status pembayaran Anda.'}
+                    Pantau seluruh tagihan asrama dan bukti pembayaran Anda.
+                    Status lunas untuk clearing UKT diverifikasi langsung oleh
+                    Bagian Keuangan.
                 </p>
             </Link>
         </div>
@@ -89,11 +80,7 @@ export default function MahasiswaDashboard({
         <div className="space-y-6">
             <PageHeader
                 title={`Halo, ${currentUser?.nama?.split(' ')[0] ?? 'Mahasiswa'}`}
-                subtitle={
-                    letterPriority
-                        ? 'Layanan surat bebas asrama dan sisa kewajiban Anda'
-                        : 'Ringkasan hunian dan tagihan Anda'
-                }
+                subtitle="Ringkasan hunian dan tagihan Anda"
             />
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <StatCard
@@ -130,10 +117,8 @@ export default function MahasiswaDashboard({
                         title="Selamat datang di Andalas Residence"
                     >
                         <p className="text-muted mb-4 text-sm">
-                            Akun Anda sudah siap. Silakan pilih layanan yang
-                            ingin digunakan. Jika hanya membutuhkan surat bebas
-                            asrama, langsung pilih layanan surat tanpa mendaftar
-                            hunian kembali.
+                            Akun Anda sudah siap. Silakan lanjutkan pendaftaran
+                            hunian asrama atau pantau tagihan pembayaran Anda.
                         </p>
                         {services}
                     </Modal>

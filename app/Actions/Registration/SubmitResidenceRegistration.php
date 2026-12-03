@@ -33,10 +33,13 @@ class SubmitResidenceRegistration
                 throw ValidationException::withMessages(['periode_id' => 'Permohonan internasional/S2/S3 dicatat melalui pengelola.']);
             }
             app(RoomReservations::class)->expire();
-            if ($student->penempatanKamar()->where('status', 'aktif')->exists() || $student->residenceRegistrations()->whereNull('completed_at')->whereNotIn('status', ['draft', 'rejected', 'cancelled'])->exists()) {
+            $period = Periode::where('status', 'aktif')->whereKey($data['periode_id'])->firstOrFail();
+            $hasActivePlacement = $student->penempatanKamar()->where('status', 'aktif')->exists();
+            $hasPendingRegistration = $student->residenceRegistrations()->whereNull('completed_at')->whereNotIn('status', ['draft', 'rejected', 'cancelled'])->exists();
+            $canContinue = $hasActivePlacement && ! $hasPendingRegistration && $life->canContinueToNewPeriod($student, $period);
+            if ($hasPendingRegistration || ($hasActivePlacement && ! $canContinue)) {
                 throw ValidationException::withMessages(['periode_id' => 'Selesaikan hunian atau pendaftaran yang sedang berjalan.']);
             }
-            $period = Periode::where('status', 'aktif')->whereKey($data['periode_id'])->firstOrFail();
             $kipk = ! $isAsn && $life->isKipk($student);
             $policyCategory = $isAsn ? 'asn' : ($kipk ? 'local_kipk' : 'local_non_kipk');
             $policy = app(ResidencePolicyService::class)->current($policyCategory);
@@ -115,7 +118,10 @@ class SubmitResidenceRegistration
                 }
                 $r->refresh();
                 $room = Kamar::query()->lockForUpdate()->findOrFail($r->reserved_room_id);
-                $activeCount = $room->penempatanKamar()->where('status', 'aktif')->count();
+                $activeCount = $room->penempatanKamar()
+                    ->where('status', 'aktif')
+                    ->where('mahasiswa_id', '!=', $student->id)
+                    ->count();
                 $heldCount = ResidenceRegistration::where('reserved_room_id', $room->id)
                     ->whereNull('completed_at')
                     ->whereNotIn('status', ['draft', 'rejected', 'cancelled'])

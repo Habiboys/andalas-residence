@@ -348,7 +348,10 @@ export default function ResidenceWorkflowPage(props: WorkflowProps) {
                                                                     : r.rate_unit ===
                                                                         'month'
                                                                       ? 'Bulanan'
-                                                                      : 'Tahunan'}{' '}
+                                                                      : r.rate_unit ===
+                                                                          'semester'
+                                                                        ? 'Per 6 Bulan'
+                                                                        : 'Tahunan'}{' '}
                                                                 ·{' '}
                                                                 {r.billing_basis ===
                                                                 'room'
@@ -495,6 +498,9 @@ export default function ResidenceWorkflowPage(props: WorkflowProps) {
                     buildings={props.buildings}
                     policyCatalog={props.policyCatalog}
                     masterHousingUrl={props.masterHousingUrl}
+                    pricingUrl={props.pricingUrl ?? null}
+                    periodsUrl={props.periodsUrl ?? null}
+                    activePeriod={props.activePeriod ?? null}
                     policies={props.policies}
                     templates={props.templates ?? []}
                 />

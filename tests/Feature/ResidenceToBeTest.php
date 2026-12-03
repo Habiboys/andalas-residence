@@ -415,15 +415,9 @@ it('renders the workflow with scoped registrations and a complete operational pa
     $this->actingAs($f['manager'])->get(route('residence.workflow'))->assertInertia(fn (Assert $page) => $page->where('manager', true)->has('policies', 1)->has('invoiceGroups')->has('pendingRoomContracts'));
 });
 
-it('renders the student service selection page with shell user payload and auto-provisions an active period when opening registration', function () {
+it('redirects student service chooser straight to registration and auto-provisions an active period when opening registration', function () {
     $f = toBeFixture();
-    $this->actingAs($f['user'])->get(route('mahasiswa.layanan'))->assertOk()->assertInertia(
-        fn (Assert $page) => $page
-            ->component('mahasiswa/layanan')
-            ->where('role', 'mahasiswa')
-            ->where('page', 'layanan')
-            ->where('initialUser.id', $f['user']->id)
-    );
+    $this->actingAs($f['user'])->get(route('mahasiswa.layanan'))->assertRedirect(route('mahasiswa.registration'));
 
     RoomType::firstOrCreate(['code' => 'standar'], ['name' => 'Standar', 'active' => true]);
     ResidenceRate::create(['gedung_id' => $f['building']->id, 'tipe_kamar' => 'standar', 'unit' => 'year', 'amount' => 1000000, 'room_amount' => 10000000]);

@@ -840,11 +840,41 @@ class RolePageController extends Controller
         $invitations = RoomInvitation::where(fn ($query) => $query->where('sender_id', $request->user()->id)->orWhere('invitee_id', $request->user()->id))
             ->with(['sender:id,nama', 'invitee:id,nama', 'room.lantai.gedung', 'registration'])->latest()->get()->map(fn (RoomInvitation $invitation): array => $this->invitationPayload($invitation, $request->user(), $rates));
 
+        $activePeriod = Periode::where('status', 'aktif')->first();
+        $canContinue = $student !== null && $activePeriod !== null && app(ResidenceLifecycle::class)->canContinueToNewPeriod($student, $activePeriod);
+        $continuation = null;
+        if ($canContinue) {
+            $activePlacement = $student->penempatanKamar()
+                ->with(['kamar.lantai.gedung', 'periode'])
+                ->where('status', 'aktif')
+                ->latest('tanggal_mulai')
+                ->first();
+            $currentRoom = $activePlacement?->kamar;
+            if ($activePlacement !== null && $currentRoom !== null) {
+                $continuation = [
+                    'eligible' => true,
+                    'from_period' => $activePlacement->periode?->nama_periode,
+                    'to_period' => $activePeriod->nama_periode,
+                    'current_room' => [
+                        'id' => $currentRoom->id,
+                        'nomor_kamar' => $currentRoom->nomor_kamar,
+                        'tipe_kamar' => $currentRoom->tipe_kamar,
+                        'kapasitas' => (int) $currentRoom->kapasitas,
+                        'gedung_id' => $currentRoom->lantai->gedung_id,
+                        'gedung_nama' => $currentRoom->lantai->gedung->nama_gedung,
+                        'lantai_nama' => $currentRoom->lantai->nama_lantai ?? ('Lantai '.$currentRoom->lantai->nomor_lantai),
+                        'can_keep' => $rooms->contains('id', $currentRoom->id),
+                    ],
+                ];
+            }
+        }
+
         return [
             'policy_open' => $policy !== null, 'policy_category' => $policy !== null ? $policy->category : $resolvedCategory, 'policy_closed_reason' => $policy === null ? $policyClosedReason : null, 'required_documents' => $policy?->settings['documents'] ?? ['perjanjian'], 'policy_monthly_allowed' => (bool) ($policy?->settings['monthly_allowed'] ?? false), 'policy_month_days' => $policy?->settings['month_days'] ?? 30, 'policy_day_basis' => $policy?->settings['day_basis'] ?? 'nights',
             'rates' => $rates, 'periode' => Periode::where('status', 'aktif')->get(),
             'billing' => Tagihan::with(['items', 'jadwalCicilan', 'dokumen'])->where('mahasiswa_id', $student?->id)->latest()->get(),
             'rooms' => $rooms,
+            'continuation' => $continuation,
             'templates' => ResidenceDocumentTemplate::orderBy('category')->orderBy('kind')->get(['id', 'category', 'kind', 'original_name', 'updated_at']),
             'virtual_accounts' => VirtualAccount::where('mahasiswa_id', $student?->id)->where('aktif', true)->get(),
             'payment_accounts' => PaymentBankAccount::where('is_active', true)->orderBy('bank_name')->orderBy('account_number')->get(),
@@ -1078,7 +1108,14 @@ class RolePageController extends Controller
             }
         }
 
-        return ['penempatan' => $items];
+        $canContinue = $profile !== null && app(ResidenceLifecycle::class)->canContinueToNewPeriod($profile);
+        $activePeriodName = $canContinue ? Periode::where('status', 'aktif')->value('nama_periode') : null;
+
+        return [
+            'penempatan' => $items,
+            'can_continue_period' => $canContinue,
+            'active_period_name' => $activePeriodName,
+        ];
     }
 
     public function userPayload(Request $request): array

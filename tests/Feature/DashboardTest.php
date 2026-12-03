@@ -22,7 +22,7 @@ test('authenticated users are redirected to their role dashboard', function () {
     $this->actingAs($user);
 
     $this->get('/dashboard/redirect')
-        ->assertRedirect(route('mahasiswa.layanan'));
+        ->assertRedirect(route('mahasiswa.registration'));
 
     MahasiswaProfil::create([
         'user_id' => $user->id,

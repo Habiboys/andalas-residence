@@ -224,8 +224,13 @@ class ResidenceWorkflow
         if ($this->hasPendingGroupInvitations($r)) {
             $issues[] = 'Menunggu seluruh teman kamar yang diundang menerima undangan sebelum lanjut ke tahap pembayaran.';
         }
-        if ($r->rate_unit === 'month' && $r->workflow_version === 2 && ! $r->decisions()->where('kind', 'monthly')->where('status', 'approved')->exists()) {
-            $issues[] = 'Skema bulanan belum disetujui pengelola.';
+        if ($r->rate_unit === 'month' && $r->workflow_version === 2) {
+            $autoMonthlyEligible = in_array($r->stay_kind, ['summer_course', 'non_student'], true)
+                || $r->studentProfile->user->client_profile_category === ClientProfileCategory::Asn
+                || app(ResidenceLifecycle::class)->isSeniorOverFiveYears($r->studentProfile, $r->periode);
+            if (! $autoMonthlyEligible && ! $r->decisions()->where('kind', 'monthly')->where('status', 'approved')->exists()) {
+                $issues[] = 'Skema bulanan belum disetujui pengelola.';
+            }
         }
         if ($r->decisions()->where('status', 'pending')->exists()) {
             $issues[] = $r->decisions()->where('status', 'pending')->get()->contains(fn ($d) => ! empty($d->terms['amendment_id']))
@@ -349,12 +354,41 @@ class ResidenceWorkflow
         ];
         if ($ready && $r->stay_kind === 'regular' && $r->residence_policy_id !== null) {
             $updates['checkin_classification'] = $r->checkin_classification
-                ?? (app(ResidenceLifecycle::class)->isBinaan($r->studentProfile) ? 'binaan' : 'non_binaan');
+                ?? (app(ResidenceLifecycle::class)->isBinaan($r->studentProfile) ? 'binaan' : 'hunian');
             if ($r->studentProfile->status_huni !== 'aktif') {
                 $r->studentProfile->update([
                     'status_huni' => 'aktif',
                     'tanggal_masuk' => $r->studentProfile->tanggal_masuk ?? today(),
                 ]);
+            }
+
+            // Seamless Binaan -> Mahasiswa Hunian continuation when keeping the exact same room in a new academic period
+            $existingSameRoomPlacement = $r->studentProfile->penempatanKamar()
+                ->where('status', 'aktif')
+                ->where('kamar_id', $r->reserved_room_id)
+                ->where('periode_id', '!=', $r->periode_id)
+                ->first();
+            if ($existingSameRoomPlacement !== null) {
+                $existingSameRoomPlacement->update([
+                    'periode_id' => $r->periode_id,
+                    'tanggal_mulai' => $r->starts_at ?? today(),
+                    'tanggal_selesai' => $r->ends_at,
+                ]);
+                $r->studentProfile->update(['periode_id' => $r->periode_id]);
+                $r->studentProfile->residenceHistories()->create([
+                    'event' => 'reentered',
+                    'occurred_at' => now(),
+                ]);
+                $updates = [
+                    ...$updates,
+                    'checkin_classification' => 'hunian',
+                    'penempatan_kamar_id' => $existingSameRoomPlacement->id,
+                    'completed_at' => now(),
+                    'checked_in_at' => now(),
+                    'status' => 'accepted',
+                    'reservation_expires_at' => null,
+                    'allocation_status' => 'occupied',
+                ];
             }
         } elseif (! $ready
             && ! $hasSubmittedProof

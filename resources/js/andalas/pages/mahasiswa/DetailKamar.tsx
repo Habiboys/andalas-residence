@@ -1,4 +1,6 @@
+import { Link } from '@inertiajs/react';
 import { Phone, Users } from 'lucide-react';
+import { registration as registrationRoute } from '@/routes/mahasiswa';
 import { useRoomTypeCatalog, roomTypeName } from '@/andalas/lib/room-types';
 import { PhotoCarousel, photoPaths } from '../../components/PhotoGallery';
 import { PageHeader, Card, StatusBadge } from '../../components/ui';
@@ -35,8 +37,12 @@ type Penempatan = {
 
 export default function DetailKamar({
     penempatan = [],
+    can_continue_period = false,
+    active_period_name = null,
 }: {
     penempatan?: Penempatan[];
+    can_continue_period?: boolean;
+    active_period_name?: string | null;
 }) {
     const catalog = useRoomTypeCatalog();
     const mine = penempatan?.[0];
@@ -55,6 +61,28 @@ export default function DetailKamar({
                 title="Detail Kamar"
                 subtitle="Informasi kamar hunian dan teman sekamar Anda"
             />
+            {can_continue_period && (
+                <div className="border-primary/35 bg-primary/5 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm">
+                    <div>
+                        <p className="text-primary font-semibold">
+                            Tahun Ajaran Baru ({active_period_name ?? 'Aktif'})
+                            Telah Dibuka
+                        </p>
+                        <p className="text-base-content/75 text-xs">
+                            Ingin melanjutkan tinggal di asrama sebagai
+                            Mahasiswa Hunian? Anda bisa tetap di kamar ini atau
+                            pindah gedung/tipe kamar tanpa perlu check-out
+                            terlebih dahulu.
+                        </p>
+                    </div>
+                    <Link
+                        href={registrationRoute.url()}
+                        className="btn btn-primary btn-sm shrink-0"
+                    >
+                        Lanjut Hunian Sekarang →
+                    </Link>
+                </div>
+            )}
             {!mine ? (
                 <Card className="text-muted p-6">
                     Anda belum ditempatkan ke kamar.

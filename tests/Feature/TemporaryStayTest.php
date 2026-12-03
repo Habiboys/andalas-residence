@@ -105,6 +105,7 @@ it('rolls back account invoice and placement when the daily rate is missing or r
     $f = temporaryStayFixture();
     if ($failure === 'rate') {
         ResidencePolicy::query()->delete();
+        ResidenceRate::query()->delete();
     } else {
         $f['room']->update(['status' => 'maintenance']);
     }

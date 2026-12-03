@@ -11,20 +11,11 @@ import {
     residenceManagement as adminLayananResMgmt,
     verifikasiPembayaran as adminLayananVerifikasiPembayaran,
 } from '@/routes/admin_layanan';
-import {
-    ConfirmDialog,
-    Modal,
-    StatusBadge,
-} from '@/andalas/components/ui';
+import { ConfirmDialog, Modal, StatusBadge } from '@/andalas/components/ui';
 import { formatDateTime, formatRupiah } from '@/andalas/lib/format';
 import { ArrowRight, Download, Eye, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import {
-    ActionForm,
-    Field,
-    WorkflowPanel,
-    fieldInputClass,
-} from './shared';
+import { ActionForm, Field, WorkflowPanel, fieldInputClass } from './shared';
 import type {
     Application,
     Invoice,
@@ -133,12 +124,20 @@ export default function FinanceTab({
                         agar tampil otomatis di halaman pembayaran mahasiswa.
                     </p>
                 </div>
-                <Link
-                    href={paymentAccountsUrl}
-                    className="btn btn-sm btn-primary btn-outline shrink-0"
-                >
-                    Kelola Rekening Pembayaran →
-                </Link>
+                <div className="flex flex-wrap gap-2">
+                    <Link
+                        href="/keuangan/rekap-tagihan"
+                        className="btn btn-sm btn-primary shrink-0"
+                    >
+                        Rekap Tagihan (Clearing UKT) →
+                    </Link>
+                    <Link
+                        href={paymentAccountsUrl}
+                        className="btn btn-sm btn-primary btn-outline shrink-0"
+                    >
+                        Kelola Rekening Pembayaran →
+                    </Link>
+                </div>
             </div>
 
             <WorkflowPanel
@@ -370,7 +369,9 @@ export default function FinanceTab({
                 <ActionForm
                     url={invoiceActions.store.url()}
                     label="Terbitkan invoice final"
-                    disabled={!selectedAppId || applicationInvoices.length === 0}
+                    disabled={
+                        !selectedAppId || applicationInvoices.length === 0
+                    }
                 >
                     <div className="grid gap-3 sm:grid-cols-2">
                         <Field
@@ -389,7 +390,8 @@ export default function FinanceTab({
                                 <option value="">Pilih permohonan</option>
                                 {applicationItems.map((a) => (
                                     <option key={a.id} value={a.id}>
-                                        {a.number} — {a.institution ?? 'Mandiri'}
+                                        {a.number} —{' '}
+                                        {a.institution ?? 'Mandiri'}
                                     </option>
                                 ))}
                             </select>
@@ -557,7 +559,9 @@ export default function FinanceTab({
                                 {previewRef.paid_at?.slice(0, 10) ?? '-'}
                             </span>
                             <a
-                                href={workflow.paymentEvidence.url(previewRef.id)}
+                                href={workflow.paymentEvidence.url(
+                                    previewRef.id,
+                                )}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="btn btn-outline btn-xs gap-1"

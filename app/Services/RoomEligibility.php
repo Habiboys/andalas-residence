@@ -112,7 +112,15 @@ class RoomEligibility
             throw ValidationException::withMessages([$field => 'Tipe atau kapasitas kamar tidak sesuai master tipe gedung.']);
         }
 
-        if ($room->status === 'maintenance' || $room->penempatanKamar()->where('status', 'aktif')->count() + app(RoomReservations::class)->count($room, $registrationId) >= $room->kapasitas) {
+        $ownStudentId = $registration !== null ? $registration->student_profile_id : $user->mahasiswaProfil?->id;
+        $otherOccupants = $room->penempatanKamar()
+            ->where('status', 'aktif')
+            ->when(
+                $registration !== null && $ownStudentId !== null,
+                fn ($q) => $q->where('mahasiswa_id', '!=', $ownStudentId)
+            )
+            ->count();
+        if ($room->status === 'maintenance' || $otherOccupants + app(RoomReservations::class)->count($room, $registrationId) >= $room->kapasitas) {
             throw ValidationException::withMessages([$field => 'Kamar tidak tersedia atau sudah penuh. Pilih kamar lain.']);
         }
         if ($registration?->workflow_version !== 2) {

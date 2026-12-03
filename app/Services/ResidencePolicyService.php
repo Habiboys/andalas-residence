@@ -18,7 +18,31 @@ class ResidencePolicyService
 {
     public const CATEGORIES = ['local_non_kipk', 'local_kipk', 'international', 'summer_course', 'non_student', 'asn'];
 
+    /**
+     * Categories that are always open year-round without a registration deadline.
+     *
+     * @var list<string>
+     */
+    public const ALWAYS_OPEN_CATEGORIES = ['international', 'summer_course', 'non_student'];
+
+    /**
+     * Categories that do not require uploading a residence agreement document.
+     *
+     * @var list<string>
+     */
+    public const DOCUMENT_EXEMPT_CATEGORIES = ['summer_course', 'non_student'];
+
     public const RATE_UNITS = ['year', 'semester', 'month', 'day'];
+
+    public static function isAlwaysOpenCategory(string $category): bool
+    {
+        return in_array($category, self::ALWAYS_OPEN_CATEGORIES, true);
+    }
+
+    public static function isDocumentExemptCategory(string $category): bool
+    {
+        return in_array($category, self::DOCUMENT_EXEMPT_CATEGORIES, true);
+    }
 
     /** @return Collection<int, array{id: string, name: string, rates: list<array<string, mixed>>, issue: string|null}> */
     public function masterCatalog(string $category): Collection
@@ -33,7 +57,9 @@ class ResidencePolicyService
 
         $catalog = collect();
         foreach (Gedung::with('lantai.kamar')->orderBy('kode_gedung')->get() as $building) {
-            if (! (($building->allowed_categories === null
+            $isCanonicalAsnBuilding = $category === 'asn' && strtoupper(trim($building->kode_gedung)) === 'ASN';
+            if (! (($isCanonicalAsnBuilding
+                || $building->allowed_categories === null
                 || in_array($masterCategory, $building->allowed_categories, true)
                 || in_array($category, $building->allowed_categories, true))
                 && RoomEligibility::allowsCanonicalBuilding($category, $building))) {
@@ -62,8 +88,7 @@ class ResidencePolicyService
             ->filter(fn (string $type): bool => $types->has($type) && ($building->room_types === null
                 || (bool) (collect($building->room_types)->firstWhere('type', $type)['enabled'] ?? false)))
             ->values();
-        $rawBuildingRates = $buildingRawRates->whereIn('tipe_kamar', $roomTypes);
-        $buildingRates = $this->resolveBuildingRatesForCategory($building->id, $category, $roomTypes, $rawBuildingRates, $types);
+        $buildingRates = $this->resolveBuildingRatesForCategory($building->id, $category, $roomTypes, $buildingRawRates, $types);
 
         $requiredUnit = match ($category) {
             'local_kipk' => 'year',
@@ -77,9 +102,17 @@ class ResidencePolicyService
             'day' => 'Tarif harian',
             default => 'Tarif',
         };
-        $issue = $roomTypes->isEmpty()
-            ? 'Belum ada kamar dengan tipe aktif.'
-            : ($missing->isNotEmpty() ? $rateLabel.' belum tersedia untuk '.$missing->implode(', ').'.' : null);
+        if ($roomTypes->isEmpty()) {
+            $issue = 'Belum ada kamar dengan tipe aktif.';
+        } elseif ($category === 'summer_course') {
+            $issue = $eligibleRates->isEmpty()
+                ? 'Tarif harian belum tersedia untuk kamar aktif di gedung ini.'
+                : null;
+        } else {
+            $issue = $missing->isNotEmpty()
+                ? $rateLabel.' belum tersedia untuk '.$missing->implode(', ').'.'
+                : null;
+        }
 
         return [
             'id' => (string) $building->id,
@@ -91,7 +124,8 @@ class ResidencePolicyService
 
     /**
      * Resolve effective rates for one building & category, preferring category-specific overrides
-     * over 'default' rates, and auto-deriving 6-month ('semester') rates as half of yearly rates.
+     * over 'default' rates, inheriting building-level 'umum' daily rates onto physical room types,
+     * and auto-deriving 6-month ('semester') rates as half of yearly rates (or 6x monthly for ASN).
      *
      * @param  Collection<int, string>  $roomTypes
      * @param  Collection<int, ResidenceRate>  $rawBuildingRates
@@ -106,6 +140,9 @@ class ResidencePolicyService
         Collection $typeNames,
     ): Collection {
         $resolved = collect();
+        $umumDaySpecific = $rawBuildingRates->first(fn (ResidenceRate $r): bool => $r->tipe_kamar === 'umum' && $r->unit === 'day' && $r->category === $category);
+        $umumDayDefault = $rawBuildingRates->first(fn (ResidenceRate $r): bool => $r->tipe_kamar === 'umum' && $r->unit === 'day' && $r->category === ResidenceRate::DEFAULT_CATEGORY);
+        $umumDay = $umumDaySpecific ?? $umumDayDefault;
 
         foreach ($roomTypes as $type) {
             $typeRates = $rawBuildingRates->where('tipe_kamar', $type);
@@ -121,7 +158,7 @@ class ResidencePolicyService
                     continue;
                 }
 
-                $amount = $specific === null && $category !== 'non_student' && $unit === 'day' && $chosen->student_amount !== null
+                $amount = $specific === null && ! in_array($category, ['non_student', 'summer_course'], true) && $unit === 'day' && $chosen->student_amount !== null
                     ? (float) $chosen->student_amount
                     : (float) $chosen->amount;
                 $roomAmount = $chosen->room_amount !== null ? (float) $chosen->room_amount : null;
@@ -138,6 +175,48 @@ class ResidencePolicyService
                     'amount' => $amount,
                     'room_amount' => $roomAmount,
                 ];
+            }
+
+            if (! isset($byUnit['day']) && $umumDay !== null && $category !== 'local_kipk') {
+                $umumAmount = $umumDaySpecific === null && ! in_array($category, ['non_student', 'summer_course'], true) && $umumDay->student_amount !== null
+                    ? (float) $umumDay->student_amount
+                    : (float) $umumDay->amount;
+                $umumRoomAmount = $umumDay->room_amount !== null ? (float) $umumDay->room_amount : null;
+
+                if ($umumAmount > 0 || ($umumRoomAmount !== null && $umumRoomAmount > 0)) {
+                    $byUnit['day'] = [
+                        'gedung_id' => $buildingId,
+                        'type' => $type,
+                        'type_name' => $typeNames[$type] ?? $type,
+                        'unit' => 'day',
+                        'amount' => $umumAmount,
+                        'room_amount' => $umumRoomAmount,
+                    ];
+                }
+            }
+
+            if ($category === 'asn' && isset($byUnit['month'])) {
+                $monthAmount = (float) $byUnit['month']['amount'];
+                if (! isset($byUnit['semester']) && $monthAmount > 0) {
+                    $byUnit['semester'] = [
+                        'gedung_id' => $buildingId,
+                        'type' => $type,
+                        'type_name' => $typeNames[$type] ?? $type,
+                        'unit' => 'semester',
+                        'amount' => round($monthAmount * 6),
+                        'room_amount' => null,
+                    ];
+                }
+                if (! isset($byUnit['year']) && $monthAmount > 0) {
+                    $byUnit['year'] = [
+                        'gedung_id' => $buildingId,
+                        'type' => $type,
+                        'type_name' => $typeNames[$type] ?? $type,
+                        'unit' => 'year',
+                        'amount' => round($monthAmount * 12),
+                        'room_amount' => null,
+                    ];
+                }
             }
 
             if (! isset($byUnit['semester']) && isset($byUnit['year']) && ! in_array($category, ['local_kipk', 'summer_course'], true)) {
@@ -274,14 +353,78 @@ class ResidencePolicyService
 
     public function registrationDeadline(ResidencePolicy $policy): ?Carbon
     {
+        if (self::isAlwaysOpenCategory($policy->category)) {
+            return null;
+        }
+
         $raw = $policy->settings['registration_deadline'] ?? null;
 
         return is_string($raw) ? $this->parseDeadline($raw) : null;
     }
 
+    /**
+     * Ensure an always-open category ('international', 'summer_course', 'non_student') has a published,
+     * deadline-free open policy whenever at least one ready building exists in the master catalog.
+     */
+    public function ensureAlwaysOpenPolicy(string $category): ?ResidencePolicy
+    {
+        if (! self::isAlwaysOpenCategory($category)) {
+            return null;
+        }
+
+        $latest = ResidencePolicy::where('category', $category)
+            ->whereNotNull('published_at')
+            ->latest('version')
+            ->first();
+
+        if ($latest !== null && ($latest->settings['open'] ?? false) && ! empty($latest->settings['building_ids']) && ! empty($latest->settings['rates'])) {
+            return $latest;
+        }
+
+        $ready = $this->masterCatalog($category)->whereNull('issue')->values();
+        if ($ready->isEmpty()) {
+            return $latest;
+        }
+
+        $buildingIds = $ready->pluck('id')->all();
+        $rates = [];
+        foreach ($ready as $building) {
+            foreach ($building['rates'] as $rate) {
+                unset($rate['type_name']);
+                $rates[] = $rate;
+            }
+        }
+
+        $settings = [
+            'open' => true,
+            'documents' => self::isDocumentExemptCategory($category)
+                ? []
+                : ($latest?->settings['documents'] ?? ['perjanjian']),
+            'building_ids' => $buildingIds,
+            'rates' => $rates,
+            'month_days' => (int) ($latest?->settings['month_days'] ?? 30),
+            'day_basis' => (string) ($latest?->settings['day_basis'] ?? 'nights'),
+            'monthly_allowed' => (bool) ($latest?->settings['monthly_allowed'] ?? ($category !== 'summer_course')),
+            'registration_deadline' => null,
+        ];
+
+        $version = (int) ResidencePolicy::where('category', $category)->max('version') + 1;
+
+        return ResidencePolicy::create([
+            'category' => $category,
+            'version' => $version,
+            'settings' => $settings,
+            'published_at' => now(),
+            'created_by' => $latest?->created_by,
+        ]);
+    }
+
     public function current(string $category): ResidencePolicy
     {
         $policy = ResidencePolicy::where('category', $category)->whereNotNull('published_at')->latest('version')->first();
+        if (self::isAlwaysOpenCategory($category) && (! $policy || ! ($policy->settings['open'] ?? false))) {
+            $policy = $this->ensureAlwaysOpenPolicy($category);
+        }
         if (! $policy || ! ($policy->settings['open'] ?? false)) {
             throw ValidationException::withMessages(['policy' => 'Pendaftaran kategori ini belum dibuka. Pengelola perlu menerbitkan konfigurasi tarif, dokumen, dan gedung yang lengkap.']);
         }
@@ -350,6 +493,37 @@ class ResidencePolicyService
             }
         }
 
+        if (! $rate && $unit === 'day') {
+            $rate = $policyRates->first(fn (array $rate): bool => $rate['gedung_id'] === $room->lantai->gedung_id && $rate['type'] === 'umum' && $rate['unit'] === 'day');
+            if (! $rate) {
+                $cat = $registration->policy->category;
+                $umumDb = ResidenceRate::where('gedung_id', $room->lantai->gedung_id)
+                    ->where('tipe_kamar', 'umum')
+                    ->where('unit', 'day')
+                    ->where('category', $cat)
+                    ->first()
+                    ?? ResidenceRate::where('gedung_id', $room->lantai->gedung_id)
+                        ->where('tipe_kamar', 'umum')
+                        ->where('unit', 'day')
+                        ->where('category', ResidenceRate::DEFAULT_CATEGORY)
+                        ->first();
+                if ($umumDb) {
+                    $effectiveAmount = ! in_array($cat, ['non_student', 'summer_course'], true) && $umumDb->student_amount !== null
+                        ? (float) $umumDb->student_amount
+                        : (float) $umumDb->amount;
+                    if ($effectiveAmount > 0) {
+                        $rate = [
+                            'gedung_id' => $room->lantai->gedung_id,
+                            'type' => $room->tipe_kamar,
+                            'unit' => 'day',
+                            'amount' => $effectiveAmount,
+                            'room_amount' => $umumDb->room_amount !== null ? (float) $umumDb->room_amount : null,
+                        ];
+                    }
+                }
+            }
+        }
+
         if (! $rate) {
             throw ValidationException::withMessages(['kamar_id' => 'Tarif kamar belum tersedia pada versi kebijakan pendaftaran ini.']);
         }
@@ -363,23 +537,50 @@ class ResidencePolicyService
     /** @return Collection<int, Kamar> */
     public function catalog(ResidencePolicy $policy, MahasiswaProfil $student): Collection
     {
-        $rooms = Kamar::with('lantai.gedung')->where('status', '!=', 'maintenance')->whereHas('lantai', fn ($q) => $q->whereIn('gedung_id', $policy->settings['building_ids'])->where('booking_open', true))->get()
-            ->filter(function (Kamar $room) use ($student, $policy): bool {
+        $canContinue = app(ResidenceLifecycle::class)->canContinueToNewPeriod($student);
+        $currentRoomId = $canContinue
+            ? $student->penempatanKamar()->where('status', 'aktif')->latest('tanggal_mulai')->value('kamar_id')
+            : null;
+
+        $rooms = Kamar::with('lantai.gedung')
+            ->where('status', '!=', 'maintenance')
+            ->where(function ($query) use ($policy, $currentRoomId): void {
+                $query->whereHas('lantai', fn ($q) => $q->whereIn('gedung_id', $policy->settings['building_ids'])->where('booking_open', true));
+                if ($currentRoomId !== null) {
+                    $query->orWhere(function ($own) use ($policy, $currentRoomId): void {
+                        $own->whereKey($currentRoomId)
+                            ->whereHas('lantai', fn ($q) => $q->whereIn('gedung_id', $policy->settings['building_ids']));
+                    });
+                }
+            })
+            ->get()
+            ->filter(function (Kamar $room) use ($student, $policy, $currentRoomId): bool {
                 if (! in_array(RoomEligibility::buildingGender($room->lantai->gedung), ['campur', $student->user->gender], true)
                     || ! RoomEligibility::allowsCanonicalBuilding($policy->category, $room->lantai->gedung, $student->user->gender)
                     || ! RoomEligibility::allowsType($room->lantai->gedung, $room->tipe_kamar, $room->kapasitas)) {
                     return false;
                 }
-                $available = max(0, $room->kapasitas - $room->penempatanKamar()->where('status', 'aktif')->count() - app(RoomReservations::class)->count($room));
+                $occupied = $room->penempatanKamar()
+                    ->where('status', 'aktif')
+                    ->when($currentRoomId !== null && $room->id === $currentRoomId, fn ($q) => $q->where('mahasiswa_id', '!=', $student->id))
+                    ->count();
+                $available = max(0, $room->kapasitas - $occupied - app(RoomReservations::class)->count($room));
                 $room->setAttribute('available_places', $available);
 
                 return $available > 0 && collect($policy->settings['rates'])->contains(fn ($rate) => $rate['gedung_id'] === $room->lantai->gedung_id && $rate['type'] === $room->tipe_kamar);
             });
 
-        return $rooms->groupBy(fn (Kamar $room) => $room->lantai->gedung_id)->flatMap(function ($buildingRooms) {
+        return $rooms->groupBy(fn (Kamar $room) => $room->lantai->gedung_id)->flatMap(function ($buildingRooms) use ($currentRoomId) {
             $first = $buildingRooms->sortBy(fn (Kamar $room): array => [$room->lantai->booking_priority, $room->lantai->nomor_lantai, $room->lantai_id])->first();
+            $floorRooms = $buildingRooms->where('lantai_id', $first->lantai_id);
+            if ($currentRoomId !== null && ! $floorRooms->contains('id', $currentRoomId)) {
+                $ownRoom = $buildingRooms->firstWhere('id', $currentRoomId);
+                if ($ownRoom !== null) {
+                    return $floorRooms->prepend($ownRoom);
+                }
+            }
 
-            return $buildingRooms->where('lantai_id', $first->lantai_id);
+            return $floorRooms;
         })->values();
     }
 }

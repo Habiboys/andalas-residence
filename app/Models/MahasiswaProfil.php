@@ -97,6 +97,12 @@ class MahasiswaProfil extends BaseModel
         return $this->hasMany(Pembayaran::class, 'mahasiswa_id');
     }
 
+    /** @return HasMany<Tagihan, $this> */
+    public function tagihan(): HasMany
+    {
+        return $this->hasMany(Tagihan::class, 'mahasiswa_id');
+    }
+
     /** @return HasMany<CheckoutRequest, $this> */
     public function checkoutRequests(): HasMany
     {

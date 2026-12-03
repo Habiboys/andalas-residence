@@ -77,8 +77,8 @@ export default function Register({
             <Head title="Daftar Akun Andalas Residence" />
             <h1 className="mb-5 text-2xl font-bold">Daftar akun</h1>
             <p className="text-muted mb-6 text-sm">
-                Buat akun untuk mengakses layanan asrama. Setelah masuk, pilih
-                pendaftaran hunian atau pengurusan surat bebas asrama.
+                Buat akun untuk mengakses layanan dan pendaftaran hunian Andalas
+                Residence.
             </p>
             {isAsn && ssoAsnUrl && (
                 <div className="border-primary/30 bg-primary/5 mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm">

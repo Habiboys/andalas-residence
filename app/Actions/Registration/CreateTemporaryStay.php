@@ -33,11 +33,23 @@ class CreateTemporaryStay
                 || ($officer->hasRole('fasilitator')
                     && ($data['stay_kind'] ?? '') === 'non_student'
                     && ! empty($data['kamar_id'])
-                    && ResidenceBuildingAccess::allows($officer, Kamar::with('lantai')->find($data['kamar_id'])?->lantai?->gedung_id));
+                    && ResidenceBuildingAccess::allows($officer, Kamar::with('lantai')->whereKey($data['kamar_id'])->first()?->lantai?->gedung_id));
             abort_unless($canCreate, 403);
             $period = Periode::where('status', 'aktif')->lockForUpdate()->first();
             if (! $period) {
-                throw ValidationException::withMessages(['periode' => 'Admin harus mengaktifkan periode penerimaan terlebih dahulu.']);
+                $year = (int) now()->format('Y');
+                $period = Periode::firstOrCreate(
+                    ['nama_periode' => $year.'/'.($year + 1)],
+                    [
+                        'status' => 'aktif',
+                        'angkatan_maba' => $year,
+                        'tanggal_mulai' => today()->toDateString(),
+                        'tanggal_selesai' => today()->addYear()->toDateString(),
+                    ],
+                );
+                if ($period->status !== 'aktif') {
+                    $period->update(['status' => 'aktif']);
+                }
             }
             $user = User::where('nim_nip', $data['nim_nip'])->lockForUpdate()->first();
             if ($user) {
