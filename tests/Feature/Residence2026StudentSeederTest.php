@@ -170,8 +170,12 @@ it('seeds the real reconciled dataset against the building and academic masters'
     expect($result['matched'])->toBe(1464);
     expect($result['skipped'])->toBe(10);
     expect($result['pending_rooms'])->toBe(0);
-    expect(User::where('email', 'not like', 'uat.%')->count())->toBe(1477);
+    expect(User::where('email', 'not like', 'uat.%')->count())->toBe(1497);
     expect(MahasiswaProfil::whereHas('user', fn ($q) => $q->where('email', 'not like', 'uat.%'))->count())->toBe(1467);
+    $this->assertDatabaseHas('users', ['email' => 'rpx.fasilitator@unand.ac.id', 'nim_nip' => 'FAS-A']);
+    $this->assertDatabaseHas('users', ['email' => 'rpx.go@unand.ac.id', 'nim_nip' => 'GO-A']);
+    $this->assertDatabaseHas('users', ['email' => 'asn.fasilitator@unand.ac.id', 'nim_nip' => 'FAS-ASN']);
+    $this->assertDatabaseHas('users', ['email' => 'nakes.go@unand.ac.id', 'nim_nip' => 'GO-NAKES']);
     $this->assertDatabaseMissing('users', ['email' => 'mahasiswa.kipk@unand.ac.id']);
     $this->assertDatabaseMissing('users', ['email' => 'mahasiswa.nonkipk@unand.ac.id']);
     $this->assertDatabaseMissing('users', ['email' => 'mahasiswa.penghuni@unand.ac.id']);

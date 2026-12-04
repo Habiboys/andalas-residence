@@ -69,15 +69,13 @@ class BuildingStaffAccountSeeder extends Seeder
                         'gender' => $gender,
                         'status' => 'aktif',
                     ]);
-                } elseif ($user->status !== 'aktif') {
-                    $user->update(['status' => 'aktif']);
                 }
 
                 if (! $user->hasRole($role)) {
                     $user->assignRole($role);
                 }
 
-                FasilitatorWilayah::updateOrCreate(
+                FasilitatorWilayah::firstOrCreate(
                     ['user_id' => $user->id],
                     ['gedung_id' => $building->id],
                 );

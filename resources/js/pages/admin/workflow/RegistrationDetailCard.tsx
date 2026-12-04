@@ -580,7 +580,7 @@ function AmendmentsSection({
         r.can_operate &&
         (r.reserved_room || r.checked_in_at) &&
         !r.keys_returned_at &&
-        (r.billing_basis !== 'room' || manager),
+        ((r.billing_basis !== 'room' && !r.room_contract_id) || manager),
     );
     const canReviseContract = Boolean(manager && r.room_contract);
 
@@ -638,9 +638,9 @@ function AmendmentsSection({
                         <p className="border-base-300 bg-base-200/50 text-base-content/75 rounded-lg border p-3 text-xs">
                             Tarif kamar tujuan berlaku untuk seluruh masa
                             kontrak. Komitmen sponsor tetap; selisih menjadi
-                            kewajiban pribadi. Fasilitator hanya dapat
-                            memindahkan dalam gedungnya; lintas gedung melalui
-                            pengelola.
+                            kewajiban pribadi. Fasilitator dapat memindahkan
+                            penghuni antar kamar maupun lintas gedung sesuai
+                            kelayakan kategori dan ketersediaan kamar.
                         </p>
 
                         <Field name="room_id" label="Kamar tujuan">

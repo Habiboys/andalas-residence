@@ -75,6 +75,8 @@ jobs:
             migrate)
               echo "Menjalankan migrasi tanpa menghapus data..."
               docker compose exec -T andalas-app php artisan migrate --force --no-interaction
+              echo "Memastikan akun Fasilitator & GO per gedung tersedia (idempoten)..."
+              docker compose exec -T andalas-app php artisan db:seed --class=BuildingStaffAccountSeeder --force --no-interaction
               ;;
             fresh-seed)
               if [ "$DEPLOY_EVENT" != "workflow_dispatch" ]; then

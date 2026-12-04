@@ -155,7 +155,19 @@ class ResidenceAmendmentController extends Controller
             app(ResidenceWorkflow::class)->notify($r->fresh(), 'Mutasi kamar selesai', 'Kamar dan penyesuaian kewajiban sudah diperbarui. Riwayat pembayaran tetap tersimpan.');
         }, 3);
 
-        return back();
+        $updated = $registration->fresh(['reservedRoom.lantai', 'placement.kamar.lantai', 'studentProfile']);
+
+        if ($updated !== null && ! ResidenceWorkflowAccess::view($request->user(), $updated)) {
+            return redirect()->route('residence.workflow')->with('toast', [
+                'type' => 'success',
+                'message' => 'Mutasi lintas gedung selesai. Penghuni kini berpindah ke gedung tujuan.',
+            ]);
+        }
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'message' => 'Mutasi kamar selesai.',
+        ]);
     }
 
     public function contract(Request $request, RoomContract $contract): RedirectResponse
@@ -268,7 +280,8 @@ class ResidenceAmendmentController extends Controller
         if ($record->kind === 'move') {
             $registration = ResidenceRegistration::whereKey($record->subject_id)->firstOrFail();
             $affected = json_decode($record->after, true)['registration_ids'] ?? [$registration->id];
-            $canViewAffected = ResidenceRegistration::whereIn('id', $affected)->get()->contains(fn ($r) => ResidenceWorkflowAccess::view($request->user(), $r));
+            $canViewAffected = $record->officer_id === $request->user()->id
+                || ResidenceRegistration::whereIn('id', $affected)->get()->contains(fn ($r) => ResidenceWorkflowAccess::view($request->user(), $r));
             abort_unless($canViewAffected, 403);
         } else {
             $after = json_decode($record->after, true);

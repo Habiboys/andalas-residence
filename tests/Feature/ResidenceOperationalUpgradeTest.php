@@ -179,6 +179,13 @@ it('seeds per-building Fasilitator & GO accounts and lets admin assign GO to a b
 
     expect(FasilitatorWilayah::where('user_id', $goG->id)->value('gedung_id'))->toBe($fx['buildingF']->id);
 
+    // Re-running BuildingStaffAccountSeeder (e.g. on CI/CD migrate) preserves admin reassignments and status
+    $goG->update(['status' => 'nonaktif']);
+    (new BuildingStaffAccountSeeder)->run();
+    expect(FasilitatorWilayah::where('user_id', $goG->id)->value('gedung_id'))->toBe($fx['buildingF']->id)
+        ->and($goG->fresh()->status)->toBe('nonaktif');
+    $goG->update(['status' => 'aktif']);
+
     // GO & Fasilitator see only their assigned building on Pemetaan Kamar
     $this->withoutVite()
         ->actingAs($goF)
@@ -284,13 +291,19 @@ it('notifies Fasilitator & Pimpinan on GO damage finding, lets Fasilitator check
     ]);
 
     $this->actingAs($fasF)
+        ->from(route('residence.registrations.show', $moveReg))
         ->post(route('residence.move', $moveReg), [
             'reference' => (string) Str::uuid(),
             'room_id' => $fx['roomG']->id,
             'reason' => 'Pindah gedung karena kebutuhan kamar',
         ])
         ->assertSessionHasNoErrors()
-        ->assertRedirect();
+        ->assertRedirect(route('residence.workflow'));
+
+    $this->withoutVite()
+        ->actingAs($fasF)
+        ->get(route('residence.workflow'))
+        ->assertOk();
 
     expect($moveReg->fresh()->reserved_room_id)->toBe($fx['roomG']->id);
 });
