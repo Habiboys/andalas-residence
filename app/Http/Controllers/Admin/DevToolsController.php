@@ -377,6 +377,9 @@ class DevToolsController extends Controller
             $exitCode = Artisan::call($spec['command'], $spec['parameters']);
             $output = trim(Artisan::output());
             $success = $exitCode === 0;
+            if ($success && in_array($validated['command_key'], ['optimize_clear', 'config_cache', 'route_cache', 'view_cache'], true) && function_exists('opcache_reset')) {
+                @opcache_reset();
+            }
             if ($output === '') {
                 $output = $success ? 'Perintah selesai tanpa output tambahan.' : 'Perintah berakhir dengan kode '.$exitCode.'.';
             }

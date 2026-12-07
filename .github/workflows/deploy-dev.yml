@@ -44,8 +44,8 @@ jobs:
           git fetch origin ${{ github.ref_name }}
           git reset --hard origin/${{ github.ref_name }}
 
-          # 2. Build ulang container dengan image terbaru
-          docker compose up -d --build --remove-orphans
+          # 2. Build ulang & force-recreate container agar perubahan bind-mount .env & OPcache selalu termuat
+          docker compose up -d --build --force-recreate --remove-orphans
 
           # 3. Tunggu container aplikasi running dan siap
           echo "⏳ Menunggu container andalas-app siap..."
@@ -102,8 +102,8 @@ jobs:
           # Pulihkan izin runtime setelah migrasi dan cache dibuat.
           docker compose exec -T -u root andalas-app sh -lc 'chown -R www-data:www-data storage bootstrap/cache && chmod -R 775 storage bootstrap/cache'
 
-          # Workers must reload the final cached configuration after migrations.
-          docker compose exec -T andalas-app supervisorctl restart queue-worker:* scheduler
+          # Reload PHP-FPM (OPcache validate_timestamps=0) and workers so final cached config takes effect.
+          docker compose exec -T andalas-app supervisorctl restart php-fpm queue-worker:* scheduler
 
           application_ready=false
           for attempt in $(seq 1 30); do
