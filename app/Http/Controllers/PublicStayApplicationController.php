@@ -17,6 +17,7 @@ use App\Models\Tagihan;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\LandingContentService;
+use App\Services\PaymentReceiptMailer;
 use App\Services\ResidencePolicyService;
 use App\Services\ResidenceWorkflow;
 use App\Services\RoomEligibility;
@@ -421,6 +422,10 @@ class PublicStayApplicationController extends Controller
                 'application_id' => $application->id,
                 'nominal' => $remaining,
             ]);
+
+            DB::afterCommit(static function () use ($payment): void {
+                app(PaymentReceiptMailer::class)->send($payment->fresh() ?? $payment);
+            });
         });
 
         return back()->with('toast', [

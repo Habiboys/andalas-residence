@@ -52,6 +52,7 @@ const ADMIN_PAGES: Record<string, string> = {
     'penilaian-teknisi': 'Penilaian Teknisi',
     'akun-internal': 'Akun & Role',
     'audit-log': 'Audit Log',
+    'dev-tools': 'Dev Tools & Seeder',
     'kelola-informasi': 'Kelola Informasi',
     'kelola-program': 'Kelola Program',
     'kelola-testimoni': 'Kelola Testimoni',

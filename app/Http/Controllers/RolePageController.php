@@ -869,8 +869,21 @@ class RolePageController extends Controller
             }
         }
 
+        $effectiveCategory = $policy !== null ? $policy->category : $resolvedCategory;
+        $requiredDocuments = array_values(array_filter(
+            $policy?->settings['documents'] ?? [],
+            fn (string $kind): bool => trim($kind) !== '' && $kind !== 'perjanjian',
+        ));
+
         return [
-            'policy_open' => $policy !== null, 'policy_category' => $policy !== null ? $policy->category : $resolvedCategory, 'policy_closed_reason' => $policy === null ? $policyClosedReason : null, 'required_documents' => $policy?->settings['documents'] ?? ['perjanjian'], 'policy_monthly_allowed' => (bool) ($policy?->settings['monthly_allowed'] ?? false), 'policy_month_days' => $policy?->settings['month_days'] ?? 30, 'policy_day_basis' => $policy?->settings['day_basis'] ?? 'nights',
+            'policy_open' => $policy !== null,
+            'policy_category' => $effectiveCategory,
+            'policy_closed_reason' => $policy === null ? $policyClosedReason : null,
+            'required_documents' => $requiredDocuments,
+            'agreement_clauses' => ResidencePolicyService::agreementClausesFor($policy, $effectiveCategory),
+            'policy_monthly_allowed' => (bool) ($policy?->settings['monthly_allowed'] ?? false),
+            'policy_month_days' => $policy?->settings['month_days'] ?? 30,
+            'policy_day_basis' => $policy?->settings['day_basis'] ?? 'nights',
             'rates' => $rates, 'periode' => Periode::where('status', 'aktif')->get(),
             'billing' => Tagihan::with(['items', 'jadwalCicilan', 'dokumen'])->where('mahasiswa_id', $student?->id)->latest()->get(),
             'rooms' => $rooms,

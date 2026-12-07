@@ -497,6 +497,9 @@ export default function ResidenceWorkflowPage(props: WorkflowProps) {
                 <PoliciesTab
                     buildings={props.buildings}
                     policyCatalog={props.policyCatalog}
+                    defaultAgreementClauses={
+                        props.defaultAgreementClauses ?? {}
+                    }
                     masterHousingUrl={props.masterHousingUrl}
                     pricingUrl={props.pricingUrl ?? null}
                     periodsUrl={props.periodsUrl ?? null}

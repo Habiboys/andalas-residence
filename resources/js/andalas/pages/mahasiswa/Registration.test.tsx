@@ -31,15 +31,15 @@ it('offers room selection and daily or period pricing for personal registration'
     expect(html).toContain('Tahapan pendaftaran');
     expect(html).toContain('Lanjut ke pilihan kamar');
     expect(html).not.toContain('Katalog kamar');
+    expect(html).toContain('role="radiogroup"');
     expect(html).toContain('Per hari');
     expect(html).toContain('Per tahun');
-    expect(html).toContain(
-        'Per Penghuni (Harga dibagi jumlah kapasitas kamar)',
-    );
-    expect(html).toContain('Per Kamar (booking full 1 kamar)');
-    expect(html).toContain(
-        'Per Grup, (bisa mengundang teman kamar yang diinginkan, Harga dibagi jumlah penghuni)',
-    );
+    expect(html).toContain('Per Penghuni');
+    expect(html).toContain('Per Kamar');
+    expect(html).toContain('Harga satu kamar');
+    expect(html).toContain('Per Grup');
+    expect(html).not.toContain('booking full 1 kamar');
+    expect(html).not.toContain('Tarif tahunan ÷ 2');
     expect(html).not.toContain('type="checkbox"');
 });
 

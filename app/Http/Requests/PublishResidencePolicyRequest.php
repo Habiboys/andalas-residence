@@ -20,13 +20,13 @@ class PublishResidencePolicyRequest extends FormRequest
         if (! $this->has('settings') && $this->has('open')) {
             $defaultDocs = match (true) {
                 ResidencePolicyService::isDocumentExemptCategory($category) => [],
-                $category === 'local_kipk' => ['ktp', 'perjanjian'],
                 default => ['ktp'],
             };
             $this->merge([
                 'settings' => [
                     'open' => ResidencePolicyService::isAlwaysOpenCategory($category) ? true : $this->boolean('open'),
                     'documents' => $defaultDocs,
+                    'agreement_clauses' => ResidencePolicyService::defaultAgreementClauses($category),
                     'month_days' => 30,
                     'day_basis' => 'nights',
                     'monthly_allowed' => true,
@@ -44,6 +44,17 @@ class PublishResidencePolicyRequest extends FormRequest
             }
             if (ResidencePolicyService::isDocumentExemptCategory($category)) {
                 $settings['documents'] = [];
+            } elseif (isset($settings['documents']) && is_array($settings['documents'])) {
+                $settings['documents'] = array_values(array_filter(
+                    $settings['documents'],
+                    fn (mixed $kind): bool => is_string($kind) && trim($kind) !== '' && $kind !== 'perjanjian',
+                ));
+            }
+            if (isset($settings['agreement_clauses']) && is_array($settings['agreement_clauses'])) {
+                $settings['agreement_clauses'] = array_values(array_filter(
+                    array_map(fn (mixed $clause): string => trim((string) $clause), $settings['agreement_clauses']),
+                    fn (string $clause): bool => $clause !== '',
+                ));
             }
             $this->merge(['settings' => $settings]);
         }
@@ -52,15 +63,14 @@ class PublishResidencePolicyRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        $category = (string) $this->input('category');
-        $docExempt = ResidencePolicyService::isDocumentExemptCategory($category);
-
         return [
             'category' => ['required', Rule::in(ResidencePolicyService::CATEGORIES)],
-            'settings' => ['required', 'array:open,documents,building_ids,month_days,day_basis,monthly_allowed,registration_deadline'],
+            'settings' => ['required', 'array:open,documents,agreement_clauses,building_ids,month_days,day_basis,monthly_allowed,registration_deadline'],
             'settings.open' => ['required', 'boolean'],
-            'settings.documents' => $docExempt ? ['present', 'array'] : ['required', 'array', 'min:1'],
+            'settings.documents' => ['present', 'array'],
             'settings.documents.*' => ['required', 'string', 'regex:/^[a-z0-9_]{1,80}$/', 'distinct'],
+            'settings.agreement_clauses' => ['sometimes', 'array'],
+            'settings.agreement_clauses.*' => ['required', 'string', 'max:500'],
             'settings.building_ids' => ['sometimes', 'array', 'min:1'],
             'settings.building_ids.*' => ['required', 'uuid', 'exists:gedung,id', 'distinct'],
             'settings.month_days' => ['required', 'integer', 'min:1', 'max:31'],
@@ -75,9 +85,11 @@ class PublishResidencePolicyRequest extends FormRequest
     {
         return [function ($validator): void {
             $category = (string) $this->input('category');
-            if ($validator->errors()->isEmpty() && $category === 'local_kipk'
-                && ! in_array('perjanjian', (array) $this->input('settings.documents', []), true)) {
-                $validator->errors()->add('settings.documents', 'KIP-K wajib memiliki dokumen perjanjian pembayaran setelah pencairan.');
+            if ($validator->errors()->isEmpty()
+                && $category === 'local_kipk'
+                && $this->has('settings.agreement_clauses')
+                && (array) $this->input('settings.agreement_clauses', []) === []) {
+                $validator->errors()->add('settings.agreement_clauses', 'KIP-K wajib memiliki minimal satu butir pernyataan perjanjian.');
             }
             $deadline = $this->input('settings.registration_deadline');
             if ($validator->errors()->isEmpty() && ! ResidencePolicyService::isAlwaysOpenCategory($category) && $this->boolean('settings.open') && ! empty($deadline)

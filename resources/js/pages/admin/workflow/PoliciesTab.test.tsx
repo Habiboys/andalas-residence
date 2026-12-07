@@ -73,8 +73,9 @@ it('shows Kedaluwarsa instead of Dibuka when an open policy deadline is in the p
     );
 
     expect(html).toContain('Kedaluwarsa');
-    expect(html).toContain('Ditutup (Batas Waktu Berakhir)');
+    expect(html).toContain('Ditutup (Kedaluwarsa)');
     expect(html).toContain('Batas waktu pendaftaran jalur ini sudah berakhir');
     expect(html).toContain('Dibuka');
-    expect(html).toContain('2025-01-01 08:00 WIB');
+    expect(html).toContain('2025-01-01T08:00');
+    expect(html).toContain('Perjanjian &amp; Dokumen');
 });

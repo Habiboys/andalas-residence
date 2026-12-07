@@ -205,7 +205,7 @@ it('shows payment upload immediately after document upload without blocker banne
     );
 
     expect(html).toContain(
-        'Berkas terunggah! Silakan selesaikan pembayaran sesuai tagihan',
+        'Berkas otomatis disetujui! Silakan selesaikan pembayaran sesuai tagihan',
     );
     expect(html).toContain('Kembali ke Tahap Sebelumnya');
     expect(html).toContain('REG-2211521020');
@@ -312,7 +312,7 @@ it('adapts payment banner and hides document upload card for daily rental regist
         'Kamar sewa harian berhasil dipesan! Silakan selesaikan pembayaran sesuai tagihan',
     );
     expect(html).toContain(
-        'Kategori sewa per hari tidak memerlukan unggah berkas pendaftaran',
+        'Kategori sewa per hari tidak memerlukan berkas pendaftaran',
     );
     expect(html).not.toContain('Berkas Pendaftaran');
     expect(html).not.toContain('Kembali ke Tahap Sebelumnya');
@@ -383,7 +383,7 @@ it('hides Pembiayaan & Tagihan card and cancel button for KIP-K at check-in stag
 
     expect(html).toContain('Kartu Peserta KIP-K');
     expect(html).toContain(
-        'Silakan datang ke asrama untuk melakukan check-in pada jadwal yang ditentukan fasilitator asrama.',
+        'Ikuti panduan singkat di bawah ini saat datang ke gedung asrama untuk pengambilan kunci kamar.',
     );
     expect(html).toContain(
         'Tagihan Biaya hunian ditunda melalui skema KIP-K sesuai ketentuan asrama',

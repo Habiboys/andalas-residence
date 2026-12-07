@@ -76,7 +76,7 @@ export default function CheckoutInspection({
 }: {
     checkout?: Row[];
 }) {
-    const [selected, setSelected] = useState<TableRow | null>(null);
+    const [selectedId, setSelectedId] = useState<string | null>(null);
     const [confirmComplete, setConfirmComplete] = useState(false);
     const form = useForm({
         status: 'selesai',
@@ -101,10 +101,14 @@ export default function CheckoutInspection({
             status_inspeksi: row.inspection?.status ?? 'menunggu',
         };
     });
+    const selected = rows.find((item) => item.id === selectedId) ?? null;
     const room = selected?.placement?.kamar;
     const done =
         selected?.inspection?.status === 'selesai' ||
         selected?.status === 'selesai';
+    const savedFindings = (selected?.inspection?.findings ?? []).filter(
+        (item) => !item.aset_id,
+    );
 
     function openInspection(row: TableRow) {
         const selectedRoom = row.placement?.kamar;
@@ -131,12 +135,12 @@ export default function CheckoutInspection({
             }),
             findings: [],
         });
-        setSelected(row);
+        setSelectedId(row.id);
     }
 
     function closeInspection() {
         setConfirmComplete(false);
-        setSelected(null);
+        setSelectedId(null);
         form.clearErrors();
     }
 
@@ -334,6 +338,27 @@ export default function CheckoutInspection({
                                         </div>
                                     ),
                                 )}
+                                {savedFindings.length > 0 && (
+                                    <div className="border-base-300 space-y-2 border-t pt-3">
+                                        <p className="text-sm font-semibold">
+                                            Temuan Kerusakan Kamar Tercatat (
+                                            {savedFindings.length})
+                                        </p>
+                                        {savedFindings.map((finding) => (
+                                            <div
+                                                key={finding.id}
+                                                className="border-base-300 bg-base-200/40 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm"
+                                            >
+                                                <span>
+                                                    {finding.description}
+                                                </span>
+                                                <StatusBadge
+                                                    status={finding.severity}
+                                                />
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         ) : (
                             <form
@@ -517,6 +542,29 @@ export default function CheckoutInspection({
                                             Tambah Kerusakan
                                         </Button>
                                     </div>
+                                    {savedFindings.length > 0 && (
+                                        <div className="border-base-300 bg-base-200/40 space-y-2 rounded-xl border p-3">
+                                            <p className="text-xs font-semibold">
+                                                Temuan yang sudah tercatat (
+                                                {savedFindings.length})
+                                            </p>
+                                            {savedFindings.map((finding) => (
+                                                <div
+                                                    key={finding.id}
+                                                    className="bg-base-100 border-base-200 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-xs"
+                                                >
+                                                    <span>
+                                                        {finding.description}
+                                                    </span>
+                                                    <StatusBadge
+                                                        status={
+                                                            finding.severity
+                                                        }
+                                                    />
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                     {form.data.findings.map((finding, idx) => (
                                         <div
                                             key={idx}

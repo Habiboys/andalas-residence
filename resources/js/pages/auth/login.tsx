@@ -101,13 +101,16 @@ export default function Login({
                                 </div>
                             )}
 
-                            <AuthField label="NIM / Email" error={errors.email}>
+                            <AuthField
+                                label="NIM / NIP / Email"
+                                error={errors.email}
+                            >
                                 <input
                                     type="text"
                                     name="email"
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
-                                    placeholder="NIM atau email kampus"
+                                    placeholder="NIM/NIP, email kampus, atau email pribadi"
                                     className={authInputClass}
                                     autoComplete="username"
                                     required

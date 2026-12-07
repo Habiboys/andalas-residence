@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Laravel\Fortify\Contracts\LoginResponse as LoginResponseContract;
 use Laravel\Fortify\Contracts\LogoutResponse as LogoutResponseContract;
@@ -88,14 +89,27 @@ class FortifyServiceProvider extends ServiceProvider
     private function configureAuthentication(): void
     {
         Fortify::authenticateUsing(function (Request $request) {
-            $login = $request->input('email');
+            $rawLogin = trim((string) $request->input('email', ''));
+            if ($rawLogin === '') {
+                return null;
+            }
+            $lowerLogin = strtolower($rawLogin);
             $user = User::query()
-                ->where('email', $login)
-                ->orWhere('nim_nip', $login)
+                ->whereRaw('LOWER(email) = ?', [$lowerLogin])
+                ->orWhere('nim_nip', $rawLogin)
+                ->orWhereHas('mahasiswaProfil', static function ($query) use ($lowerLogin): void {
+                    $query->whereRaw('LOWER(email_pribadi) = ?', [$lowerLogin]);
+                })
                 ->first();
 
-            if ($user && ($user->status === 'aktif' || $user->inactive_reason === 'letter_issued') && Hash::check($request->password, $user->password)) {
+            if ($user && ($user->status === 'aktif' || $user->inactive_reason === 'letter_issued') && Hash::check((string) $request->password, $user->password)) {
                 return $user;
+            }
+
+            if ($user && filled($user->sso_id) && ($user->status === 'aktif' || $user->inactive_reason === 'letter_issued')) {
+                throw ValidationException::withMessages([
+                    Fortify::username() => 'Kata sandi tidak cocok. Akun ini terdaftar via SSO UNAND — masuk melalui tombol SSO UNAND, atau gunakan menu "Lupa password?" dengan email pribadi Anda untuk membuat kata sandi lokal.',
+                ]);
             }
 
             return null;

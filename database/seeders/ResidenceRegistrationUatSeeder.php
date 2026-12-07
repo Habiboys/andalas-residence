@@ -2,6 +2,8 @@
 
 namespace Database\Seeders;
 
+use App\Enums\ClientProfileCategory;
+use App\Models\City;
 use App\Models\Departemen;
 use App\Models\Faculty;
 use App\Models\FasilitatorWilayah;
@@ -63,8 +65,47 @@ class ResidenceRegistrationUatSeeder extends Seeder
                     KipkRecipient::firstOrCreate(['nim' => $nim, 'angkatan' => $intake], ['nama' => $user->nama]);
                 }
             }
-            $this->command->info('Akun baru uat.<peran>@unand.ac.id dan uat.<mahasiswa>@student.unand.ac.id dibuat. Password akun uat.*: password. Seed ulang mereset password akun UAT, bukan transaksi atau akun lain.');
-            $this->command->info('Fasilitator baru ditugaskan pada '.$building->nama_gedung.'. Kebijakan, tarif, dan penghuni lama tidak diubah.');
+            $asnNip = '198501012015041001';
+            $asnUser = User::firstOrCreate(
+                ['email' => 'uat.asn@unand.ac.id'],
+                [
+                    'nim_nip' => $asnNip,
+                    'nama' => 'UAT ASN',
+                    'password' => $password,
+                    'no_hp' => '081234567899',
+                    'gender' => 'laki_laki',
+                    'status' => 'aktif',
+                    'email_verified_at' => now(),
+                    'client_profile_category' => ClientProfileCategory::Asn,
+                ],
+            );
+            $asnUser->forceFill([
+                'password' => $password,
+                'email_verified_at' => now(),
+                'client_profile_category' => ClientProfileCategory::Asn,
+                'gender' => $asnUser->gender ?: 'laki_laki',
+                'no_hp' => $asnUser->no_hp ?: '081234567899',
+            ])->save();
+            if (! $asnUser->hasRole('mahasiswa')) {
+                $asnUser->assignRole('mahasiswa');
+            }
+            MahasiswaProfil::firstOrCreate(
+                ['user_id' => $asnUser->id],
+                [
+                    'prodi_id' => null,
+                    'angkatan' => null,
+                    'periode_id' => $period->id,
+                    'barcode_code' => 'UAT-ASN-'.$asnNip,
+                    'nik' => '1371010101850001',
+                    'city_id' => City::query()->value('id'),
+                    'alamat' => 'Jl. Universitas Andalas Limau Manis, Padang',
+                    'unit_kerja' => 'Fakultas / Unit Kerja UAT UNAND',
+                    'email_pribadi' => 'uat.asn@unand.ac.id',
+                    'status_huni' => 'calon',
+                ],
+            );
+            $this->command?->info('Akun baru uat.<peran>@unand.ac.id, uat.asn@unand.ac.id, dan uat.<mahasiswa>@student.unand.ac.id dibuat. Password akun uat.*: password. Seed ulang mereset password akun UAT, bukan transaksi atau akun lain.');
+            $this->command?->info('Fasilitator baru ditugaskan pada '.$building->nama_gedung.'. Kebijakan, tarif, dan penghuni lama tidak diubah.');
         });
     }
 }

@@ -18,6 +18,9 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $checked_in_at
  * @property Carbon|null $keys_returned_at
  * @property Carbon|null $kipk_disbursed_at
+ * @property Carbon|null $submitted_at
+ * @property Carbon|null $agreement_accepted_at
+ * @property list<string>|null $agreement_clauses
  * @property Carbon|null $completed_at
  * @property Carbon|null $ended_at
  * @property ResidenceRegistrationStatus $status
@@ -35,6 +38,8 @@ class ResidenceRegistration extends BaseModel
         'status',
         'is_kipk',
         'submitted_at',
+        'agreement_accepted_at',
+        'agreement_clauses',
         'reviewed_by',
         'reviewed_at',
         'reserved_room_id', 'reservation_expires_at', 'starts_at', 'ends_at', 'rate_unit', 'funding', 'sponsor_name', 'sponsor_approved_at',
@@ -143,6 +148,8 @@ class ResidenceRegistration extends BaseModel
             'ends_at' => 'date',
             'sponsor_approved_at' => 'datetime',
             'submitted_at' => 'datetime',
+            'agreement_accepted_at' => 'datetime',
+            'agreement_clauses' => 'array',
             'reviewed_at' => 'datetime',
             'completed_at' => 'datetime',
         ];

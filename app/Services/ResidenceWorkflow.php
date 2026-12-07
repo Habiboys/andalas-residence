@@ -85,6 +85,9 @@ class ResidenceWorkflow
             $latest = $r->documents()->orderByDesc('version')->get()->unique('kind');
             if ($this->requiresRegistrationDocuments($r)) {
                 foreach ($r->policy?->settings['documents'] ?? [] as $kind) {
+                    if ($kind === 'perjanjian' && $r->agreement_accepted_at !== null) {
+                        continue;
+                    }
                     $doc = $latest->firstWhere('kind', $kind);
                     if (! $doc || $doc->status === 'revision') {
                         return false;
@@ -133,6 +136,9 @@ class ResidenceWorkflow
             $latest = $r->documents()->orderByDesc('version')->get()->unique('kind');
             if ($this->requiresRegistrationDocuments($r)) {
                 foreach ($r->policy?->settings['documents'] ?? [] as $kind) {
+                    if ($kind === 'perjanjian' && $r->agreement_accepted_at !== null) {
+                        continue;
+                    }
                     if ($latest->firstWhere('kind', $kind)?->status !== 'valid') {
                         return false;
                     }
@@ -197,6 +203,9 @@ class ResidenceWorkflow
             if ($this->requiresRegistrationDocuments($r)) {
                 $latest = $r->documents()->orderByDesc('version')->get()->unique('kind');
                 foreach ($r->policy?->settings['documents'] ?? [] as $kind) {
+                    if ($kind === 'perjanjian' && $r->agreement_accepted_at !== null) {
+                        continue;
+                    }
                     $doc = $latest->firstWhere('kind', $kind);
                     if (! $doc) {
                         $issues[] = 'Dokumen '.$kind.' belum diunggah.';
@@ -259,6 +268,9 @@ class ResidenceWorkflow
         if ($this->requiresRegistrationDocuments($r)) {
             $latest = $r->documents()->orderByDesc('version')->get()->unique('kind');
             foreach ($r->policy?->settings['documents'] ?? [] as $kind) {
+                if ($kind === 'perjanjian' && $r->agreement_accepted_at !== null) {
+                    continue;
+                }
                 $doc = $latest->firstWhere('kind', $kind);
                 if ($doc && $doc->status !== 'valid' && $doc->status !== 'revision') {
                     $issues[] = 'Dokumen '.$kind.' belum diverifikasi valid saat check-in.';

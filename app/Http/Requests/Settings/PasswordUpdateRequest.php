@@ -17,8 +17,13 @@ class PasswordUpdateRequest extends FormRequest
      */
     public function rules(): array
     {
+        $user = $this->user();
+        $isSsoSession = $user !== null
+            && filled($user->sso_id)
+            && $this->session()->get('unand_sso_authenticated') === true;
+
         return [
-            'current_password' => $this->currentPasswordRules(),
+            'current_password' => $isSsoSession ? ['nullable'] : $this->currentPasswordRules(),
             'password' => $this->passwordRules(),
         ];
     }

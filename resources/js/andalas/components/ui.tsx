@@ -990,9 +990,16 @@ export function Modal({
     width = 'max-w-lg',
 }: ModalProps) {
     const ref = useRef<HTMLDialogElement>(null);
+    const prevOpenRef = useRef(open);
+    const [sessionKey, setSessionKey] = useState(0);
 
     useEffect(() => {
         const dialog = ref.current;
+
+        if (open && !prevOpenRef.current) {
+            setSessionKey((k) => k + 1);
+        }
+        prevOpenRef.current = open;
 
         if (!dialog) {
             return;
@@ -1029,7 +1036,10 @@ export function Modal({
                         </button>
                     </div>
                 )}
-                <div className="flex-1 overflow-y-auto px-5 py-4">
+                <div
+                    key={sessionKey}
+                    className="flex-1 overflow-y-auto px-5 py-4"
+                >
                     {children}
                 </div>
             </div>
@@ -1109,9 +1119,16 @@ export function Drawer({
     footer,
 }: DrawerProps) {
     const ref = useRef<HTMLDialogElement>(null);
+    const prevOpenRef = useRef(open);
+    const [sessionKey, setSessionKey] = useState(0);
 
     useEffect(() => {
         const dialog = ref.current;
+
+        if (open && !prevOpenRef.current) {
+            setSessionKey((k) => k + 1);
+        }
+        prevOpenRef.current = open;
 
         if (!dialog) {
             return;
@@ -1152,7 +1169,10 @@ export function Drawer({
                     </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto px-5 py-4">
+                <div
+                    key={sessionKey}
+                    className="flex-1 overflow-y-auto px-5 py-4"
+                >
                     {children}
                 </div>
 

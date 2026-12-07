@@ -45,6 +45,23 @@ class ResidenceMasterImport
                 }
                 $rates = [];
                 $roomTypes = [];
+                $headerRow = $rows[12] ?? [];
+                $hasExtendedRateColumns = trim((string) ($headerRow['P'] ?? '')) !== ''
+                    || trim((string) ($headerRow['R'] ?? '')) !== '';
+                $isRoomOnlyRateSheet = ! $hasExtendedRateColumns
+                    && str_contains(strtolower((string) ($headerRow['L'] ?? '')), '6');
+
+                $normalizePrice = static function (mixed $value): mixed {
+                    if ($value === null) {
+                        return null;
+                    }
+                    if (is_string($value) && trim($value) === '') {
+                        return null;
+                    }
+
+                    return $value;
+                };
+
                 foreach (range(13, 17) as $row) {
                     $values = $rows[$row] ?? [];
                     if (! ($values['G'] ?? null)) {
@@ -55,7 +72,7 @@ class ResidenceMasterImport
                         throw new \InvalidArgumentException($name.' baris '.$row.': tipe tarif tidak dikenal.');
                     }
                     $capacityText = trim((string) ($values['I'] ?? ''));
-                    $maxCapacity = preg_match('/^([1-9]\d*)(?:\s+orang)?$/i', $capacityText, $capacityMatch) ? (int) $capacityMatch[1] : null;
+                    $maxCapacity = preg_match('/^([1-9]\d*)(?:\s+(?:orang|keluarga))?$/i', $capacityText, $capacityMatch) ? (int) $capacityMatch[1] : null;
                     if ($capacityText !== '' && $maxCapacity === null) {
                         throw new \InvalidArgumentException($name.' baris '.$row.': kapasitas maksimal tidak valid.');
                     }
@@ -63,10 +80,32 @@ class ResidenceMasterImport
                     if (! ($values['J'] ?? false)) {
                         continue;
                     }
-                    foreach (['year' => ['L', 'K'], 'month' => ['M', null], 'day' => ['O', null]] as $unit => [$column, $roomColumn]) {
-                        $amount = $values[$column] ?? null;
-                        $studentAmount = $unit === 'day' ? ($values['N'] ?? null) : null;
-                        $roomAmount = $roomColumn ? ($values[$roomColumn] ?? null) : null;
+
+                    $unitColumnMap = $hasExtendedRateColumns
+                        ? [
+                            'year' => ['N', 'K', null],
+                            'semester' => ['O', 'L', null],
+                            'month' => ['P', 'M', null],
+                            'day' => ['R', null, 'Q'],
+                        ]
+                        : ($isRoomOnlyRateSheet
+                            ? [
+                                'year' => ['K', 'K', null],
+                                'semester' => ['L', 'L', null],
+                                'month' => ['M', 'M', null],
+                                'day' => ['O', null, 'N'],
+                            ]
+                            : [
+                                'year' => ['L', 'K', null],
+                                'month' => ['M', null, null],
+                                'day' => ['O', null, 'N'],
+                            ]);
+
+                    $hasExplicitSemester = false;
+                    foreach ($unitColumnMap as $unit => [$amountColumn, $roomColumn, $studentColumn]) {
+                        $amount = $normalizePrice($values[$amountColumn] ?? null);
+                        $studentAmount = $studentColumn !== null ? $normalizePrice($values[$studentColumn] ?? null) : null;
+                        $roomAmount = $roomColumn !== null ? $normalizePrice($values[$roomColumn] ?? null) : null;
                         if ($amount === null && $studentAmount === null && $roomAmount === null) {
                             continue;
                         }
@@ -75,19 +114,31 @@ class ResidenceMasterImport
                                 throw new \InvalidArgumentException($name.' baris '.$row.': tarif harus angka bulat nonnegatif.');
                             }
                         }
-                        $rates[] = ['tipe_kamar' => $type, 'unit' => $unit, 'amount' => $amount ?? 0,
-                            'student_amount' => $unit === 'day' ? ($studentAmount ?? 0) : null, 'room_amount' => $roomAmount,
-                            'facilities' => trim((string) ($values['H'] ?? ''))];
-                        if ($unit === 'year' && ((float) ($amount ?? 0) > 0 || (float) ($roomAmount ?? 0) > 0)) {
+                        if ($unit === 'semester') {
+                            $hasExplicitSemester = true;
+                        }
+                        $rates[] = [
+                            'tipe_kamar' => $type,
+                            'unit' => $unit,
+                            'amount' => $amount ?? 0,
+                            'student_amount' => $unit === 'day' ? ($studentAmount ?? 0) : null,
+                            'room_amount' => $roomAmount,
+                            'facilities' => trim((string) ($values['H'] ?? '')),
+                        ];
+                    }
+
+                    if (! $hasExplicitSemester) {
+                        $yearEntry = collect($rates)->last(fn (array $rate): bool => $rate['tipe_kamar'] === $type && $rate['unit'] === 'year');
+                        if ($yearEntry !== null && ((float) $yearEntry['amount'] > 0 || (float) ($yearEntry['room_amount'] ?? 0) > 0)) {
                             $rates[] = [
                                 'tipe_kamar' => $type,
                                 'unit' => 'semester',
-                                'amount' => (int) round(((float) ($amount ?? 0)) / 2),
+                                'amount' => (int) round(((float) $yearEntry['amount']) / 2),
                                 'student_amount' => null,
-                                'room_amount' => $roomAmount !== null && (float) $roomAmount > 0
-                                    ? (int) round(((float) $roomAmount) / 2)
+                                'room_amount' => $yearEntry['room_amount'] !== null && (float) $yearEntry['room_amount'] > 0
+                                    ? (int) round(((float) $yearEntry['room_amount']) / 2)
                                     : null,
-                                'facilities' => trim((string) ($values['H'] ?? '')),
+                                'facilities' => $yearEntry['facilities'],
                             ];
                         }
                     }
@@ -211,6 +262,10 @@ class ResidenceMasterImport
                 $building = Gedung::updateOrCreate(['kode_gedung' => $data['kode_gedung']], [
                     'nama_gedung' => $data['nama_gedung'], 'allowed_categories' => $data['allowed_categories'], 'room_types' => $data['room_types'], 'alamat' => 'Kampus Limau Manis',
                 ]);
+                $canonicalGender = RoomEligibility::buildingGender($building);
+                if ($building->gender_peruntukan !== $canonicalGender) {
+                    $building->update(['gender_peruntukan' => $canonicalGender]);
+                }
                 ResidenceRate::where('gedung_id', $building->id)
                     ->where('category', ResidenceRate::DEFAULT_CATEGORY)
                     ->when($data['rates'] !== [], function ($query) use ($data): void {

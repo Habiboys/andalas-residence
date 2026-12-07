@@ -88,14 +88,15 @@ export default function VerifikasiPembayaran({
     bank_statements?: BankStatement[];
     role?: string;
 }) {
-    usePoll(5000, { only: ['pembayaran', 'table_state'] });
-    const [selected, setSelected] = useState<Payment | null>(null);
+    usePoll(5000, { only: ['pembayaran', 'table_state', 'bank_statements'] });
+    const [selectedId, setSelectedId] = useState<string | null>(null);
     const [previewStatement, setPreviewStatement] =
         useState<BankStatement | null>(null);
     const [confirmVerify, setConfirmVerify] = useState(false);
     const [loading, setLoading] = useState(false);
     const [requestError, setRequestError] = useState<string | null>(null);
     const rows = pembayaran?.data ?? [];
+    const selected = rows.find((item) => item.id === selectedId) ?? null;
     const form = useForm({ status: 'lunas', catatan_verifikasi: '' });
     const tableQuery = {
         search: table_state.search,
@@ -111,12 +112,12 @@ export default function VerifikasiPembayaran({
         form.clearErrors();
         form.setData({ status: 'lunas', catatan_verifikasi: '' });
         setConfirmVerify(false);
-        setSelected(payment);
+        setSelectedId(payment.id);
     }
 
     function closeReview() {
         setConfirmVerify(false);
-        setSelected(null);
+        setSelectedId(null);
         form.reset();
         form.clearErrors();
     }

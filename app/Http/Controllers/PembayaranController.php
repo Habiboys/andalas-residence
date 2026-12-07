@@ -13,6 +13,7 @@ use App\Models\TransaksiKeuangan;
 use App\Models\VirtualAccount;
 use App\Services\AuditLogService;
 use App\Services\BillingDocumentRenderer;
+use App\Services\PaymentReceiptMailer;
 use App\Services\ResidencePolicyService;
 use App\Services\ResidenceWorkflow;
 use App\Services\ResidenceWorkflowAccess;
@@ -149,7 +150,7 @@ class PembayaranController extends Controller
                 ? "{$targetAccount->bank_name} · {$targetAccount->account_number} · a.n. {$targetAccount->account_name}"
                 : ($validated['rekening_tujuan'] ?? null);
 
-            Pembayaran::create([
+            $payment = Pembayaran::create([
                 'kode_transaksi' => 'PAY-'.now()->format('YmdHis').'-'.strtoupper(Str::random(4)),
                 'mahasiswa_id' => $mhs->id,
                 'tagihan_id' => $invoice->id,
@@ -170,6 +171,10 @@ class PembayaranController extends Controller
             if ($registration) {
                 app(ResidenceWorkflow::class)->evaluate($registration->fresh());
             }
+
+            DB::afterCommit(static function () use ($payment): void {
+                app(PaymentReceiptMailer::class)->send($payment->fresh() ?? $payment);
+            });
         });
 
         return redirect()->back()->with('toast', [
@@ -262,6 +267,10 @@ class PembayaranController extends Controller
                         'dicatat_oleh' => $request->user()->id,
                     ]);
                 }
+
+                DB::afterCommit(static function () use ($pembayaran): void {
+                    app(PaymentReceiptMailer::class)->send($pembayaran->fresh() ?? $pembayaran);
+                });
             }
 
         });

@@ -15,6 +15,7 @@ import {
     Quote,
     ScrollText,
     Star,
+    Terminal,
     Users,
     Wallet,
 } from 'lucide-react';
@@ -125,6 +126,13 @@ export const ANDALAS_ADMIN_NAV: AndalasAdminNavItem[] = [
         title: 'Audit Log',
         page: 'audit-log',
         icon: ScrollText,
+        group: 'Superadmin',
+        superadminOnly: true,
+    },
+    {
+        title: 'Dev Tools & Seeder',
+        page: 'dev-tools',
+        icon: Terminal,
         group: 'Superadmin',
         superadminOnly: true,
     },

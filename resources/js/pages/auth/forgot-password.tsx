@@ -23,8 +23,9 @@ export default function ForgotPassword({ status }: { status?: string }) {
                         Lupa Kata Sandi
                     </h1>
                     <p className="text-muted text-sm">
-                        Masukkan alamat email akun Anda untuk menerima tautan
-                        pemulihan kata sandi.
+                        Masukkan alamat email kampus atau email pribadi yang
+                        terdaftar pada profil Anda untuk menerima tautan
+                        pemulihan atau pembuatan kata sandi lokal.
                     </p>
                 </div>
 
@@ -52,10 +53,13 @@ export default function ForgotPassword({ status }: { status?: string }) {
                             </AuthField>
 
                             <p className="text-muted text-xs leading-5">
-                                Tautan pemulihan dikirim ke email akun yang
-                                terdaftar dan berlaku selama 60 menit. Bila
-                                belum terlihat di kotak masuk, periksa folder
-                                Spam atau tunggu 1 menit sebelum mengirim ulang.
+                                Tautan pemulihan dikirim ke email akun dan email
+                                pribadi yang terdaftar (berlaku 60 menit). Untuk
+                                akun SSO UNAND, Anda juga dapat memakai halaman
+                                ini untuk membuat kata sandi lokal agar bisa
+                                login dengan email pribadi. Bila belum terlihat
+                                di kotak masuk, periksa folder Spam atau tunggu
+                                1 menit sebelum mengirim ulang.
                             </p>
 
                             <AuthSubmitButton

@@ -60,8 +60,8 @@ class SubmitResidenceRegistrationRequest extends FormRequest
             'notes' => ['nullable', 'string', 'max:2000'],
             'rate_unit' => ['sometimes', 'in:period,year,semester,month,day'],
             'billing_basis' => ['sometimes', 'in:person,room,group', Rule::when(in_array($this->input('billing_basis'), ['room', 'group'], true), ['prohibited_unless:rate_unit,period,year,semester', Rule::prohibitedIf($this->boolean('is_kipk'))])],
-            'starts_at' => ['required_if:rate_unit,month,day', 'nullable', 'date', 'after_or_equal:today'],
-            'ends_at' => ['required_if:rate_unit,month,day', 'nullable', 'date', 'after:starts_at'],
+            'starts_at' => ['required_if:rate_unit,day', 'nullable', 'date', 'after_or_equal:today'],
+            'ends_at' => ['required_if:rate_unit,day', 'nullable', 'date', 'after:starts_at'],
             'funding' => ['sometimes', 'in:personal,sponsor'],
             'sponsor_name' => ['required_if:funding,sponsor', 'nullable', 'string', 'max:255'],
             'invitee_nims' => [Rule::requiredIf($this->input('billing_basis') === 'group'), 'nullable', 'array', ...($this->input('billing_basis') === 'group' ? ['min:1'] : []), 'max:10'],
@@ -70,6 +70,7 @@ class SubmitResidenceRegistrationRequest extends FormRequest
             'files.*' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
             'decision_kind' => ['nullable', 'in:full,monthly'],
             'decision_reason' => ['nullable', 'string', 'max:2000'],
+            'agreement_accepted' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -83,7 +84,7 @@ class SubmitResidenceRegistrationRequest extends FormRequest
     }
 
     /**
-     * @return array{periode_id: string, is_kipk: bool, notes?: string|null, rate_unit?: string, billing_basis?: 'person'|'room'|'group', starts_at?: string|null, ends_at?: string|null, funding?: string, sponsor_name?: string|null, preferences?: list<array{kamar_id: string, notes?: string|null}>, invitee_nims?: list<string>}
+     * @return array{periode_id: string, is_kipk: bool, notes?: string|null, rate_unit?: string, billing_basis?: 'person'|'room'|'group', starts_at?: string|null, ends_at?: string|null, funding?: string, sponsor_name?: string|null, preferences?: list<array{kamar_id: string, notes?: string|null}>, invitee_nims?: list<string>, decision_kind?: string|null, decision_reason?: string|null, agreement_accepted?: bool}
      */
     public function validated($key = null, $default = null): array
     {

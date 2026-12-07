@@ -122,6 +122,7 @@ export function ActionForm({
                 action={url}
                 onSuccess={onSuccess}
                 method="post"
+                resetOnSuccess
                 options={{ preserveScroll: true }}
                 className="space-y-3"
             >

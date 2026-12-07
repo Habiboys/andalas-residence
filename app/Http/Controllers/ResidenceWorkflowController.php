@@ -161,6 +161,10 @@ class ResidenceWorkflowController extends Controller
                 ResidencePolicyService::CATEGORIES,
                 array_map(fn (string $category): array => app(ResidencePolicyService::class)->masterCatalog($category)->all(), ResidencePolicyService::CATEGORIES)
             ) : [],
+            'defaultAgreementClauses' => $manager ? array_combine(
+                ResidencePolicyService::CATEGORIES,
+                array_map(fn (string $category): array => ResidencePolicyService::defaultAgreementClauses($category), ResidencePolicyService::CATEGORIES)
+            ) : [],
             'masterHousingUrl' => $user->hasAnyRole(['staff_admin', 'superadmin']) ? route('admin.kelola-bangunan') : null,
             'rooms' => ($manager || $user->hasRole('fasilitator')) ? $this->availableRoomsForOfficer($user, $manager) : [],
             'applications' => ($manager || $finance) ? ResidenceApplication::with('registrations.tagihan')->latest()->limit(100)->get() : [],
@@ -204,6 +208,7 @@ class ResidenceWorkflowController extends Controller
             'templates' => ResidenceDocumentTemplate::orderBy('category')->orderBy('kind')->get(['id', 'category', 'kind', 'original_name', 'updated_at']),
             'buildings' => [],
             'policyCatalog' => [],
+            'defaultAgreementClauses' => [],
             'masterHousingUrl' => null,
             'rooms' => ($manager || $user->hasRole('fasilitator')) ? $this->availableRoomsForOfficer($user, $manager, $registration) : [],
             'applications' => [],
@@ -313,7 +318,14 @@ class ResidenceWorkflowController extends Controller
             'prodi_id' => [Rule::requiredIf(! $skipUnandAcademic), 'nullable', 'uuid', 'exists:prodi,id'],
             'no_hp' => [$housing ? 'required' : 'nullable', 'string', 'max:20', ...($housing ? ['regex:/^\+?[0-9][0-9 ()-]{6,18}[0-9]$/D'] : [])],
             'client_profile_category' => ['nullable', 'in:local_student,local_kipk,local_non_kipk,international_student,asn'],
-            'email_pribadi' => [$housing && $isSso ? 'required' : 'nullable', 'string', 'email', 'max:255'],
+            'email_pribadi' => [
+                $housing && $isSso ? 'required' : 'nullable',
+                'string',
+                'email',
+                'max:255',
+                Rule::unique('mahasiswa_profil', 'email_pribadi')->ignore($existingProfile->id),
+                Rule::unique('users', 'email')->ignore($user->id),
+            ],
             ...($housing ? [
                 'nama' => ['required', 'string', 'max:255'],
                 'nik' => ['required', 'digits:16'],
@@ -358,7 +370,9 @@ class ResidenceWorkflowController extends Controller
                 'external_campus_name' => $isExternalCampus ? trim((string) ($data['external_campus_name'] ?? '')) : null,
                 'external_program_name' => $isExternalCampus ? trim((string) ($data['external_program_name'] ?? '')) : null,
                 'unit_kerja' => $isAsn ? (filled($data['unit_kerja'] ?? null) ? trim((string) $data['unit_kerja']) : $profile->unit_kerja) : null,
-                'email_pribadi' => $data['email_pribadi'] ?? $profile->email_pribadi ?? (! $isSso ? $user->email : null),
+                'email_pribadi' => filled($data['email_pribadi'] ?? null)
+                    ? strtolower(trim((string) $data['email_pribadi']))
+                    : ($profile->email_pribadi ?? (! $isSso ? $user->email : null)),
                 ...Arr::only($data, ['nik', 'city_id', 'alamat']),
             ]);
             AuditLogService::log($user, 'residence_profile_completed', $profile, null, Arr::except($data, ['nik', 'alamat', 'no_hp', 'email_pribadi']));
@@ -390,6 +404,20 @@ class ResidenceWorkflowController extends Controller
             }
             if (ResidencePolicyService::isDocumentExemptCategory($category)) {
                 $settings['documents'] = [];
+            } else {
+                $settings['documents'] = array_values(array_filter(
+                    is_array($settings['documents'] ?? null) ? $settings['documents'] : [],
+                    fn (mixed $kind): bool => is_string($kind) && trim($kind) !== '' && $kind !== 'perjanjian',
+                ));
+            }
+            if (! array_key_exists('agreement_clauses', $settings) || ! is_array($settings['agreement_clauses'])) {
+                $previousPolicy = ResidencePolicy::where('category', $category)->whereNotNull('published_at')->latest('version')->first();
+                $settings['agreement_clauses'] = ResidencePolicyService::agreementClausesFor($previousPolicy, $category);
+            } else {
+                $settings['agreement_clauses'] = array_values(array_filter(
+                    array_map(fn (mixed $clause): string => trim((string) $clause), $settings['agreement_clauses']),
+                    fn (string $clause): bool => $clause !== '',
+                ));
             }
             if (! isset($settings['building_ids']) || $settings['building_ids'] === []) {
                 $settings['building_ids'] = $service->masterCatalog($category)->whereNull('issue')->pluck('id')->all();

@@ -252,6 +252,10 @@ export default function PengajuanBebasAsrama({
                     }
                     onConfirm={() =>
                         form.post(bebas.url(), {
+                            onSuccess: () => {
+                                setReview(false);
+                                form.reset();
+                            },
                             onFinish: () => setConfirmOpen(false),
                         })
                     }

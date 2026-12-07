@@ -147,6 +147,13 @@ class ProfileController extends Controller
                     $studentUpdates['external_program_name'] = null;
                 }
 
+                if (array_key_exists('email_pribadi', $studentUpdates)) {
+                    $normalizedPersonal = is_string($studentUpdates['email_pribadi'])
+                        ? strtolower(trim($studentUpdates['email_pribadi']))
+                        : '';
+                    $studentUpdates['email_pribadi'] = $normalizedPersonal !== '' ? $normalizedPersonal : null;
+                }
+
                 if ($studentUpdates !== []) {
                     $student->update($studentUpdates);
                     $student->refresh();

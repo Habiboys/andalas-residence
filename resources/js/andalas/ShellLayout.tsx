@@ -184,6 +184,10 @@ function ShellInner({
             router.visit('/admin/pengaturan-harga');
             return;
         }
+        if (slug === 'dev-tools') {
+            router.visit('/admin/dev-tools');
+            return;
+        }
         if (slug === 'rekap-tagihan') {
             router.visit('/keuangan/rekap-tagihan');
             return;

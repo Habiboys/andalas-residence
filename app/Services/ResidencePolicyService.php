@@ -44,6 +44,70 @@ class ResidencePolicyService
         return in_array($category, self::DOCUMENT_EXEMPT_CATEGORIES, true);
     }
 
+    /**
+     * Default digital agreement clauses per registration category (shown in the interactive consent popup).
+     *
+     * @return list<string>
+     */
+    public static function defaultAgreementClauses(string $category): array
+    {
+        return match ($category) {
+            'local_kipk' => [
+                'Saya bersedia menaati seluruh tata tertib, jam malam, dan aturan pembinaan yang berlaku di Andalas Residence Universitas Andalas.',
+                'Saya bersedia mengikuti seluruh program pembinaan Mahasiswa Binaan KIP-K dan melakukan presensi sesuai jadwal yang ditetapkan.',
+                'Saya menyetujui penyelesaian kewajiban biaya asrama dari dana KIP-K sesuai jadwal pencairan dan ketentuan pengelola.',
+                'Saya bertanggung jawab menjaga kebersihan, ketertiban, serta keutuhan fasilitas dan inventaris kamar selama masa hunian.',
+                'Saya tidak akan memindahtangankan kamar kepada pihak lain dan bersedia menyelesaikan prosedur check-out resmi saat masa hunian berakhir.',
+            ],
+            'international' => [
+                'Saya bersedia menaati seluruh peraturan Andalas Residence, ketentuan Universitas Andalas, dan hukum yang berlaku di Republik Indonesia.',
+                'Saya bertanggung jawab menjaga kebersihan, ketenangan, dan seluruh fasilitas inventaris kamar selama masa tinggal.',
+                'Saya bersedia menyelesaikan kewajiban pembayaran sewa atau administrasi beasiswa sesuai skema yang telah ditetapkan.',
+                'Saya akan melaporkan setiap perubahan masa tinggal dan menyelesaikan pemeriksaan kamar serta pengembalian kunci saat check-out.',
+            ],
+            'asn' => [
+                'Saya bersedia menaati seluruh tata tertib dan ketentuan penghunian Rusun ASN Universitas Andalas.',
+                'Saya akan menggunakan unit hunian sesuai peruntukan ASN/keluarga dan tidak menyewakan kembali kepada pihak lain.',
+                'Saya bersedia menyelesaikan pembayaran sewa berkala tepat waktu serta melaporkan kerusakan fasilitas melalui sistem.',
+                'Saya bersedia menjaga keutuhan inventaris unit dan menyelesaikan prosedur check-out resmi saat masa hunian berakhir.',
+            ],
+            'summer_course' => [
+                'Saya bersedia menaati seluruh tata tertib Andalas Residence selama mengikuti kegiatan Summer Course.',
+                'Saya bertanggung jawab menjaga kebersihan serta keutuhan fasilitas dan inventaris kamar yang ditempati.',
+                'Saya akan mengembalikan kunci kamar tepat waktu dan mengikuti pemeriksaan kamar saat kegiatan berakhir.',
+            ],
+            'non_student' => [
+                'Saya bersedia menaati seluruh tata tertib dan ketentuan tamu/penyewa umum Andalas Residence Universitas Andalas.',
+                'Saya bertanggung jawab menjaga kebersihan, ketertiban, dan keutuhan fasilitas kamar selama masa sewa.',
+                'Saya bersedia menyelesaikan pembayaran sesuai ketentuan serta melakukan check-out dan pengembalian kunci tepat waktu.',
+            ],
+            default => [
+                'Saya bersedia menaati seluruh tata tertib, etika, dan jam operasional yang berlaku di Andalas Residence Universitas Andalas.',
+                'Saya bersedia menyelesaikan pembayaran biaya hunian sesuai skema dan batas waktu yang telah ditetapkan.',
+                'Saya bertanggung jawab menjaga kebersihan, ketertiban, serta keutuhan fasilitas dan inventaris kamar selama masa hunian.',
+                'Saya tidak akan memindahtangankan hak huni atau kamar kepada pihak lain tanpa izin tertulis pengelola.',
+                'Saya bersedia mengikuti prosedur pemeriksaan kamar dan pengembalian kunci secara resmi saat melakukan check-out.',
+            ],
+        };
+    }
+
+    /**
+     * Resolve effective agreement clauses for a policy, falling back to category defaults when unset.
+     *
+     * @return list<string>
+     */
+    public static function agreementClausesFor(?ResidencePolicy $policy, string $fallbackCategory = 'local_non_kipk'): array
+    {
+        if ($policy !== null && array_key_exists('agreement_clauses', $policy->settings)) {
+            return array_values(array_filter(
+                array_map(fn (string $item): string => trim($item), $policy->settings['agreement_clauses']),
+                fn (string $item): bool => $item !== '',
+            ));
+        }
+
+        return self::defaultAgreementClauses($policy !== null ? $policy->category : $fallbackCategory);
+    }
+
     /** @return Collection<int, array{id: string, name: string, rates: list<array<string, mixed>>, issue: string|null}> */
     public function masterCatalog(string $category): Collection
     {
@@ -395,11 +459,16 @@ class ResidencePolicyService
             }
         }
 
+        $existingDocs = is_array($latest?->settings['documents'] ?? null)
+            ? array_values(array_filter($latest->settings['documents'], fn (mixed $doc): bool => $doc !== 'perjanjian'))
+            : [];
+
         $settings = [
             'open' => true,
             'documents' => self::isDocumentExemptCategory($category)
                 ? []
-                : ($latest?->settings['documents'] ?? ['perjanjian']),
+                : $existingDocs,
+            'agreement_clauses' => self::agreementClausesFor($latest, $category),
             'building_ids' => $buildingIds,
             'rates' => $rates,
             'month_days' => (int) ($latest?->settings['month_days'] ?? 30),

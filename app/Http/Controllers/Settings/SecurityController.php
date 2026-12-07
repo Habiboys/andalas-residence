@@ -18,9 +18,13 @@ class SecurityController extends Controller
      */
     public function edit(TwoFactorAuthenticationRequest $request): Response
     {
+        $user = $request->user();
+        $isSsoAccount = filled($user->sso_id);
         $props = [
             'passwordRules' => Password::defaults()->toPasswordRulesString(),
-            'role' => $request->user()->roles->first()?->name ?? 'mahasiswa',
+            'isSsoAccount' => $isSsoAccount,
+            'canSetPasswordWithoutCurrent' => $isSsoAccount && $request->session()->get('unand_sso_authenticated') === true,
+            'role' => $user->roles->first()?->name ?? 'mahasiswa',
             'page' => 'settings-security',
             'initialUser' => app(RolePageController::class)->userPayload($request),
         ];

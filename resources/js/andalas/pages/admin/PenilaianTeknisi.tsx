@@ -64,12 +64,25 @@ export default function PenilaianTeknisi({
         processing,
         errors,
         reset,
+        clearErrors,
     } = useForm<{
         answers: Record<string, { nilai_skor?: number; jawaban_teks?: string }>;
     }>({ answers: {} });
     const [tab, setTab] = useState(0);
     const [selected, setSelected] = useState<string | null>(null);
     const selectedTicket = tiket.find((item) => item.id === selected);
+
+    const openTicket = (id: string) => {
+        reset();
+        clearErrors();
+        setSelected(id);
+    };
+
+    const closeTicket = () => {
+        setSelected(null);
+        reset();
+        clearErrors();
+    };
 
     const activeKuesioner = kuesioner[0];
     const belumDinilai = tiket.filter(
@@ -104,7 +117,7 @@ export default function PenilaianTeknisi({
             key: 'aksi',
             label: '',
             render: (r: TiketRow) => (
-                <Button size="sm" onClick={() => setSelected(r.id)}>
+                <Button size="sm" onClick={() => openTicket(r.id)}>
                     Nilai
                 </Button>
             ),
@@ -135,14 +148,11 @@ export default function PenilaianTeknisi({
             </section>
             <Drawer
                 open={!!selected}
-                onClose={() => setSelected(null)}
+                onClose={closeTicket}
                 title="Penilaian Kuesioner"
                 footer={
                     <div className="flex justify-end gap-2">
-                        <Button
-                            variant="secondary"
-                            onClick={() => setSelected(null)}
-                        >
+                        <Button variant="secondary" onClick={closeTicket}>
                             Batal
                         </Button>
                         <Button onClick={submitPenilaian} disabled={processing}>

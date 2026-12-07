@@ -7,7 +7,7 @@ import {
     Save,
     Trash2,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
     Button,
     ConfirmDialog,
@@ -211,6 +211,17 @@ export default function PricingSettings({
             });
         }
     };
+
+    const ratesSignature = JSON.stringify(rates);
+    useEffect(() => {
+        loadComboIntoEditor(
+            form.data.gedung_id,
+            form.data.tipe_kamar,
+            form.data.category,
+        );
+        // Keep active batch editor fields synced immediately when rates are saved or deleted.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [ratesSignature]);
 
     const buildingMatrixRows = useMemo(() => {
         const q = matrixSearch.trim().toLowerCase();

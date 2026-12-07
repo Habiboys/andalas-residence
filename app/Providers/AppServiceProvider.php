@@ -2,8 +2,10 @@
 
 namespace App\Providers;
 
+use App\Auth\ResidenceUserProvider;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Middleware\TrustProxies;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
@@ -26,6 +28,9 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+        Auth::provider('residence', static function ($app, array $config): ResidenceUserProvider {
+            return new ResidenceUserProvider($app['hash'], $config['model']);
+        });
         TrustProxies::at(config('app.trusted_proxies', []));
         if (! $this->isGeneratingWayfinder()) {
             $publicUrl = rtrim((string) config('app.url'), '/');

@@ -15,7 +15,7 @@ import {
     Eye,
     ShieldAlert,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
     ActionForm,
     ConfirmCheckbox,
@@ -82,6 +82,24 @@ function DocumentReviewSection({
             ]),
         ),
     );
+    const docsSignature = latestDocuments
+        .map((d) => `${d.id}:${d.status}:${d.notes ?? ''}`)
+        .join('|');
+    useEffect(() => {
+        setDrafts(
+            Object.fromEntries(
+                latestDocuments.map((d) => [
+                    d.id,
+                    {
+                        status: d.status === 'revision' ? 'revision' : 'valid',
+                        notes: d.notes ?? '',
+                    },
+                ]),
+            ),
+        );
+        // Sync review drafts immediately when server reloads latest documents.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [docsSignature]);
     const [validationError, setValidationError] = useState<string | null>(null);
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -377,6 +395,24 @@ function DocumentReviewSection({
                                 : `Simpan Pemeriksaan (${reviewableDocs.length} Dokumen)`}
                         </button>
                     </div>
+                )}
+
+                {r.agreement_accepted_at && (
+                    <details className="border-success/30 bg-success/5 rounded-lg border px-3 py-2 text-xs">
+                        <summary className="text-success cursor-pointer font-semibold">
+                            Pernyataan Persetujuan Penghuni disetujui secara
+                            digital ({formatDateTime(r.agreement_accepted_at)} ·{' '}
+                            {r.agreement_clauses?.length ?? 0} butir)
+                        </summary>
+                        {r.agreement_clauses &&
+                            r.agreement_clauses.length > 0 && (
+                                <ol className="text-base-content/80 mt-2 list-decimal space-y-1 pl-4">
+                                    {r.agreement_clauses.map((clause, idx) => (
+                                        <li key={idx}>{clause}</li>
+                                    ))}
+                                </ol>
+                            )}
+                    </details>
                 )}
 
                 {r.documents.length > 0 && (

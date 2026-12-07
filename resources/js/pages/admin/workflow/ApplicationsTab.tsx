@@ -68,7 +68,7 @@ export default function ApplicationsTab({
                 <ActionForm
                     url={applications.store.url()}
                     label="Simpan permohonan dan peserta"
-                    onSuccess={() => setParticipantKeys(['p-1'])}
+                    onSuccess={() => setParticipantKeys([`p-${Date.now()}`])}
                 >
                     <fieldset className="border-base-300 grid gap-3 rounded-lg border p-4 sm:grid-cols-2">
                         <legend className="px-1 font-medium">

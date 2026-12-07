@@ -83,6 +83,7 @@ export type Rate = {
 export type Settings = {
     open: boolean;
     documents: string[];
+    agreement_clauses?: string[];
     building_ids: string[];
     rates: Rate[];
     month_days: number;
@@ -109,6 +110,8 @@ export type Registration = {
     rate_unit: string;
     student_profile: { user: { nama: string; nim_nip: string } };
     reserved_room?: Room;
+    agreement_accepted_at?: string | null;
+    agreement_clauses?: string[] | null;
     completed_at?: string;
     checked_in_at?: string;
     keys_returned_at?: string;
@@ -264,6 +267,7 @@ export type WorkflowProps = {
         string,
         Array<{ id: string; name: string; rates: Rate[]; issue: string | null }>
     >;
+    defaultAgreementClauses?: Record<string, string[]>;
     rooms: Room[];
     policies: Policy[];
     templates?: TemplateItem[];
@@ -326,7 +330,6 @@ export const DECISION_LABELS: Record<string, string> = {
 };
 
 export const STANDARD_DOC_KINDS: Array<{ key: string; label: string }> = [
-    { key: 'perjanjian', label: 'Surat Perjanjian Hunian' },
     { key: 'ktp', label: 'KTP / Identitas Resmi' },
     { key: 'pernyataan_ortu', label: 'Surat Pernyataan Orang Tua / Wali' },
     { key: 'kipk_rekomendasi', label: 'Kartu Peserta KIP-K' },
@@ -334,6 +337,9 @@ export const STANDARD_DOC_KINDS: Array<{ key: string; label: string }> = [
 ];
 
 export function formatDocumentLabel(kind: string): string {
+    if (kind === 'perjanjian') {
+        return 'Surat Perjanjian Hunian (Arsip)';
+    }
     const matched = STANDARD_DOC_KINDS.find((item) => item.key === kind);
     if (matched) {
         return matched.label;

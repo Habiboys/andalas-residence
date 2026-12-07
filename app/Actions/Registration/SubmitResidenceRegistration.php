@@ -47,12 +47,19 @@ class SubmitResidenceRegistration
             $unit = $kipk ? 'year' : ($data['rate_unit'] ?? 'year');
             $unit = $unit === 'period' ? 'year' : $unit;
 
-            $startsAt = Carbon::parse($data['starts_at'] ?? $period->tanggal_mulai)->startOfDay();
-            $defaultEnd = $unit === 'semester'
-                ? $startsAt->copy()->addMonths(6)->min(Carbon::parse($period->tanggal_selesai)->startOfDay())
-                : Carbon::parse($period->tanggal_selesai)->startOfDay();
-            $endsAt = Carbon::parse($data['ends_at'] ?? $defaultEnd)->startOfDay();
-            if ($startsAt->lt($period->tanggal_mulai) || $endsAt->gt($period->tanggal_selesai) || $endsAt->lt($startsAt)) {
+            $monthDays = max(1, (int) ($policy->settings['month_days'] ?? 30));
+            $periodStart = Carbon::parse($period->tanggal_mulai)->startOfDay();
+            $periodEnd = Carbon::parse($period->tanggal_selesai)->startOfDay();
+            $startsAt = ! empty($data['starts_at'])
+                ? Carbon::parse((string) $data['starts_at'])->startOfDay()
+                : ($unit === 'month' ? today()->max($periodStart)->min($periodEnd) : $periodStart);
+            $defaultEnd = match ($unit) {
+                'semester' => $startsAt->copy()->addMonths(6)->min($periodEnd),
+                'month' => $startsAt->copy()->addDays($monthDays)->min($periodEnd),
+                default => $periodEnd,
+            };
+            $endsAt = ! empty($data['ends_at']) ? Carbon::parse((string) $data['ends_at'])->startOfDay() : $defaultEnd;
+            if ($startsAt->lt($periodStart) || $endsAt->gt($periodEnd) || $endsAt->lt($startsAt)) {
                 throw ValidationException::withMessages(['ends_at' => 'Masa hunian harus berada dalam rentang periode pendaftaran.']);
             }
 
@@ -92,10 +99,19 @@ class SubmitResidenceRegistration
                 throw ValidationException::withMessages(['invitee_nims' => 'Kategori Per Grup wajib mengundang minimal 1 teman sekamar.']);
             }
 
+            $agreementClauses = ResidencePolicyService::agreementClausesFor($policy, $policyCategory);
+            if (array_key_exists('agreement_accepted', $data) && ! (bool) $data['agreement_accepted'] && $agreementClauses !== []) {
+                throw ValidationException::withMessages(['agreement_accepted' => 'Anda wajib menyetujui seluruh butir pernyataan perjanjian penghuni.']);
+            }
+            $agreementAccepted = (bool) ($data['agreement_accepted'] ?? false);
+
             $r = ResidenceRegistration::create([
                 'workflow_version' => 2, 'residence_policy_id' => $policy->id,
                 'student_profile_id' => $student->id, 'periode_id' => $period->id,
-                'status' => 'submitted', 'is_kipk' => $kipk, 'submitted_at' => now(), 'notes' => $data['notes'] ?? null,
+                'status' => 'submitted', 'is_kipk' => $kipk, 'submitted_at' => now(),
+                'agreement_accepted_at' => $agreementAccepted ? now() : null,
+                'agreement_clauses' => $agreementAccepted ? $agreementClauses : null,
+                'notes' => $data['notes'] ?? null,
                 'billing_basis' => $billingBasis,
                 'starts_at' => $startsAt->toDateString(),
                 'ends_at' => $endsAt->toDateString(),

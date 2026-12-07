@@ -365,7 +365,11 @@ export default function KelolaAset({
                             <Button
                                 type="button"
                                 variant="secondary"
-                                onClick={() => setImportOpen(false)}
+                                onClick={() => {
+                                    setImportOpen(false);
+                                    importForm.reset();
+                                    importForm.clearErrors();
+                                }}
                             >
                                 Batal
                             </Button>

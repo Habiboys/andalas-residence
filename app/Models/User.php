@@ -101,6 +101,36 @@ class User extends Authenticatable
         return $this->getRoleNames()->first();
     }
 
+    /**
+     * Route mail notifications to both the account email and personal email (when set and distinct),
+     * skipping synthetic placeholder emails so SSO and imported accounts reliably receive emails.
+     *
+     * @return string|list<string>
+     */
+    public function routeNotificationForMail(): string|array
+    {
+        $candidates = [];
+        $primary = strtolower(trim((string) $this->email));
+        if ($primary !== '' && filter_var($primary, FILTER_VALIDATE_EMAIL)
+            && ! str_ends_with($primary, '@import.invalid')
+            && ! str_ends_with($primary, '@guest.invalid')) {
+            $candidates[] = $primary;
+        }
+
+        $profile = $this->mahasiswaProfil;
+        $personal = $profile !== null ? strtolower(trim((string) ($profile->email_pribadi ?? ''))) : '';
+        if ($personal !== '' && filter_var($personal, FILTER_VALIDATE_EMAIL)
+            && ! in_array($personal, $candidates, true)) {
+            $candidates[] = $personal;
+        }
+
+        if ($candidates === []) {
+            return $this->email;
+        }
+
+        return count($candidates) === 1 ? $candidates[0] : $candidates;
+    }
+
     protected function casts(): array
     {
         return [

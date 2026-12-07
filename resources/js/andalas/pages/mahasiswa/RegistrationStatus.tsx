@@ -168,6 +168,8 @@ export type Registration = {
     has_pending_group_invitations?: boolean;
     blockers?: string[];
     submitted_at?: string | null;
+    agreement_accepted_at?: string | null;
+    agreement_clauses?: string[] | null;
     periode?: { nama_periode?: string } | null;
     reserved_room?: RoomSummary;
     reservedRoom?: RoomSummary;
@@ -403,7 +405,9 @@ function buildStepState(r: Registration) {
     const hasRoom = Boolean(
         r.reserved_room || r.reservedRoom || r.placement?.kamar,
     );
-    const requiredDocs = r.policy?.settings?.documents ?? ['perjanjian'];
+    const requiredDocs = (r.policy?.settings?.documents ?? []).filter(
+        (kind) => !(kind === 'perjanjian' && Boolean(r.agreement_accepted_at)),
+    );
     const latestDocs = new Map<string, DocumentItem>();
     for (const d of r.documents ?? []) {
         const prev = latestDocs.get(d.kind);
@@ -658,7 +662,10 @@ export function StudentRegistrationCard({
 
     const requiredKinds = Array.from(
         new Set([
-            ...(r.policy?.settings?.documents ?? ['perjanjian']),
+            ...(r.policy?.settings?.documents ?? []).filter(
+                (kind) =>
+                    !(kind === 'perjanjian' && Boolean(r.agreement_accepted_at)),
+            ),
             ...approvedDecisionKinds,
         ]),
     );
@@ -835,6 +842,7 @@ export function StudentRegistrationCard({
             {},
             {
                 preserveScroll: true,
+                preserveState: false,
                 onFinish: () => {
                     setCancelling(false);
                     setCancelModalOpen(false);

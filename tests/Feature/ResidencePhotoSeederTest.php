@@ -11,16 +11,27 @@ it('seeds a cover and gallery for every master building and room and can run rep
     $this->seed(ResidenceMasterSeeder::class);
     $this->seed(ResidencePhotoSeeder::class);
 
-    foreach ([Gedung::class => 'building', Kamar::class => 'room'] as $model => $image) {
-        $path = 'seed/residence/'.$image.'.jpg';
-        expect($model::count())->toBeGreaterThan(0);
-        expect($model::where('foto', $path)->count())->toBe($model::count());
-        foreach ($model::all() as $record) {
-            expect($record->photos)->toBe([$path]);
+    foreach (ResidencePhotoSeeder::BUILDING_PHOTO_FILES as $code => $file) {
+        $expectedPath = 'seed/residence/buildings/'.$file;
+        $building = Gedung::where('kode_gedung', $code)->sole();
+        expect($building->foto)->toBe($expectedPath)
+            ->and($building->photos)->toBe([$expectedPath]);
+        Storage::disk('public')->assertExists($expectedPath);
+    }
+
+    foreach (ResidencePhotoSeeder::ROOM_PHOTO_FILES as $code => $files) {
+        $expectedPaths = array_map(fn (string $file): string => 'seed/residence/rooms/'.$file, $files);
+        $rooms = Kamar::whereHas('lantai.gedung', fn ($query) => $query->where('kode_gedung', $code))->get();
+        expect($rooms->count())->toBeGreaterThan(0);
+        foreach ($rooms as $room) {
+            expect($room->foto)->toBe($expectedPaths[0])
+                ->and($room->photos)->toBe($expectedPaths);
         }
-        Storage::disk('public')->assertExists($path);
-        expect(Storage::disk('public')->get($path))->toBe(file_get_contents(database_path('seeders/data/photos/'.$image.'.jpg')));
-        expect(getimagesize(database_path('seeders/data/photos/'.$image.'.jpg'))['mime'])->toBe('image/jpeg');
+        foreach ($expectedPaths as $index => $storagePath) {
+            Storage::disk('public')->assertExists($storagePath);
+            $source = database_path('seeders/data/photos/rooms/'.$files[$index]);
+            expect(getimagesize($source)['mime'])->toBe('image/jpeg');
+        }
     }
 });
 

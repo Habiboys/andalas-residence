@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { router, useForm } from '@inertiajs/react';
 import { ArrowDown, ArrowUp, Trash2, Upload } from 'lucide-react';
 import LandingEditor from './landing-editor';
@@ -193,11 +193,24 @@ function SettingsForm({
     galleryAutoPreview?: AutoGalleryItem[];
 }) {
     const form = useForm({ settings, section });
+    const uploadFileRef = useRef<HTMLInputElement>(null);
     const uploadForm = useForm({
         title: '',
         category: 'Kehidupan Asrama',
         file: null as File | null,
     });
+    const serverGallerySignature = JSON.stringify(settings.gallery ?? []);
+    useEffect(() => {
+        form.setData((prev) => ({
+            ...prev,
+            settings: {
+                ...prev.settings,
+                gallery: settings.gallery ?? [],
+            },
+        }));
+        // Sync newly uploaded/updated gallery items from fresh Inertia props without requiring F5.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [serverGallerySignature]);
     const [picker, setPicker] = useState<'hero' | 'logo' | number | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<DeleteItemTarget | null>(
         null,
@@ -318,7 +331,12 @@ function SettingsForm({
                             uploadForm.post('/andalas/landing/gallery-upload', {
                                 forceFormData: true,
                                 preserveScroll: true,
-                                onSuccess: () => uploadForm.reset(),
+                                onSuccess: () => {
+                                    uploadForm.reset();
+                                    if (uploadFileRef.current) {
+                                        uploadFileRef.current.value = '';
+                                    }
+                                },
                             });
                         }}
                     >
@@ -349,6 +367,7 @@ function SettingsForm({
                         </FormField>
                         <FormField label="Pilih File Foto (JPG/PNG/WebP)">
                             <input
+                                ref={uploadFileRef}
                                 type="file"
                                 required
                                 accept="image/jpeg,image/png,image/webp"

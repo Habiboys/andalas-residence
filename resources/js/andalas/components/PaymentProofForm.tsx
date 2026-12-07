@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from '@inertiajs/react';
 import { AlertCircle, Upload } from 'lucide-react';
 import { store as pembayaranStore } from '@/routes/andalas/pembayaran';
@@ -34,6 +34,7 @@ export function PaymentProofForm({
     const defaultNominal = Math.round(dueAmount ?? totalRemaining);
 
     const [clientFileError, setClientFileError] = useState<string | null>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
 
     const form = useForm<{
         tagihan_id: string;
@@ -61,6 +62,30 @@ export function PaymentProofForm({
         tanggal_bayar: '',
         bukti_transfer: null,
     });
+
+    const firstAccountId = activeAccounts[0]?.id ?? '';
+    const expectedJenis =
+        jenisPembayaran ?? (terminKe ? 'cicilan' : 'sewa_asrama');
+    const expectedTermin = terminKe ? String(terminKe) : '';
+    useEffect(() => {
+        form.setData((prev) => ({
+            ...prev,
+            tagihan_id: tagihanId,
+            jenis_pembayaran: expectedJenis,
+            nominal: String(defaultNominal),
+            termin_ke: expectedTermin,
+            payment_bank_account_id:
+                prev.payment_bank_account_id || firstAccountId,
+        }));
+        // Sync invoice target amount/term/account immediately when props change.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [
+        tagihanId,
+        defaultNominal,
+        expectedJenis,
+        expectedTermin,
+        firstAccountId,
+    ]);
 
     const submit = (event: React.FormEvent) => {
         event.preventDefault();
@@ -93,6 +118,9 @@ export function PaymentProofForm({
                     'tanggal_bayar',
                     'bukti_transfer',
                 );
+                if (fileInputRef.current) {
+                    fileInputRef.current.value = '';
+                }
                 onSuccess?.();
             },
         });
@@ -250,6 +278,7 @@ export function PaymentProofForm({
 
             <FormField label="Upload Bukti Bayar (PDF, JPG, JPEG, PNG — maks. 5 MB)">
                 <input
+                    ref={fileInputRef}
                     className="file-input file-input-bordered w-full"
                     type="file"
                     accept=".pdf,.jpg,.jpeg,.png"

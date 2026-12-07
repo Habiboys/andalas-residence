@@ -7,7 +7,7 @@ vi.mock('@inertiajs/react', async (importOriginal) => ({
     usePage: () => ({ props: {} }),
 }));
 
-it('gives checked-out residents direct access to letters without a housing registration stepper', () => {
+it('gives checked-out residents direct access to billing status without a housing registration stepper', () => {
     const html = renderToStaticMarkup(
         <AuthProvider
             initialUser={{
@@ -21,14 +21,13 @@ it('gives checked-out residents direct access to letters without a housing regis
             <Dashboard />
         </AuthProvider>,
     );
-    expect(html).toContain('Layanan bebas asrama');
-    expect(html).toContain('tanpa mendaftar kamar kembali');
+    expect(html).not.toContain('Layanan bebas asrama');
     expect(html).toContain('Tagihan &amp; pembayaran');
     expect(html).not.toContain('Kamar saya');
     expect(html).not.toContain('Tahapan pendaftaran');
 });
 
-it('lets legacy candidates choose the letter service without declaring them checked out', () => {
+it('lets legacy candidates choose housing or billing status without declaring them checked out', () => {
     const html = renderToStaticMarkup(
         <AuthProvider
             initialUser={{
@@ -43,8 +42,8 @@ it('lets legacy candidates choose the letter service without declaring them chec
             <Dashboard />
         </AuthProvider>,
     );
-    expect(html).toContain('Layanan bebas asrama');
-    expect(html).toContain('Daftar hunian kembali');
+    expect(html).toContain('Tagihan &amp; Status Lunas');
+    expect(html).toContain('Pilih kamar / daftar asrama');
     expect(html).toContain('Calon Penghuni');
     expect(html).not.toContain('Tahapan pendaftaran');
 });

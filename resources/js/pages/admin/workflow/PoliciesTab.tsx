@@ -3,16 +3,21 @@ import { ConfirmDialog } from '@/andalas/components/ui';
 import { formatRupiah } from '@/andalas/lib/format';
 import { Link, router, useForm } from '@inertiajs/react';
 import {
+    ArrowDown,
     ArrowLeft,
     ArrowRight,
+    ArrowUp,
     Building2,
     Calendar,
     Check,
     CheckCircle2,
     FileText,
+    Plus,
+    RotateCcw,
     ShieldCheck,
+    Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { WorkflowPanel, fieldInputClass } from './shared';
 import {
     ALWAYS_OPEN_CATEGORIES,
@@ -79,6 +84,7 @@ function isDeadlineExpired(category: string, raw?: string | null): boolean {
 export default function PoliciesTab({
     buildings,
     policyCatalog,
+    defaultAgreementClauses = {},
     policies,
     masterHousingUrl,
     pricingUrl = null,
@@ -91,6 +97,7 @@ export default function PoliciesTab({
         string,
         Array<{ id: string; name: string; rates: Rate[]; issue: string | null }>
     >;
+    defaultAgreementClauses?: Record<string, string[]>;
     policies: Policy[];
     masterHousingUrl: string | null;
     pricingUrl?: string | null;
@@ -114,16 +121,19 @@ export default function PoliciesTab({
         const existingReadyIds = (existing?.building_ids ?? []).filter((id) =>
             readyIds.includes(id),
         );
+        const existingDocs = (existing?.documents ?? []).filter(
+            (doc) => doc && doc !== 'perjanjian',
+        );
+        const existingClauses = Array.isArray(existing?.agreement_clauses)
+            ? existing.agreement_clauses
+            : (defaultAgreementClauses[category] ?? []);
 
         return {
             open: isAlwaysOpen(category)
                 ? true
                 : Boolean(existing?.open ?? false),
-            documents: isDocumentExempt(category)
-                ? []
-                : existing?.documents && existing.documents.length > 0
-                  ? existing.documents
-                  : ['perjanjian'],
+            documents: isDocumentExempt(category) ? [] : existingDocs,
+            agreement_clauses: [...existingClauses],
             building_ids:
                 existingReadyIds.length > 0 ? existingReadyIds : readyIds,
             rates: existing?.rates ?? [],
@@ -154,6 +164,12 @@ export default function PoliciesTab({
     const alwaysOpen = isAlwaysOpen(category);
     const docExempt = isDocumentExempt(category);
     const active = policies.find((policy) => policy.category === category);
+    const activePolicyVersionKey = `${active?.id ?? 'none'}:${active?.version ?? 0}`;
+    useEffect(() => {
+        form.setData('settings', initialSettingsFor(category));
+        // Sync local form settings immediately when server publishes a new policy version.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activePolicyVersionKey]);
     const hasOpenFlag = Boolean(active?.published_at && active.settings.open);
     const activeExpired =
         hasOpenFlag &&
@@ -176,13 +192,17 @@ export default function PoliciesTab({
 
     const selectedDocs = docExempt
         ? []
-        : form.data.settings.documents.filter(Boolean);
+        : form.data.settings.documents.filter(
+              (doc) => Boolean(doc) && doc !== 'perjanjian',
+          );
+    const agreementClauses = form.data.settings.agreement_clauses ?? [];
+    const nonEmptyClauseCount = agreementClauses.filter(
+        (item) => item.trim() !== '',
+    ).length;
     const extraCustomDocs = selectedDocs.filter(
         (kind) => !STANDARD_DOC_KINDS.some((std) => std.key === kind),
     );
-    const templateKinds = docExempt
-        ? []
-        : Array.from(new Set([...selectedDocs, 'perjanjian']));
+    const templateKinds = docExempt ? [] : Array.from(new Set(selectedDocs));
 
     const wizardSteps = [
         {
@@ -199,10 +219,8 @@ export default function PoliciesTab({
         },
         {
             number: 3,
-            title: 'Dokumen & Skema',
-            subtitle: docExempt
-                ? 'Tanpa surat perjanjian'
-                : `${selectedDocs.length} berkas`,
+            title: 'Perjanjian & Dokumen',
+            subtitle: `${nonEmptyClauseCount} butir · ${selectedDocs.length} berkas`,
             icon: FileText,
         },
         {
@@ -220,6 +238,41 @@ export default function PoliciesTab({
         });
         form.clearErrors();
         setTemplateError(null);
+    }
+
+    function updateClauses(nextClauses: string[]) {
+        form.setData('settings', {
+            ...form.data.settings,
+            agreement_clauses: nextClauses,
+        });
+    }
+
+    function addClause() {
+        updateClauses([...agreementClauses, '']);
+    }
+
+    function updateClauseAt(index: number, value: string) {
+        updateClauses(
+            agreementClauses.map((item, i) => (i === index ? value : item)),
+        );
+    }
+
+    function removeClauseAt(index: number) {
+        updateClauses(agreementClauses.filter((_, i) => i !== index));
+    }
+
+    function moveClause(index: number, delta: -1 | 1) {
+        const target = index + delta;
+        if (target < 0 || target >= agreementClauses.length) {
+            return;
+        }
+        const next = [...agreementClauses];
+        [next[index], next[target]] = [next[target], next[index]];
+        updateClauses(next);
+    }
+
+    function resetClausesToDefault() {
+        updateClauses([...(defaultAgreementClauses[category] ?? [])]);
     }
 
     function toggleBuilding(buildingId: string, checked: boolean) {
@@ -242,7 +295,7 @@ export default function PoliciesTab({
         const current = new Set(selectedDocs);
         if (checked) {
             current.add(kind);
-        } else if (kind !== 'perjanjian') {
+        } else {
             current.delete(kind);
         }
         form.setData('settings', {
@@ -259,7 +312,12 @@ export default function PoliciesTab({
                 open: effectiveOpen,
                 documents: isDocumentExempt(cat)
                     ? []
-                    : settings.documents.filter(Boolean),
+                    : settings.documents.filter(
+                          (doc) => Boolean(doc) && doc !== 'perjanjian',
+                      ),
+                agreement_clauses: (settings.agreement_clauses ?? [])
+                    .map((clause) => clause.trim())
+                    .filter(Boolean),
                 building_ids:
                     selectedBuildingIds.length > 0
                         ? selectedBuildingIds
@@ -752,229 +810,346 @@ export default function PoliciesTab({
                             disabled={selectedBuildingIds.length === 0}
                             onClick={() => setWizardStep(3)}
                         >
-                            <span>Lanjut: Dokumen &amp; Skema</span>
+                            <span>Lanjut: Perjanjian &amp; Dokumen</span>
                             <ArrowRight className="size-4" />
                         </button>
                     </div>
                 </WorkflowPanel>
             )}
 
-            {/* STEP 3: Dokumen & Skema */}
+            {/* STEP 3: Perjanjian, Dokumen & Skema */}
             {wizardStep === 3 && (
                 <WorkflowPanel
-                    title={`Tahap 3 — Persyaratan Dokumen & Skema (${CATEGORY_LABELS[category] ?? category})`}
-                    subtitle={
-                        docExempt
-                            ? 'Kategori ini tidak memerlukan unggah surat perjanjian asrama.'
-                            : 'Tentukan berkas wajib pendaftar, opsi pembayaran bulanan, dan template surat resmi.'
-                    }
+                    title={`Tahap 3 — Perjanjian Penghuni, Dokumen & Skema (${CATEGORY_LABELS[category] ?? category})`}
+                    subtitle="Kelola butir pernyataan persetujuan digital khusus jalur ini secara terpisah dari dokumen unggah wajib."
                 >
-                    {docExempt ? (
-                        <div className="alert alert-success text-sm">
-                            <CheckCircle2 className="size-4 shrink-0" />
-                            <span>
-                                Peserta{' '}
-                                <strong>
-                                    {CATEGORY_LABELS[category] ?? category}
-                                </strong>{' '}
-                                tidak memiliki akun mahasiswa sehingga{' '}
-                                <strong>
-                                    tidak wajib mengunggah berkas Surat
-                                    Perjanjian Tinggal di Asrama
-                                </strong>
-                                . Anda dapat langsung melanjutkan ke tahap
-                                konfirmasi.
-                            </span>
-                        </div>
-                    ) : (
-                        <div className="space-y-4">
-                            <fieldset className="space-y-2">
-                                <legend className="text-sm font-medium">
-                                    Dokumen wajib diunggah pendaftar
-                                </legend>
-                                <div className="grid gap-2 sm:grid-cols-2">
-                                    {STANDARD_DOC_KINDS.map(
-                                        ({ key, label }) => (
-                                            <label
-                                                key={key}
-                                                className="bg-base-200/40 border-base-300 flex items-center gap-2 rounded-lg border p-2.5 text-sm"
-                                            >
-                                                <input
-                                                    type="checkbox"
-                                                    className="checkbox checkbox-sm"
-                                                    checked={selectedDocs.includes(
-                                                        key,
-                                                    )}
-                                                    disabled={
-                                                        key === 'perjanjian'
-                                                    }
-                                                    onChange={(e) =>
-                                                        toggleDocument(
-                                                            key,
-                                                            e.target.checked,
-                                                        )
-                                                    }
-                                                />
-                                                <span>
-                                                    {label}
-                                                    {key === 'perjanjian' && (
-                                                        <span className="text-base-content/50 ml-1 text-xs">
-                                                            (wajib sistem)
-                                                        </span>
-                                                    )}
-                                                </span>
-                                            </label>
-                                        ),
-                                    )}
-                                </div>
-                                {extraCustomDocs.length > 0 && (
+                    <div className="space-y-6">
+                        {/* Bagian 1: Pengelolaan Perjanjian Penghuni (Terpisah dari Unggah Dokumen) */}
+                        <section className="border-primary/25 bg-primary/5 space-y-3 rounded-xl border p-4">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="space-y-0.5">
+                                    <h3 className="flex items-center gap-2 text-sm font-semibold">
+                                        <ShieldCheck className="text-primary size-4 shrink-0" />
+                                        Pengelolaan Perjanjian Penghuni —{' '}
+                                        {CATEGORY_LABELS[category] ?? category}
+                                    </h3>
                                     <p className="text-base-content/70 text-xs">
-                                        Dokumen tambahan aktif:{' '}
-                                        {extraCustomDocs.join(', ')}
+                                        Isi butir perjanjian khusus untuk jalur
+                                        ini. Pendaftar wajib menyetujui seluruh
+                                        butir melalui popup toggle{' '}
+                                        <strong>Tidak / Setuju</strong> saat
+                                        mengajukan pendaftaran (tidak perlu
+                                        unggah berkas PDF surat perjanjian).
                                     </p>
-                                )}
-                            </fieldset>
-
-                            <label className="flex items-center gap-2 text-sm">
-                                <input
-                                    type="checkbox"
-                                    className="checkbox checkbox-sm"
-                                    checked={form.data.settings.monthly_allowed}
-                                    onChange={(event) =>
-                                        form.setData('settings', {
-                                            ...form.data.settings,
-                                            monthly_allowed:
-                                                event.target.checked,
-                                        })
-                                    }
-                                />
-                                Izinkan pengajuan skema pembayaran bulanan
-                                sesuai syarat (Semester 9+ &amp; ASN otomatis
-                                diizinkan)
-                            </label>
-
-                            <div className="border-base-200 space-y-2 border-t pt-3">
-                                <p className="text-sm font-medium">
-                                    Template Dokumen Resmi (Word / PDF)
-                                </p>
-                                <p className="text-base-content/70 text-xs">
-                                    Unggah format resmi per jenis dokumen agar
-                                    pendaftar dapat mengunduh, mengisi, dan
-                                    mengunggah kembali.
-                                </p>
-                                {templateError && (
-                                    <p
-                                        role="alert"
-                                        className="alert alert-error py-2 text-xs"
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                    <button
+                                        type="button"
+                                        className="btn btn-xs btn-ghost gap-1"
+                                        onClick={resetClausesToDefault}
                                     >
-                                        {templateError}
-                                    </p>
-                                )}
-                                <div className="space-y-2">
-                                    {templateKinds.map((kind) => {
-                                        const tpl = templates.find(
-                                            (t) =>
-                                                t.category === category &&
-                                                t.kind === kind,
-                                        );
-                                        return (
-                                            <div
-                                                key={kind}
-                                                className="bg-base-200/40 flex min-w-0 flex-wrap items-center justify-between gap-2 overflow-hidden rounded-lg p-2.5 text-xs"
-                                            >
-                                                <div className="min-w-0">
-                                                    <strong className="text-sm">
-                                                        {formatDocumentLabel(
-                                                            kind,
-                                                        )}
-                                                    </strong>
-                                                    <span className="text-base-content/70 block break-all">
-                                                        {tpl
-                                                            ? `Tersedia: ${tpl.original_name}`
-                                                            : 'Belum ada template'}
-                                                    </span>
-                                                </div>
-                                                <div className="flex max-w-full flex-wrap items-center gap-2">
-                                                    {tpl && (
-                                                        <>
-                                                            <a
-                                                                className="btn btn-xs btn-outline"
-                                                                href={`/residence-process/templates/${category}/${kind}`}
-                                                            >
-                                                                Unduh
-                                                            </a>
-                                                            <button
-                                                                type="button"
-                                                                className="btn btn-xs btn-ghost text-error"
-                                                                onClick={() =>
-                                                                    setDeletingTemplate(
-                                                                        tpl,
-                                                                    )
-                                                                }
-                                                            >
-                                                                Hapus
-                                                            </button>
-                                                        </>
-                                                    )}
-                                                    <input
-                                                        type="file"
-                                                        accept=".doc,.docx,.pdf,.odt,.rtf"
-                                                        aria-label={`Unggah template ${kind}`}
-                                                        disabled={
-                                                            templateBusy ===
-                                                            kind
-                                                        }
-                                                        className="file-input file-input-xs max-w-52"
-                                                        onChange={(e) => {
-                                                            const file =
-                                                                e.target
-                                                                    .files?.[0];
-                                                            if (!file) return;
-                                                            setTemplateError(
-                                                                null,
-                                                            );
-                                                            setTemplateBusy(
-                                                                kind,
-                                                            );
-                                                            router.post(
-                                                                '/residence-process/templates',
-                                                                {
-                                                                    category,
-                                                                    kind,
-                                                                    file,
-                                                                },
-                                                                {
-                                                                    forceFormData: true,
-                                                                    preserveScroll: true,
-                                                                    onError: (
-                                                                        errs,
-                                                                    ) =>
-                                                                        setTemplateError(
-                                                                            String(
-                                                                                Object.values(
-                                                                                    errs,
-                                                                                )[0] ??
-                                                                                    'Gagal mengunggah template.',
-                                                                            ),
-                                                                        ),
-                                                                    onFinish:
-                                                                        () =>
-                                                                            setTemplateBusy(
-                                                                                null,
-                                                                            ),
-                                                                },
-                                                            );
-                                                            e.target.value = '';
-                                                        }}
-                                                    />
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
+                                        <RotateCcw className="size-3.5" />
+                                        Reset Default Jalur
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn btn-xs btn-primary gap-1"
+                                        onClick={addClause}
+                                    >
+                                        <Plus className="size-3.5" />
+                                        Tambah Butir
+                                    </button>
                                 </div>
                             </div>
-                        </div>
-                    )}
+
+                            {agreementClauses.length === 0 ? (
+                                <p className="text-base-content/65 bg-base-100 border-base-300 rounded-lg border p-3 text-xs">
+                                    Belum ada butir pernyataan perjanjian untuk
+                                    jalur ini. Klik{' '}
+                                    <strong>Tambah Butir</strong> atau{' '}
+                                    <strong>Reset Default Jalur</strong> untuk
+                                    mengisi ketentuan.
+                                </p>
+                            ) : (
+                                <div className="space-y-2">
+                                    {agreementClauses.map((clause, index) => (
+                                        <div
+                                            key={index}
+                                            className="bg-base-100 border-base-300 flex items-start gap-2 rounded-lg border p-2.5"
+                                        >
+                                            <span className="bg-primary/10 text-primary mt-1.5 flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold">
+                                                {index + 1}
+                                            </span>
+                                            <textarea
+                                                rows={2}
+                                                aria-label={`Butir perjanjian ${index + 1}`}
+                                                className="textarea textarea-bordered textarea-sm min-h-[2.75rem] flex-1 text-sm"
+                                                placeholder="Tulis isi pernyataan persetujuan..."
+                                                value={clause}
+                                                onChange={(e) =>
+                                                    updateClauseAt(
+                                                        index,
+                                                        e.target.value,
+                                                    )
+                                                }
+                                            />
+                                            <div className="flex shrink-0 flex-col gap-1">
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-xs btn-ghost px-1.5"
+                                                    aria-label={`Naikkan butir ${index + 1}`}
+                                                    disabled={index === 0}
+                                                    onClick={() =>
+                                                        moveClause(index, -1)
+                                                    }
+                                                >
+                                                    <ArrowUp className="size-3.5" />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-xs btn-ghost px-1.5"
+                                                    aria-label={`Turunkan butir ${index + 1}`}
+                                                    disabled={
+                                                        index ===
+                                                        agreementClauses.length -
+                                                            1
+                                                    }
+                                                    onClick={() =>
+                                                        moveClause(index, 1)
+                                                    }
+                                                >
+                                                    <ArrowDown className="size-3.5" />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-xs btn-ghost text-error px-1.5"
+                                                    aria-label={`Hapus butir ${index + 1}`}
+                                                    onClick={() =>
+                                                        removeClauseAt(index)
+                                                    }
+                                                >
+                                                    <Trash2 className="size-3.5" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </section>
+
+                        {/* Bagian 2: Dokumen Wajib Unggah (Selain Perjanjian) */}
+                        {docExempt ? (
+                            <div className="alert alert-success text-sm">
+                                <CheckCircle2 className="size-4 shrink-0" />
+                                <span>
+                                    Peserta{' '}
+                                    <strong>
+                                        {CATEGORY_LABELS[category] ?? category}
+                                    </strong>{' '}
+                                    tidak wajib mengunggah berkas dokumen
+                                    pendaftaran fisik (cukup butir pernyataan
+                                    persetujuan di atas bila diaktifkan).
+                                </span>
+                            </div>
+                        ) : (
+                            <div className="space-y-4">
+                                <fieldset className="space-y-2">
+                                    <legend className="text-sm font-medium">
+                                        Dokumen tambahan wajib diunggah
+                                        pendaftar (opsional)
+                                    </legend>
+                                    <p className="text-base-content/65 text-xs">
+                                        Surat Perjanjian Penghuni sudah
+                                        dipisahkan ke bagian Perjanjian Digital
+                                        di atas. Centang di bawah hanya jika
+                                        jalur ini mewajibkan unggah berkas
+                                        tambahan.
+                                    </p>
+                                    <div className="grid gap-2 sm:grid-cols-2">
+                                        {STANDARD_DOC_KINDS.map(
+                                            ({ key, label }) => (
+                                                <label
+                                                    key={key}
+                                                    className="bg-base-200/40 border-base-300 flex cursor-pointer items-center gap-2 rounded-lg border p-2.5 text-sm"
+                                                >
+                                                    <input
+                                                        type="checkbox"
+                                                        className="checkbox checkbox-sm"
+                                                        checked={selectedDocs.includes(
+                                                            key,
+                                                        )}
+                                                        onChange={(e) =>
+                                                            toggleDocument(
+                                                                key,
+                                                                e.target
+                                                                    .checked,
+                                                            )
+                                                        }
+                                                    />
+                                                    <span>{label}</span>
+                                                </label>
+                                            ),
+                                        )}
+                                    </div>
+                                    {extraCustomDocs.length > 0 && (
+                                        <p className="text-base-content/70 text-xs">
+                                            Dokumen tambahan aktif:{' '}
+                                            {extraCustomDocs.join(', ')}
+                                        </p>
+                                    )}
+                                </fieldset>
+
+                                <label className="flex items-center gap-2 text-sm">
+                                    <input
+                                        type="checkbox"
+                                        className="checkbox checkbox-sm"
+                                        checked={
+                                            form.data.settings.monthly_allowed
+                                        }
+                                        onChange={(event) =>
+                                            form.setData('settings', {
+                                                ...form.data.settings,
+                                                monthly_allowed:
+                                                    event.target.checked,
+                                            })
+                                        }
+                                    />
+                                    Izinkan pengajuan skema pembayaran bulanan
+                                    sesuai syarat (Semester 9+ &amp; ASN
+                                    otomatis diizinkan)
+                                </label>
+
+                                {templateKinds.length > 0 && (
+                                    <div className="border-base-200 space-y-2 border-t pt-3">
+                                        <p className="text-sm font-medium">
+                                            Template Dokumen Resmi (Word / PDF)
+                                        </p>
+                                        <p className="text-base-content/70 text-xs">
+                                            Unggah format resmi untuk dokumen
+                                            tambahan yang diwajibkan pada jalur
+                                            ini.
+                                        </p>
+                                        {templateError && (
+                                            <p
+                                                role="alert"
+                                                className="alert alert-error py-2 text-xs"
+                                            >
+                                                {templateError}
+                                            </p>
+                                        )}
+                                        <div className="space-y-2">
+                                            {templateKinds.map((kind) => {
+                                                const tpl = templates.find(
+                                                    (t) =>
+                                                        t.category ===
+                                                            category &&
+                                                        t.kind === kind,
+                                                );
+                                                return (
+                                                    <div
+                                                        key={kind}
+                                                        className="bg-base-200/40 flex min-w-0 flex-wrap items-center justify-between gap-2 overflow-hidden rounded-lg p-2.5 text-xs"
+                                                    >
+                                                        <div className="min-w-0">
+                                                            <strong className="text-sm">
+                                                                {formatDocumentLabel(
+                                                                    kind,
+                                                                )}
+                                                            </strong>
+                                                            <span className="text-base-content/70 block break-all">
+                                                                {tpl
+                                                                    ? `Tersedia: ${tpl.original_name}`
+                                                                    : 'Belum ada template'}
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex max-w-full flex-wrap items-center gap-2">
+                                                            {tpl && (
+                                                                <>
+                                                                    <a
+                                                                        className="btn btn-xs btn-outline"
+                                                                        href={`/residence-process/templates/${category}/${kind}`}
+                                                                    >
+                                                                        Unduh
+                                                                    </a>
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-xs btn-ghost text-error"
+                                                                        onClick={() =>
+                                                                            setDeletingTemplate(
+                                                                                tpl,
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        Hapus
+                                                                    </button>
+                                                                </>
+                                                            )}
+                                                            <input
+                                                                type="file"
+                                                                accept=".doc,.docx,.pdf,.odt,.rtf"
+                                                                aria-label={`Unggah template ${kind}`}
+                                                                disabled={
+                                                                    templateBusy ===
+                                                                    kind
+                                                                }
+                                                                className="file-input file-input-xs max-w-52"
+                                                                onChange={(
+                                                                    e,
+                                                                ) => {
+                                                                    const file =
+                                                                        e.target
+                                                                            .files?.[0];
+                                                                    if (!file)
+                                                                        return;
+                                                                    setTemplateError(
+                                                                        null,
+                                                                    );
+                                                                    setTemplateBusy(
+                                                                        kind,
+                                                                    );
+                                                                    router.post(
+                                                                        '/residence-process/templates',
+                                                                        {
+                                                                            category,
+                                                                            kind,
+                                                                            file,
+                                                                        },
+                                                                        {
+                                                                            forceFormData: true,
+                                                                            preserveScroll: true,
+                                                                            onError:
+                                                                                (
+                                                                                    errs,
+                                                                                ) =>
+                                                                                    setTemplateError(
+                                                                                        String(
+                                                                                            Object.values(
+                                                                                                errs,
+                                                                                            )[0] ??
+                                                                                                'Gagal mengunggah template.',
+                                                                                        ),
+                                                                                    ),
+                                                                            onFinish:
+                                                                                () =>
+                                                                                    setTemplateBusy(
+                                                                                        null,
+                                                                                    ),
+                                                                        },
+                                                                    );
+                                                                    e.target.value =
+                                                                        '';
+                                                                }}
+                                                            />
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
 
                     <div className="border-base-300 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
                         <button
@@ -1037,11 +1212,21 @@ export default function PoliciesTab({
                         </div>
                         <div className="grid gap-1 px-4 py-3 sm:grid-cols-3">
                             <dt className="text-base-content/70">
-                                Dokumen Wajib
+                                Perjanjian Penghuni (Popup Digital)
                             </dt>
                             <dd className="sm:col-span-2">
-                                {docExempt
-                                    ? 'Tidak diperlukan (bebas unggah surat perjanjian)'
+                                {nonEmptyClauseCount > 0
+                                    ? `${nonEmptyClauseCount} butir pernyataan persetujuan aktif`
+                                    : 'Tidak ada butir pernyataan'}
+                            </dd>
+                        </div>
+                        <div className="grid gap-1 px-4 py-3 sm:grid-cols-3">
+                            <dt className="text-base-content/70">
+                                Dokumen Wajib Unggah
+                            </dt>
+                            <dd className="sm:col-span-2">
+                                {docExempt || selectedDocs.length === 0
+                                    ? 'Tidak ada berkas fisik wajib diunggah'
                                     : selectedDocs
                                           .map((k) => formatDocumentLabel(k))
                                           .join(', ')}

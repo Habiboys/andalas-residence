@@ -21,6 +21,7 @@ import {
     Quote,
     Signature,
     Star,
+    Terminal,
     Ticket,
     TrendingUp,
     Users,
@@ -420,6 +421,7 @@ const ADMIN_NAV: NavGroup[] = [
                 icon: Star,
             },
             { label: 'Audit Log', page: 'audit-log', icon: FileText },
+            { label: 'Dev Tools & Seeder', page: 'dev-tools', icon: Terminal },
         ],
     },
 ];
@@ -578,7 +580,7 @@ export function canAccessNavItem(
         activeResident?: boolean;
     } = {},
 ): boolean {
-    if (page === 'audit-log' && role !== 'superadmin') {
+    if (['audit-log', 'dev-tools'].includes(page) && role !== 'superadmin') {
         return false;
     }
     if (

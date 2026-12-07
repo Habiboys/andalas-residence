@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\ResidenceMasterImport;
+use App\Services\ResidencePolicyService;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -24,6 +25,7 @@ class SeedResidenceMaster extends Command
             }
             if (! $this->option('dry-run')) {
                 $import->apply($data['buildings']);
+                app(ResidencePolicyService::class)->syncPublishedPolicyRates();
             }
             $this->info($this->option('dry-run') ? 'Validasi selesai; database tidak diubah.' : 'Master data berhasil disinkronkan. Data hunian dan kamar di luar sumber dipertahankan.');
 

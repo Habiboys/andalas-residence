@@ -1,5 +1,19 @@
 import { useState } from 'react';
-import { BedDouble, Download, FileText, Upload } from 'lucide-react';
+import {
+    AlertTriangle,
+    ArrowLeft,
+    BedDouble,
+    Calendar,
+    Check,
+    Download,
+    FileText,
+    Home,
+    Send,
+    ShieldCheck,
+    Upload,
+    User,
+    Users,
+} from 'lucide-react';
 import * as workflow from '@/actions/App/Http/Controllers/ResidenceWorkflowController';
 import RoomCatalog, { type CatalogRoom } from '../../components/RoomCatalog';
 import { type RoomInvitation } from '../../components/RoomInvitations';
@@ -37,6 +51,7 @@ type Props = {
     policy_category?: string;
     policy_closed_reason?: string | null;
     required_documents?: string[];
+    agreement_clauses?: string[];
     policy_monthly_allowed?: boolean;
     policy_month_days?: number;
     policy_day_basis?: string;
@@ -164,9 +179,9 @@ export default function Registration({
     policy_open = false,
     policy_category = 'local_non_kipk',
     policy_closed_reason = null,
-    required_documents = ['perjanjian'],
+    required_documents = [],
+    agreement_clauses = [],
     policy_monthly_allowed = true,
-    policy_month_days = 30,
     policy_day_basis = 'nights',
     initialUser,
     periode = [],
@@ -186,8 +201,13 @@ export default function Registration({
     const [step, setStep] = useState(kipk ? 2 : 0);
     const [stepPreview, setStepPreview] = useState<number | null>(null);
     const [confirmOpen, setConfirmOpen] = useState(false);
+    const [clauseConsent, setClauseConsent] = useState<boolean[]>([]);
+    const [alertModalErrors, setAlertModalErrors] = useState<string[]>([]);
     const [friendNim, setFriendNim] = useState('');
     const [friendError, setFriendError] = useState('');
+    const effectiveRequiredDocs = required_documents.filter(
+        (kind) => kind !== 'perjanjian',
+    );
     const [selectedDocFiles, setSelectedDocFiles] = useState<
         Record<string, File>
     >({});
@@ -351,7 +371,60 @@ export default function Registration({
         form.setData('invitee_nims', [...form.data.invitee_nims, nim]);
         setFriendNim('');
         setFriendError('');
+        form.clearErrors();
+        setAlertModalErrors([]);
         return true;
+    };
+
+    const clearAllValidationErrors = () => {
+        form.clearErrors();
+        setFriendError('');
+        setAlertModalErrors([]);
+    };
+
+    const goToStep = (nextStep: number) => {
+        clearAllValidationErrors();
+        setStep(nextStep);
+    };
+
+    const handleSelectRateUnit = (nextUnit: string) => {
+        clearAllValidationErrors();
+        setFriendNim('');
+        form.setData({
+            ...form.data,
+            rate_unit: nextUnit,
+            billing_basis: 'person',
+            starts_at: '',
+            ends_at: '',
+            invitee_nims: [],
+            preferences: [
+                {
+                    kamar_id: '',
+                    notes: '',
+                },
+            ],
+        });
+    };
+
+    const handleSelectBillingBasis = (nextBasis: string) => {
+        clearAllValidationErrors();
+        setFriendNim('');
+        form.setData({
+            ...form.data,
+            billing_basis: nextBasis,
+            invitee_nims: [],
+            preferences: [
+                {
+                    kamar_id: '',
+                    notes: '',
+                },
+            ],
+        });
+    };
+
+    const openAgreementPopup = () => {
+        setClauseConsent(agreement_clauses.map(() => false));
+        setConfirmOpen(true);
     };
     return (
         <div className="space-y-5">
@@ -428,8 +501,17 @@ export default function Registration({
                             activeDisplayReg.funding === 'personal' &&
                             !activeDisplayReg.tagihan_id;
 
-                        const requiredDocs = activeDisplayReg.policy?.settings
-                            ?.documents ?? ['perjanjian'];
+                        const rawRequiredDocs =
+                            activeDisplayReg.policy?.settings?.documents ?? [];
+                        const requiredDocs = rawRequiredDocs.filter(
+                            (kind) =>
+                                !(
+                                    kind === 'perjanjian' &&
+                                    Boolean(
+                                        activeDisplayReg.agreement_accepted_at,
+                                    )
+                                ),
+                        );
                         const latestDocs = new Map<
                             string,
                             { version: number; status: string }
@@ -521,6 +603,7 @@ export default function Registration({
                                     </div>
                                 )}
                                 <StudentRegistrationCard
+                                    key={activeDisplayReg.id}
                                     registration={
                                         activeDisplayReg as WorkflowRegistration
                                     }
@@ -570,14 +653,45 @@ export default function Registration({
                             onSubmit={(e) => {
                                 e.preventDefault();
                                 if (step !== 2) return;
-                                if (friendNim.trim() !== '') {
+                                if (
+                                    form.data.billing_basis === 'group' &&
+                                    friendNim.trim() !== ''
+                                ) {
                                     if (!addFriendNim(friendNim)) {
                                         return;
                                     }
                                 }
-                                setConfirmOpen(true);
+                                openAgreementPopup();
                             }}
                         >
+                            {Object.values(form.errors).length > 0 && (
+                                <div
+                                    role="alert"
+                                    className="alert alert-error flex items-start gap-3 shadow-sm"
+                                >
+                                    <AlertTriangle className="mt-0.5 size-5 shrink-0" />
+                                    <div className="min-w-0 flex-1 space-y-1 text-sm">
+                                        <p className="font-semibold">
+                                            Periksa kembali data pendaftaran
+                                            Anda:
+                                        </p>
+                                        <ul className="list-disc space-y-0.5 pl-4">
+                                            {Object.values(form.errors).map(
+                                                (err, i) => (
+                                                    <li key={i}>{err}</li>
+                                                ),
+                                            )}
+                                        </ul>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className="btn btn-xs btn-ghost"
+                                        onClick={clearAllValidationErrors}
+                                    >
+                                        Tutup
+                                    </button>
+                                </div>
+                            )}
                             {canContinue && continuation && (
                                 <div className="border-primary/35 bg-primary/5 space-y-2 rounded-xl border p-4 text-sm">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -726,113 +840,200 @@ export default function Registration({
                             {!kipk && (
                                 <>
                                     {step === 0 && (
-                                        <div className="border-base-300 bg-base-100 grid gap-4 rounded-xl border p-4 shadow-sm sm:grid-cols-2">
-                                            <label className="block text-sm">
-                                                Satuan tarif
-                                                <select
-                                                    className={inputClass}
-                                                    value={form.data.rate_unit}
-                                                    onChange={(e) =>
-                                                        form.setData({
-                                                            ...form.data,
-                                                            rate_unit:
-                                                                e.target.value,
-                                                            billing_basis:
-                                                                'person',
-                                                            preferences: [
-                                                                {
-                                                                    kamar_id:
-                                                                        '',
-                                                                    notes: '',
-                                                                },
-                                                            ],
-                                                        })
-                                                    }
+                                        <div className="border-base-300 bg-base-100 space-y-5 rounded-xl border p-4 shadow-sm sm:p-5">
+                                            <fieldset className="space-y-2.5">
+                                                <legend className="text-sm font-semibold">
+                                                    Satuan tarif
+                                                </legend>
+                                                <div
+                                                    role="radiogroup"
+                                                    aria-label="Satuan tarif"
+                                                    className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
                                                 >
-                                                    <option value="period">
-                                                        Per tahun
-                                                    </option>
-                                                    {canSelectSemester && (
-                                                        <option value="semester">
-                                                            Per 6 bulan (Tarif
-                                                            tahunan ÷ 2)
-                                                        </option>
-                                                    )}
-                                                    {canSelectMonthly && (
-                                                        <option value="month">
-                                                            Per bulan
-                                                            {isSeniorMonthlyEligible
-                                                                ? ' (Semester 9+)'
-                                                                : ''}
-                                                        </option>
-                                                    )}
-                                                    <option value="day">
-                                                        Per hari
-                                                    </option>
-                                                </select>
-                                            </label>
+                                                    {[
+                                                        {
+                                                            value: 'period',
+                                                            title: 'Per tahun',
+                                                            subtitle:
+                                                                'Masa hunian 1 tahun akademik',
+                                                            visible: true,
+                                                        },
+                                                        {
+                                                            value: 'semester',
+                                                            title: 'Per 6 bulan',
+                                                            subtitle:
+                                                                'Masa hunian 1 semester',
+                                                            visible:
+                                                                canSelectSemester,
+                                                        },
+                                                        {
+                                                            value: 'month',
+                                                            title: 'Per bulan',
+                                                            subtitle:
+                                                                'Masa hunian bulanan',
+                                                            visible:
+                                                                canSelectMonthly,
+                                                        },
+                                                        {
+                                                            value: 'day',
+                                                            title: 'Per hari',
+                                                            subtitle:
+                                                                'Pilih tanggal masuk & keluar',
+                                                            visible: true,
+                                                        },
+                                                    ]
+                                                        .filter(
+                                                            (opt) =>
+                                                                opt.visible,
+                                                        )
+                                                        .map((opt) => {
+                                                            const active =
+                                                                form.data
+                                                                    .rate_unit ===
+                                                                opt.value;
+                                                            return (
+                                                                <button
+                                                                    key={
+                                                                        opt.value
+                                                                    }
+                                                                    type="button"
+                                                                    role="radio"
+                                                                    aria-checked={
+                                                                        active
+                                                                    }
+                                                                    onClick={() =>
+                                                                        handleSelectRateUnit(
+                                                                            opt.value,
+                                                                        )
+                                                                    }
+                                                                    className={`flex flex-col items-start gap-1 rounded-xl border p-3.5 text-left transition ${
+                                                                        active
+                                                                            ? 'border-primary bg-primary/10 ring-primary/20 ring-2'
+                                                                            : 'border-base-300 bg-base-100 hover:border-primary/50 hover:bg-base-200/40'
+                                                                    }`}
+                                                                >
+                                                                    <div className="flex w-full items-center justify-between gap-2">
+                                                                        <span className="flex items-center gap-1.5 text-sm font-semibold">
+                                                                            <Calendar className="text-primary size-4 shrink-0" />
+                                                                            {
+                                                                                opt.title
+                                                                            }
+                                                                        </span>
+                                                                        {active && (
+                                                                            <span className="bg-primary text-primary-content flex size-5 items-center justify-center rounded-full">
+                                                                                <Check className="size-3" />
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                    <span className="text-base-content/65 text-xs">
+                                                                        {
+                                                                            opt.subtitle
+                                                                        }
+                                                                    </span>
+                                                                </button>
+                                                            );
+                                                        })}
+                                                </div>
+                                            </fieldset>
+
                                             {['year', 'semester'].includes(
                                                 rateUnit,
                                             ) && (
-                                                <label className="block text-sm">
-                                                    Dasar tarif
-                                                    <select
-                                                        className={inputClass}
-                                                        value={
-                                                            form.data
-                                                                .billing_basis
-                                                        }
-                                                        onChange={(e) => {
-                                                            setFriendNim('');
-                                                            setFriendError('');
-                                                            form.setData({
-                                                                ...form.data,
-                                                                billing_basis:
-                                                                    e.target
-                                                                        .value,
-                                                                invitee_nims:
-                                                                    [],
-                                                                preferences: [
-                                                                    {
-                                                                        kamar_id:
-                                                                            '',
-                                                                        notes: '',
-                                                                    },
-                                                                ],
-                                                            });
-                                                        }}
+                                                <fieldset className="border-base-200 space-y-2.5 border-t pt-4">
+                                                    <legend className="text-sm font-semibold">
+                                                        Dasar tarif
+                                                    </legend>
+                                                    <div
+                                                        role="radiogroup"
+                                                        aria-label="Dasar tarif"
+                                                        className="grid gap-3 sm:grid-cols-3"
                                                     >
-                                                        <option value="person">
-                                                            Per Penghuni (Harga
-                                                            dibagi jumlah
-                                                            kapasitas kamar)
-                                                        </option>
-                                                        <option value="room">
-                                                            Per Kamar (booking
-                                                            full 1 kamar)
-                                                        </option>
-                                                        <option value="group">
-                                                            Per Grup, (bisa
-                                                            mengundang teman
-                                                            kamar yang
-                                                            diinginkan, Harga
-                                                            dibagi jumlah
-                                                            penghuni)
-                                                        </option>
-                                                    </select>
-                                                    <span className="text-sm">
+                                                        {[
+                                                            {
+                                                                value: 'person',
+                                                                title: 'Per Penghuni',
+                                                                subtitle:
+                                                                    'Harga dibagi jumlah kapasitas kamar',
+                                                                icon: User,
+                                                            },
+                                                            {
+                                                                value: 'room',
+                                                                title: 'Per Kamar',
+                                                                subtitle:
+                                                                    'Harga satu kamar',
+                                                                icon: Home,
+                                                            },
+                                                            {
+                                                                value: 'group',
+                                                                title: 'Per Grup',
+                                                                subtitle:
+                                                                    'Bisa mengundang teman kamar yang diinginkan, harga satu kamar dibagi jumlah penghuni',
+                                                                icon: Users,
+                                                            },
+                                                        ].map((opt) => {
+                                                            const active =
+                                                                form.data
+                                                                    .billing_basis ===
+                                                                opt.value;
+                                                            const Icon =
+                                                                opt.icon;
+                                                            return (
+                                                                <button
+                                                                    key={
+                                                                        opt.value
+                                                                    }
+                                                                    type="button"
+                                                                    role="radio"
+                                                                    aria-checked={
+                                                                        active
+                                                                    }
+                                                                    onClick={() =>
+                                                                        handleSelectBillingBasis(
+                                                                            opt.value,
+                                                                        )
+                                                                    }
+                                                                    className={`flex flex-col items-start gap-1.5 rounded-xl border p-3.5 text-left transition ${
+                                                                        active
+                                                                            ? 'border-primary bg-primary/10 ring-primary/20 ring-2'
+                                                                            : 'border-base-300 bg-base-100 hover:border-primary/50 hover:bg-base-200/40'
+                                                                    }`}
+                                                                >
+                                                                    <div className="flex w-full items-center justify-between gap-2">
+                                                                        <span className="flex items-center gap-1.5 text-sm font-semibold">
+                                                                            <Icon className="text-primary size-4 shrink-0" />
+                                                                            {
+                                                                                opt.title
+                                                                            }
+                                                                        </span>
+                                                                        {active && (
+                                                                            <span className="bg-primary text-primary-content flex size-5 items-center justify-center rounded-full">
+                                                                                <Check className="size-3" />
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                    <span className="text-base-content/70 text-xs leading-relaxed">
+                                                                        {
+                                                                            opt.subtitle
+                                                                        }
+                                                                    </span>
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                    <p className="text-base-content/65 text-xs">
                                                         Sewa Per Kamar dan Per
                                                         Grup mengunci 1 kamar
                                                         kosong penuh.
-                                                    </span>
-                                                </label>
+                                                    </p>
+                                                </fieldset>
                                             )}
-                                            {['day', 'month'].includes(
-                                                form.data.rate_unit,
-                                            ) && (
-                                                <div className="grid gap-3 sm:grid-cols-2">
-                                                    <label>
-                                                        Masuk
+
+                                            {form.data.rate_unit === 'day' && (
+                                                <div className="border-base-200 grid gap-3 border-t pt-4 sm:grid-cols-2">
+                                                    <label className="block space-y-1 text-sm font-medium">
+                                                        <span>
+                                                            Tanggal Masuk
+                                                        </span>
                                                         <input
                                                             className={
                                                                 inputClass
@@ -843,17 +1044,20 @@ export default function Registration({
                                                                 form.data
                                                                     .starts_at
                                                             }
-                                                            onChange={(e) =>
+                                                            onChange={(e) => {
+                                                                clearAllValidationErrors();
                                                                 form.setData(
                                                                     'starts_at',
                                                                     e.target
                                                                         .value,
-                                                                )
-                                                            }
+                                                                );
+                                                            }}
                                                         />
                                                     </label>
-                                                    <label>
-                                                        Keluar
+                                                    <label className="block space-y-1 text-sm font-medium">
+                                                        <span>
+                                                            Tanggal Keluar
+                                                        </span>
                                                         <input
                                                             className={
                                                                 inputClass
@@ -864,13 +1068,14 @@ export default function Registration({
                                                                 form.data
                                                                     .ends_at
                                                             }
-                                                            onChange={(e) =>
+                                                            onChange={(e) => {
+                                                                clearAllValidationErrors();
                                                                 form.setData(
                                                                     'ends_at',
                                                                     e.target
                                                                         .value,
-                                                                )
-                                                            }
+                                                                );
+                                                            }}
                                                         />
                                                     </label>
                                                 </div>
@@ -933,7 +1138,7 @@ export default function Registration({
                                                                             },
                                                                         ],
                                                                 });
-                                                                setStep(2);
+                                                                goToStep(2);
                                                             }}
                                                         >
                                                             Lanjut di Kamar Ini
@@ -959,6 +1164,7 @@ export default function Registration({
                                                             nextRoom?.kapasitas ??
                                                             1) - 1,
                                                     );
+                                                    clearAllValidationErrors();
                                                     form.setData({
                                                         ...form.data,
                                                         preferences: [
@@ -968,13 +1174,17 @@ export default function Registration({
                                                             },
                                                         ],
                                                         invitee_nims:
-                                                            form.data.invitee_nims.slice(
-                                                                0,
-                                                                nextMax,
-                                                            ),
+                                                            form.data
+                                                                .billing_basis ===
+                                                            'group'
+                                                                ? form.data.invitee_nims.slice(
+                                                                      0,
+                                                                      nextMax,
+                                                                  )
+                                                                : [],
                                                     });
                                                 }}
-                                                onReview={() => setStep(2)}
+                                                onReview={() => goToStep(2)}
                                                 unit={rateUnit}
                                                 basis={form.data.billing_basis}
                                                 allowedUnits={allowedUnits}
@@ -1214,7 +1424,8 @@ export default function Registration({
                                                                                 type="button"
                                                                                 aria-label={`Hapus teman ${nim}`}
                                                                                 className="text-base-content/60 hover:text-error"
-                                                                                onClick={() =>
+                                                                                onClick={() => {
+                                                                                    clearAllValidationErrors();
                                                                                     form.setData(
                                                                                         'invitee_nims',
                                                                                         form.data.invitee_nims.filter(
@@ -1224,8 +1435,8 @@ export default function Registration({
                                                                                                 item !==
                                                                                                 nim,
                                                                                         ),
-                                                                                    )
-                                                                                }
+                                                                                    );
+                                                                                }}
                                                                             >
                                                                                 ×
                                                                             </button>
@@ -1266,7 +1477,7 @@ export default function Registration({
                                                                     : form.data
                                                                             .rate_unit ===
                                                                         'month'
-                                                                      ? `${Math.max(1, Math.ceil(days / policy_month_days))} bulan`
+                                                                      ? '1 bulan'
                                                                       : form
                                                                               .data
                                                                               .rate_unit ===
@@ -1351,14 +1562,7 @@ export default function Registration({
                                                                 : form.data
                                                                         .rate_unit ===
                                                                     'month'
-                                                                  ? price *
-                                                                    Math.max(
-                                                                        1,
-                                                                        Math.ceil(
-                                                                            days /
-                                                                                policy_month_days,
-                                                                        ),
-                                                                    )
+                                                                  ? price
                                                                   : form.data
                                                                           .billing_basis ===
                                                                       'group'
@@ -1383,7 +1587,7 @@ export default function Registration({
                                                                                 .data
                                                                                 .rate_unit ===
                                                                             'month'
-                                                                          ? `untuk ${Math.max(1, Math.ceil(days / policy_month_days))} bulan`
+                                                                          ? 'per bulan'
                                                                           : form
                                                                                   .data
                                                                                   .billing_basis ===
@@ -1416,8 +1620,9 @@ export default function Registration({
                                         memilih tarif, masa hunian, maupun kamar
                                         karena gedung asrama dan masa hunian
                                         tahunan telah ditetapkan oleh pengelola.
-                                        Silakan langsung unggah berkas wajib di
-                                        bawah lalu ajukan pendaftaran.
+                                        {effectiveRequiredDocs.length > 0
+                                            ? ' Silakan unggah berkas wajib di bawah lalu setujui pernyataan persetujuan saat mengajukan pendaftaran.'
+                                            : ' Silakan tekan tombol Ajukan pendaftaran di bawah lalu setujui seluruh butir pernyataan persetujuan.'}
                                     </p>
                                 </div>
                             )}
@@ -1433,206 +1638,244 @@ export default function Registration({
                                                 memerlukan unggah berkas
                                                 pendaftaran karena bukan
                                                 penghuni tetap. Setelah
-                                                mengajukan pendaftaran, Anda
-                                                langsung melanjutkan ke tahap
-                                                pembayaran dengan batas waktu
-                                                penyelesaian pembayaran H-1
-                                                sebelum mulai masa sewa.
+                                                menyetujui pernyataan
+                                                persetujuan dan mengajukan
+                                                pendaftaran, Anda langsung
+                                                melanjutkan ke tahap pembayaran
+                                                dengan batas waktu penyelesaian
+                                                pembayaran H-1 sebelum mulai
+                                                masa sewa.
                                             </p>
                                         </div>
                                     ) : (
-                                        <div className="border-base-300 bg-base-100 space-y-3 rounded-2xl border p-5 shadow-sm">
-                                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                                <div className="flex items-center gap-2">
-                                                    <FileText className="text-primary size-5" />
-                                                    <h3 className="text-base font-semibold">
-                                                        Unggah Berkas Wajib
-                                                        Pendaftaran
-                                                    </h3>
+                                        <>
+                                            {agreement_clauses.length > 0 && (
+                                                <div className="border-primary/25 bg-primary/5 flex items-start gap-3 rounded-2xl border p-4 text-sm">
+                                                    <ShieldCheck className="text-primary mt-0.5 size-5 shrink-0" />
+                                                    <div className="space-y-1">
+                                                        <p className="font-semibold">
+                                                            Pernyataan
+                                                            Persetujuan Penghuni
+                                                            ({agreement_clauses.length}{' '}
+                                                            Butir)
+                                                        </p>
+                                                        <p className="text-base-content/75 text-xs">
+                                                            Surat perjanjian
+                                                            penghuni asrama
+                                                            tidak perlu diunggah
+                                                            sebagai berkas PDF.
+                                                            Popup pernyataan
+                                                            persetujuan akan
+                                                            muncul saat Anda
+                                                            menekan{' '}
+                                                            <strong>
+                                                                Ajukan
+                                                                pendaftaran
+                                                            </strong>
+                                                            .
+                                                        </p>
+                                                    </div>
                                                 </div>
-                                                <span className="text-base-content/65 text-xs">
-                                                    PDF, JPG, JPEG, atau PNG
-                                                    (maks. 5 MB)
-                                                </span>
-                                            </div>
-                                            <div className="space-y-3">
-                                                {required_documents.map(
-                                                    (kind) => {
-                                                        const tpl =
-                                                            templates.find(
-                                                                (t) =>
-                                                                    t.category ===
-                                                                        policy_category &&
-                                                                    t.kind ===
-                                                                        kind,
-                                                            );
-                                                        const picked =
-                                                            selectedDocFiles[
-                                                                kind
-                                                            ];
-                                                        return (
-                                                            <div
-                                                                key={kind}
-                                                                className="border-base-300 bg-base-200/30 space-y-2 rounded-xl border p-3.5"
-                                                            >
-                                                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                                                    <span className="text-sm font-medium">
-                                                                        {friendlyDocumentLabel(
-                                                                            kind,
-                                                                        )}
-                                                                    </span>
-                                                                    {tpl && (
-                                                                        <a
-                                                                            href={workflow.downloadTemplate.url(
-                                                                                [
-                                                                                    policy_category,
-                                                                                    kind,
-                                                                                ],
-                                                                            )}
-                                                                            className="btn btn-outline btn-xs gap-1"
-                                                                        >
-                                                                            <Download className="size-3.5" />
-                                                                            Unduh
-                                                                            Template
-                                                                        </a>
-                                                                    )}
-                                                                </div>
-                                                                <input
-                                                                    type="file"
-                                                                    accept=".pdf,.jpg,.jpeg,.png"
-                                                                    aria-label={`Unggah ${friendlyDocumentLabel(kind)}`}
-                                                                    className="file-input file-input-bordered file-input-sm w-full"
-                                                                    onChange={(
-                                                                        e,
-                                                                    ) => {
-                                                                        const file =
-                                                                            e
-                                                                                .target
-                                                                                .files?.[0];
-                                                                        if (
-                                                                            !file
-                                                                        ) {
-                                                                            setSelectedDocFiles(
-                                                                                (
-                                                                                    prev,
-                                                                                ) => {
-                                                                                    const next =
-                                                                                        {
-                                                                                            ...prev,
-                                                                                        };
-                                                                                    delete next[
-                                                                                        kind
-                                                                                    ];
-                                                                                    return next;
-                                                                                },
-                                                                            );
-                                                                            setDocFileErrors(
-                                                                                (
-                                                                                    prev,
-                                                                                ) => {
-                                                                                    const next =
-                                                                                        {
-                                                                                            ...prev,
-                                                                                        };
-                                                                                    delete next[
-                                                                                        kind
-                                                                                    ];
-                                                                                    return next;
-                                                                                },
-                                                                            );
-                                                                            return;
-                                                                        }
-                                                                        const ext =
-                                                                            file.name
-                                                                                .split(
-                                                                                    '.',
-                                                                                )
-                                                                                .pop()
-                                                                                ?.toLowerCase() ??
-                                                                            '';
-                                                                        if (
-                                                                            !ALLOWED_UPLOAD_EXTENSIONS.has(
-                                                                                ext,
-                                                                            )
-                                                                        ) {
-                                                                            setDocFileErrors(
-                                                                                (
-                                                                                    prev,
-                                                                                ) => ({
-                                                                                    ...prev,
-                                                                                    [kind]: 'Format harus PDF, JPG, JPEG, atau PNG.',
-                                                                                }),
-                                                                            );
-                                                                            return;
-                                                                        }
-                                                                        if (
-                                                                            file.size >
-                                                                            MAX_UPLOAD_BYTES
-                                                                        ) {
-                                                                            setDocFileErrors(
-                                                                                (
-                                                                                    prev,
-                                                                                ) => ({
-                                                                                    ...prev,
-                                                                                    [kind]: 'Ukuran file maksimal 5 MB.',
-                                                                                }),
-                                                                            );
-                                                                            return;
-                                                                        }
-                                                                        setDocFileErrors(
-                                                                            (
-                                                                                prev,
-                                                                            ) => {
-                                                                                const next =
-                                                                                    {
-                                                                                        ...prev,
-                                                                                    };
-                                                                                delete next[
-                                                                                    kind
-                                                                                ];
-                                                                                return next;
-                                                                            },
-                                                                        );
-                                                                        setSelectedDocFiles(
-                                                                            (
-                                                                                prev,
-                                                                            ) => ({
-                                                                                ...prev,
-                                                                                [kind]: file,
-                                                                            }),
-                                                                        );
-                                                                    }}
-                                                                />
-                                                                {picked &&
-                                                                    !docFileErrors[
+                                            )}
+                                            {effectiveRequiredDocs.length >
+                                                0 && (
+                                                <div className="border-base-300 bg-base-100 space-y-3 rounded-2xl border p-5 shadow-sm">
+                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                        <div className="flex items-center gap-2">
+                                                            <FileText className="text-primary size-5" />
+                                                            <h3 className="text-base font-semibold">
+                                                                Unggah Berkas
+                                                                Wajib
+                                                                Pendaftaran
+                                                            </h3>
+                                                        </div>
+                                                        <span className="text-base-content/65 text-xs">
+                                                            PDF, JPG, JPEG, atau
+                                                            PNG (maks. 5 MB)
+                                                        </span>
+                                                    </div>
+                                                    <div className="space-y-3">
+                                                        {effectiveRequiredDocs.map(
+                                                            (kind) => {
+                                                                const tpl =
+                                                                    templates.find(
+                                                                        (t) =>
+                                                                            t.category ===
+                                                                                policy_category &&
+                                                                            t.kind ===
+                                                                                kind,
+                                                                    );
+                                                                const picked =
+                                                                    selectedDocFiles[
                                                                         kind
-                                                                    ] && (
-                                                                        <p className="text-primary flex items-center gap-1.5 text-xs">
-                                                                            <Upload className="size-3.5" />
-                                                                            Siap
-                                                                            dikirim:{' '}
-                                                                            {
-                                                                                picked.name
-                                                                            }
-                                                                        </p>
-                                                                    )}
-                                                                {docFileErrors[
-                                                                    kind
-                                                                ] && (
-                                                                    <p className="text-error text-xs">
-                                                                        {
-                                                                            docFileErrors[
-                                                                                kind
-                                                                            ]
+                                                                    ];
+                                                                return (
+                                                                    <div
+                                                                        key={
+                                                                            kind
                                                                         }
-                                                                    </p>
-                                                                )}
-                                                            </div>
-                                                        );
-                                                    },
-                                                )}
-                                            </div>
-                                        </div>
+                                                                        className="border-base-300 bg-base-200/30 space-y-2 rounded-xl border p-3.5"
+                                                                    >
+                                                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                            <span className="text-sm font-medium">
+                                                                                {friendlyDocumentLabel(
+                                                                                    kind,
+                                                                                )}
+                                                                            </span>
+                                                                            {tpl && (
+                                                                                <a
+                                                                                    href={workflow.downloadTemplate.url(
+                                                                                        [
+                                                                                            policy_category,
+                                                                                            kind,
+                                                                                        ],
+                                                                                    )}
+                                                                                    className="btn btn-outline btn-xs gap-1"
+                                                                                >
+                                                                                    <Download className="size-3.5" />
+                                                                                    Unduh
+                                                                                    Template
+                                                                                </a>
+                                                                            )}
+                                                                        </div>
+                                                                        <input
+                                                                            type="file"
+                                                                            accept=".pdf,.jpg,.jpeg,.png"
+                                                                            aria-label={`Unggah ${friendlyDocumentLabel(kind)}`}
+                                                                            className="file-input file-input-bordered file-input-sm w-full"
+                                                                            onChange={(
+                                                                                e,
+                                                                            ) => {
+                                                                                const file =
+                                                                                    e
+                                                                                        .target
+                                                                                        .files?.[0];
+                                                                                if (
+                                                                                    !file
+                                                                                ) {
+                                                                                    setSelectedDocFiles(
+                                                                                        (
+                                                                                            prev,
+                                                                                        ) => {
+                                                                                            const next =
+                                                                                                {
+                                                                                                    ...prev,
+                                                                                                };
+                                                                                            delete next[
+                                                                                                kind
+                                                                                            ];
+                                                                                            return next;
+                                                                                        },
+                                                                                    );
+                                                                                    setDocFileErrors(
+                                                                                        (
+                                                                                            prev,
+                                                                                        ) => {
+                                                                                            const next =
+                                                                                                {
+                                                                                                    ...prev,
+                                                                                                };
+                                                                                            delete next[
+                                                                                                kind
+                                                                                            ];
+                                                                                            return next;
+                                                                                        },
+                                                                                    );
+                                                                                    return;
+                                                                                }
+                                                                                const ext =
+                                                                                    file.name
+                                                                                        .split(
+                                                                                            '.',
+                                                                                        )
+                                                                                        .pop()
+                                                                                        ?.toLowerCase() ??
+                                                                                    '';
+                                                                                if (
+                                                                                    !ALLOWED_UPLOAD_EXTENSIONS.has(
+                                                                                        ext,
+                                                                                    )
+                                                                                ) {
+                                                                                    setDocFileErrors(
+                                                                                        (
+                                                                                            prev,
+                                                                                        ) => ({
+                                                                                            ...prev,
+                                                                                            [kind]: 'Format harus PDF, JPG, JPEG, atau PNG.',
+                                                                                        }),
+                                                                                    );
+                                                                                    return;
+                                                                                }
+                                                                                if (
+                                                                                    file.size >
+                                                                                    MAX_UPLOAD_BYTES
+                                                                                ) {
+                                                                                    setDocFileErrors(
+                                                                                        (
+                                                                                            prev,
+                                                                                        ) => ({
+                                                                                            ...prev,
+                                                                                            [kind]: 'Ukuran file maksimal 5 MB.',
+                                                                                        }),
+                                                                                    );
+                                                                                    return;
+                                                                                }
+                                                                                setDocFileErrors(
+                                                                                    (
+                                                                                        prev,
+                                                                                    ) => {
+                                                                                        const next =
+                                                                                            {
+                                                                                                ...prev,
+                                                                                            };
+                                                                                        delete next[
+                                                                                            kind
+                                                                                        ];
+                                                                                        return next;
+                                                                                    },
+                                                                                );
+                                                                                setSelectedDocFiles(
+                                                                                    (
+                                                                                        prev,
+                                                                                    ) => ({
+                                                                                        ...prev,
+                                                                                        [kind]: file,
+                                                                                    }),
+                                                                                );
+                                                                            }}
+                                                                        />
+                                                                        {picked &&
+                                                                            !docFileErrors[
+                                                                                kind
+                                                                            ] && (
+                                                                                <p className="text-primary flex items-center gap-1.5 text-xs">
+                                                                                    <Upload className="size-3.5" />
+                                                                                    Siap
+                                                                                    dikirim:{' '}
+                                                                                    {
+                                                                                        picked.name
+                                                                                    }
+                                                                                </p>
+                                                                            )}
+                                                                        {docFileErrors[
+                                                                            kind
+                                                                        ] && (
+                                                                            <p className="text-error text-xs">
+                                                                                {
+                                                                                    docFileErrors[
+                                                                                        kind
+                                                                                    ]
+                                                                                }
+                                                                            </p>
+                                                                        )}
+                                                                    </div>
+                                                                );
+                                                            },
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </>
                                     )}
 
                                     {!kipk &&
@@ -1700,17 +1943,12 @@ export default function Registration({
                                         )}
                                 </div>
                             )}
-                            {Object.values(form.errors).map((e, i) => (
-                                <p role="alert" className="text-error" key={i}>
-                                    {e}
-                                </p>
-                            ))}
                             <div className="border-base-300 flex flex-wrap justify-between gap-3 border-t pt-4">
                                 {!kipk && step > 0 && (
                                     <button
                                         type="button"
                                         className="btn btn-outline"
-                                        onClick={() => setStep(step - 1)}
+                                        onClick={() => goToStep(step - 1)}
                                     >
                                         Kembali
                                     </button>
@@ -1726,9 +1964,8 @@ export default function Registration({
                                             (!kipk &&
                                                 (step === 1
                                                     ? !room || price <= 0
-                                                    : ['day', 'month'].includes(
-                                                          form.data.rate_unit,
-                                                      ) &&
+                                                    : form.data.rate_unit ===
+                                                          'day' &&
                                                       (!form.data.starts_at ||
                                                           !form.data.ends_at ||
                                                           form.data.ends_at <
@@ -1737,14 +1974,16 @@ export default function Registration({
                                         }
                                         onClick={(e) => {
                                             e.preventDefault();
-                                            setStep(step + 1);
+                                            goToStep(step + 1);
                                         }}
                                     >
                                         {step === 0
                                             ? kipk
                                                 ? 'Lanjut ke alokasi kamar'
                                                 : 'Lanjut ke pilihan kamar'
-                                            : 'Lanjut ke upload berkas'}
+                                            : effectiveRequiredDocs.length > 0
+                                              ? 'Lanjut ke upload berkas'
+                                              : 'Lanjut ke konfirmasi & persetujuan'}
                                     </button>
                                 ) : (
                                     <button
@@ -1763,7 +2002,7 @@ export default function Registration({
                                                     .length === 0 &&
                                                 friendNim.trim() === '') ||
                                             (form.data.rate_unit !== 'day' &&
-                                                required_documents.some(
+                                                effectiveRequiredDocs.some(
                                                     (kind) =>
                                                         !selectedDocFiles[kind],
                                                 )) ||
@@ -1789,95 +2028,293 @@ export default function Registration({
             {confirmOpen && (
                 <Modal
                     open
+                    width="max-w-xl"
                     onClose={() => !form.processing && setConfirmOpen(false)}
-                    title="Konfirmasi Pengajuan Pendaftaran"
+                    title="Pernyataan Persetujuan"
+                >
+                    {(() => {
+                        const acceptedCount =
+                            clauseConsent.filter(Boolean).length;
+                        const allClausesAccepted =
+                            agreement_clauses.length === 0 ||
+                            (clauseConsent.length ===
+                                agreement_clauses.length &&
+                                clauseConsent.every(Boolean));
+                        const groupInvites =
+                            form.data.billing_basis === 'group'
+                                ? form.data.invitee_nims
+                                : [];
+
+                        return (
+                            <div className="space-y-4">
+                                <div className="space-y-1">
+                                    <p className="text-base-content/75 flex items-center gap-1.5 text-sm">
+                                        <ShieldCheck className="text-primary size-4 shrink-0" />
+                                        <span>
+                                            Dengan ini Anda menyatakan hal-hal
+                                            sebagai berikut:
+                                        </span>
+                                    </p>
+                                    <div className="bg-base-200/60 border-base-300 rounded-xl border px-3.5 py-2.5 text-xs">
+                                        Periode{' '}
+                                        <strong>
+                                            {periods.find(
+                                                (p) =>
+                                                    p.id ===
+                                                    form.data.periode_id,
+                                            )?.nama_periode ?? '-'}
+                                        </strong>
+                                        {!kipk && room
+                                            ? ` · Kamar ${room.nomor_kamar}`
+                                            : ''}
+                                        {groupInvites.length > 0
+                                            ? ` · Mengundang teman (${groupInvites.join(', ')})`
+                                            : ''}
+                                        {form.data.rate_unit === 'day' &&
+                                        form.data.starts_at &&
+                                        form.data.ends_at
+                                            ? ` · Sewa harian (${form.data.starts_at} s/d ${form.data.ends_at})`
+                                            : ''}
+                                        {Object.keys(selectedDocFiles).length >
+                                        0
+                                            ? ` · ${Object.keys(selectedDocFiles).length} berkas unggahan`
+                                            : ''}
+                                    </div>
+                                </div>
+
+                                {agreement_clauses.length > 0 && (
+                                    <div className="max-h-[45vh] space-y-2.5 overflow-y-auto pr-1">
+                                        {agreement_clauses.map(
+                                            (clause, idx) => {
+                                                const checked = Boolean(
+                                                    clauseConsent[idx],
+                                                );
+                                                return (
+                                                    <div
+                                                        key={idx}
+                                                        className={`flex items-center justify-between gap-4 rounded-xl border px-3.5 py-3 transition ${
+                                                            checked
+                                                                ? 'border-primary/40 bg-primary/5'
+                                                                : 'border-base-300 bg-base-100'
+                                                        }`}
+                                                    >
+                                                        <div className="flex items-start gap-2.5 text-sm">
+                                                            <span className="text-base-content/50 font-semibold">
+                                                                {idx + 1}.
+                                                            </span>
+                                                            <span className="leading-snug">
+                                                                {clause}
+                                                            </span>
+                                                        </div>
+                                                        <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-medium select-none">
+                                                            <span
+                                                                className={
+                                                                    !checked
+                                                                        ? 'text-base-content/75 font-semibold'
+                                                                        : 'text-base-content/40'
+                                                                }
+                                                            >
+                                                                Tidak
+                                                            </span>
+                                                            <input
+                                                                type="checkbox"
+                                                                role="switch"
+                                                                aria-label={`Setujui butir ${idx + 1}`}
+                                                                className="toggle toggle-primary toggle-sm"
+                                                                checked={
+                                                                    checked
+                                                                }
+                                                                onChange={(e) =>
+                                                                    setClauseConsent(
+                                                                        (
+                                                                            prev,
+                                                                        ) =>
+                                                                            agreement_clauses.map(
+                                                                                (
+                                                                                    _,
+                                                                                    i,
+                                                                                ) =>
+                                                                                    i ===
+                                                                                    idx
+                                                                                        ? e
+                                                                                              .target
+                                                                                              .checked
+                                                                                        : Boolean(
+                                                                                              prev[
+                                                                                                  i
+                                                                                              ],
+                                                                                          ),
+                                                                            ),
+                                                                    )
+                                                                }
+                                                            />
+                                                            <span
+                                                                className={
+                                                                    checked
+                                                                        ? 'text-primary font-semibold'
+                                                                        : 'text-base-content/40'
+                                                                }
+                                                            >
+                                                                Setuju
+                                                            </span>
+                                                        </label>
+                                                    </div>
+                                                );
+                                            },
+                                        )}
+                                    </div>
+                                )}
+
+                                <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-3.5 text-xs leading-relaxed text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/35 dark:text-amber-200">
+                                    Dengan menekan{' '}
+                                    <strong>Ajukan Pendaftaran</strong>, Saya
+                                    menyatakan telah membaca, memahami, dan
+                                    menyetujui seluruh butir di atas, serta
+                                    bersedia mematuhinya.
+                                </div>
+
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                    {agreement_clauses.length > 0 ? (
+                                        <span className="text-base-content/65 text-xs">
+                                            {acceptedCount} /{' '}
+                                            {agreement_clauses.length} butir
+                                            disetujui
+                                        </span>
+                                    ) : (
+                                        <span />
+                                    )}
+                                    <div className="flex justify-end gap-2">
+                                        <Button
+                                            type="button"
+                                            variant="secondary"
+                                            disabled={form.processing}
+                                            onClick={() =>
+                                                setConfirmOpen(false)
+                                            }
+                                        >
+                                            <ArrowLeft className="size-4" />
+                                            Kembali
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            disabled={
+                                                form.processing ||
+                                                !allClausesAccepted
+                                            }
+                                            onClick={() => {
+                                                form.transform((d) => ({
+                                                    ...d,
+                                                    starts_at:
+                                                        d.rate_unit === 'day'
+                                                            ? d.starts_at ||
+                                                              null
+                                                            : null,
+                                                    ends_at:
+                                                        d.rate_unit === 'day'
+                                                            ? d.ends_at || null
+                                                            : null,
+                                                    invitee_nims:
+                                                        d.billing_basis ===
+                                                        'group'
+                                                            ? d.invitee_nims
+                                                            : [],
+                                                    preferences: kipk
+                                                        ? []
+                                                        : d.preferences,
+                                                    files: selectedDocFiles,
+                                                    agreement_accepted: true,
+                                                    decision_kind:
+                                                        !kipk &&
+                                                        d.funding === 'personal'
+                                                            ? d.decision_kind
+                                                            : undefined,
+                                                    decision_reason:
+                                                        !kipk &&
+                                                        d.funding ===
+                                                            'personal' &&
+                                                        d.decision_kind !==
+                                                            'full'
+                                                            ? d.decision_reason.trim()
+                                                            : undefined,
+                                                }));
+                                                form.post(store.url(), {
+                                                    forceFormData: true,
+                                                    onSuccess: () => {
+                                                        setSelectedDocFiles({});
+                                                        setFriendNim('');
+                                                        setFriendError('');
+                                                        setStepPreview(null);
+                                                        setStep(kipk ? 2 : 0);
+                                                        setAlertModalErrors([]);
+                                                        form.reset();
+                                                    },
+                                                    onError: (errs) => {
+                                                        const messages =
+                                                            Object.values(errs)
+                                                                .flat()
+                                                                .map(String)
+                                                                .filter(
+                                                                    Boolean,
+                                                                );
+                                                        setAlertModalErrors(
+                                                            messages.length > 0
+                                                                ? messages
+                                                                : [
+                                                                      'Terjadi kesalahan validasi. Periksa kembali isian pendaftaran Anda.',
+                                                                  ],
+                                                        );
+                                                        if (
+                                                            typeof window !==
+                                                            'undefined'
+                                                        ) {
+                                                            window.scrollTo({
+                                                                top: 0,
+                                                                behavior:
+                                                                    'smooth',
+                                                            });
+                                                        }
+                                                    },
+                                                    onFinish: () =>
+                                                        setConfirmOpen(false),
+                                                });
+                                            }}
+                                        >
+                                            <Send className="size-4" />
+                                            {form.processing
+                                                ? 'Mengirim...'
+                                                : 'Ajukan Pendaftaran'}
+                                        </Button>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })()}
+                </Modal>
+            )}
+            {alertModalErrors.length > 0 && (
+                <Modal
+                    open
+                    width="max-w-md"
+                    onClose={() => setAlertModalErrors([])}
+                    title="Pengajuan Belum Dapat Diproses"
                 >
                     <div className="space-y-4">
-                        <p className="text-sm">
-                            Anda akan mengajukan pendaftaran asrama untuk
-                            periode{' '}
-                            <strong>
-                                {periods.find(
-                                    (p) => p.id === form.data.periode_id,
-                                )?.nama_periode ?? '-'}
-                            </strong>
-                            {!kipk && room
-                                ? ` · Kamar ${room.nomor_kamar}`
-                                : ''}
-                            {form.data.invitee_nims.length > 0
-                                ? ` · Mengundang teman (${form.data.invitee_nims.join(', ')})`
-                                : ''}
-                            {form.data.rate_unit === 'day' ? (
-                                <>
-                                    {' '}
-                                    untuk sewa harian (
-                                    <strong>
-                                        {form.data.starts_at} s/d{' '}
-                                        {form.data.ends_at}
-                                    </strong>
-                                    ). Setelah diajukan, Anda dapat langsung
-                                    melanjutkan ke tahap pembayaran (batas waktu
-                                    H-1 masa sewa).
-                                </>
-                            ) : (
-                                <>
-                                    {' '}
-                                    beserta{' '}
-                                    <strong>
-                                        {Object.keys(selectedDocFiles).length}{' '}
-                                        berkas pendaftaran
-                                    </strong>
-                                    .{' '}
-                                    {kipk
-                                        ? 'Setelah diajukan, alokasi kamar dan berkas Anda akan diproses. Verifikasi berkas asli dilakukan petugas saat check-in.'
-                                        : form.data.billing_basis === 'group'
-                                          ? 'Setelah seluruh teman kamar yang diundang menerima undangan, tahap pembayaran akan otomatis terbuka dengan harga kamar dibagi rata.'
-                                          : 'Setelah diajukan, Anda dapat langsung melanjutkan ke tahap pembayaran tanpa menunggu verifikasi berkas. Verifikasi berkas asli dilakukan petugas saat check-in.'}
-                                </>
-                            )}
-                        </p>
-                        <div className="flex justify-end gap-2">
+                        <div className="border-error/30 bg-error/10 text-error flex items-start gap-3 rounded-xl border p-3.5 text-sm">
+                            <AlertTriangle className="mt-0.5 size-5 shrink-0" />
+                            <ul className="list-disc space-y-1 pl-4">
+                                {alertModalErrors.map((msg, i) => (
+                                    <li key={i} className="font-medium">
+                                        {msg}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                        <div className="flex justify-end">
                             <Button
                                 type="button"
-                                variant="secondary"
-                                disabled={form.processing}
-                                onClick={() => setConfirmOpen(false)}
+                                onClick={() => setAlertModalErrors([])}
                             >
-                                Periksa Kembali
-                            </Button>
-                            <Button
-                                type="button"
-                                disabled={form.processing}
-                                onClick={() => {
-                                    form.transform((d) => ({
-                                        ...d,
-                                        starts_at: d.starts_at || null,
-                                        ends_at: d.ends_at || null,
-                                        preferences: kipk ? [] : d.preferences,
-                                        files: selectedDocFiles,
-                                        decision_kind:
-                                            !kipk && d.funding === 'personal'
-                                                ? d.decision_kind
-                                                : undefined,
-                                        decision_reason:
-                                            !kipk &&
-                                            d.funding === 'personal' &&
-                                            d.decision_kind !== 'full'
-                                                ? d.decision_reason.trim()
-                                                : undefined,
-                                    }));
-                                    form.post(store.url(), {
-                                        forceFormData: true,
-                                        onSuccess: () => {
-                                            setSelectedDocFiles({});
-                                        },
-                                        onFinish: () => setConfirmOpen(false),
-                                    });
-                                }}
-                            >
-                                {form.processing
-                                    ? 'Mengirim...'
-                                    : 'Ya, Ajukan Pendaftaran'}
+                                Mengerti &amp; Perbaiki
                             </Button>
                         </div>
                     </div>

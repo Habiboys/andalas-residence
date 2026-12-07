@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\DevToolsController;
 use App\Http\Controllers\Admin\MasterDataPageController;
 use App\Http\Controllers\Admin\WilayahSyncController;
 use App\Http\Controllers\RolePageController;
@@ -30,6 +31,15 @@ Route::middleware('role:superadmin')->group(function () {
         ->defaults('role', 'superadmin')
         ->defaults('page', 'audit-log')
         ->name('admin.audit-log');
+
+    Route::get('admin/dev-tools', [DevToolsController::class, 'index'])
+        ->name('admin.dev-tools');
+    Route::post('admin/dev-tools/seeders', [DevToolsController::class, 'runSeeders'])
+        ->name('admin.dev-tools.seeders');
+    Route::post('admin/dev-tools/command', [DevToolsController::class, 'runCommand'])
+        ->name('admin.dev-tools.command');
+    Route::post('admin/dev-tools/test-mail', [DevToolsController::class, 'sendTestMail'])
+        ->name('admin.dev-tools.test-mail');
 });
 
 Route::get('admin/master-data', MasterDataPageController::class)

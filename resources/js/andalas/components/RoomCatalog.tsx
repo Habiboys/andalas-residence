@@ -459,8 +459,11 @@ export default function RoomCatalog({
                                                         : 'Tarif belum tersedia'}
                                                 </p>
                                                 <span className="text-base-content/60 block text-xs">
-                                                    per {basisLabel} /{' '}
-                                                    {unitLabel}
+                                                    {basis === 'group'
+                                                        ? `total 1 kamar / ${unitLabel} (dibagi rata anggota grup)`
+                                                        : basis === 'room'
+                                                          ? `harga satu kamar / ${unitLabel}`
+                                                          : `per ${basisLabel} / ${unitLabel}`}
                                                 </span>
                                             </div>
                                         </div>
@@ -611,7 +614,7 @@ function RoomDetailModal({
     const activePrice = roomPrice(room, rates, unit, basis, isStudent);
     const disabled =
         activePrice <= 0 ||
-        (basis === 'room' &&
+        ((basis === 'room' || basis === 'group') &&
             room.available_places != null &&
             room.available_places < (room.kapasitas ?? 0));
 
@@ -808,15 +811,23 @@ function RoomDetailModal({
                 <div className="border-base-300 bg-base-100 flex flex-wrap items-center justify-between gap-3 border-t p-4">
                     <div>
                         <span className="text-base-content/60 block text-xs">
-                            Tarif pilihan Anda (
-                            {basis === 'room' ? 'per kamar' : 'per orang'} /{' '}
-                            {unitLabelMap[unit] ?? unit})
+                            {basis === 'group'
+                                ? `Tarif total 1 kamar / grup (per ${unitLabelMap[unit] ?? unit})`
+                                : basis === 'room'
+                                  ? `Tarif pilihan Anda (harga satu kamar / ${unitLabelMap[unit] ?? unit})`
+                                  : `Tarif pilihan Anda (per orang / ${unitLabelMap[unit] ?? unit})`}
                         </span>
                         <strong className="text-primary text-xl font-bold">
                             {activePrice > 0
                                 ? formatRupiah(activePrice)
                                 : 'Tarif belum tersedia'}
                         </strong>
+                        {basis === 'group' && activePrice > 0 && (
+                            <span className="text-base-content/70 block text-xs">
+                                Harga satu kamar akan dibagi rata sesuai jumlah
+                                anggota grup saat Anda menambahkan teman.
+                            </span>
+                        )}
                     </div>
                     <div className="flex flex-wrap gap-2">
                         <button

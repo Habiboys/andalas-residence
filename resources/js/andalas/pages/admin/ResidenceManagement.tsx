@@ -964,6 +964,7 @@ export default function ResidenceManagement({
                 </>
             ) : tab === 'period' ? (
                 <Editor
+                    key="period"
                     kind="period"
                     title="Periode penerimaan"
                     rows={periods.filter(
@@ -1019,6 +1020,7 @@ export default function ResidenceManagement({
                 />
             ) : tab === 'kipk' ? (
                 <Editor
+                    key="kipk"
                     kind="kipk"
                     title="Penerima KIP-K"
                     actions={
@@ -1039,6 +1041,7 @@ export default function ResidenceManagement({
                 />
             ) : (
                 <Editor
+                    key="payment-account"
                     kind="payment-account"
                     title="Rekening Pembayaran Resmi"
                     rows={payment_accounts}
