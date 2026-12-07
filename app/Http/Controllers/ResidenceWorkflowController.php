@@ -16,6 +16,7 @@ use App\Models\Faculty;
 use App\Models\Gedung;
 use App\Models\InvoiceGroup;
 use App\Models\Kamar;
+use App\Models\MahasiswaProfil;
 use App\Models\PaymentBankAccount;
 use App\Models\Pembayaran;
 use App\Models\Periode;
@@ -310,6 +311,7 @@ class ResidenceWorkflowController extends Controller
         $data = $request->validate([
             'nim_nip' => $needsNim ? ['required', 'string', 'max:50', Rule::unique('users', 'nim_nip')->ignore($user->id)] : ['nullable', 'string', 'max:50'],
             'gender' => ['required', 'in:laki_laki,perempuan'],
+            'agama' => ['nullable', Rule::in(array_keys(MahasiswaProfil::RELIGIONS))],
             'is_external_campus' => ['sometimes', 'boolean'],
             'external_campus_name' => [Rule::requiredIf($isExternalCampus), 'nullable', 'string', 'max:150'],
             'external_program_name' => [Rule::requiredIf($isExternalCampus), 'nullable', 'string', 'max:150'],
@@ -374,6 +376,7 @@ class ResidenceWorkflowController extends Controller
                     ? strtolower(trim((string) $data['email_pribadi']))
                     : ($profile->email_pribadi ?? (! $isSso ? $user->email : null)),
                 ...Arr::only($data, ['nik', 'city_id', 'alamat']),
+                ...(filled($data['agama'] ?? null) ? ['agama' => $data['agama']] : []),
             ]);
             AuditLogService::log($user, 'residence_profile_completed', $profile, null, Arr::except($data, ['nik', 'alamat', 'no_hp', 'email_pribadi']));
         });

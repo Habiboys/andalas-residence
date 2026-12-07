@@ -51,6 +51,7 @@ use App\Services\AttendanceEligibility;
 use App\Services\AttendanceStatusResolver;
 use App\Services\DamageReportAccess;
 use App\Services\MasterDataService;
+use App\Services\MonthlyAttendanceRecapService;
 use App\Services\ResidenceBuildingAccess;
 use App\Services\ResidenceLifecycle;
 use App\Services\ResidencePolicyService;
@@ -187,7 +188,7 @@ class RolePageController extends Controller
 
                 return [
                     'profile' => $profile?->only([
-                        'prodi_id', 'city_id', 'angkatan', 'nik', 'alamat', 'email_pribadi',
+                        'prodi_id', 'city_id', 'angkatan', 'nik', 'alamat', 'agama', 'email_pribadi',
                         'is_external_campus', 'external_campus_name', 'external_program_name', 'unit_kerja',
                     ]),
                     'identity' => [
@@ -348,6 +349,12 @@ class RolePageController extends Controller
                         ->when($request->user()->hasRole('fasilitator'), fn ($query) => $query->whereHas('session', fn ($sessions) => $sessions->where('facilitator_id', $request->user()->id)))
                         ->latest('attended_at')->get(),
                 'attendance_attempt' => $request->session()->get('attendance_attempt'),
+                'monthly_recap' => $request->user()->hasRole('mahasiswa') && $request->user()->mahasiswaProfil
+                    ? app(MonthlyAttendanceRecapService::class)->studentRecap(
+                        $request->user()->mahasiswaProfil,
+                        is_string($request->query('month')) ? $request->query('month') : null,
+                    )
+                    : null,
             ],
             'monitoring-kamar' => ['gedung' => $this->gedungTree($request->user())],
             'penempatan-kamar' => [
@@ -584,12 +591,23 @@ class RolePageController extends Controller
 
     private function activitiesPayload(Request $request): array
     {
+        $buildings = Gedung::query()
+            ->when($request->user()->hasRole('fasilitator') && ! $request->user()->hasRole('superadmin'), fn ($query) => $query->whereIn('id', ResidenceBuildingAccess::ids($request->user())))
+            ->orderBy('nama_gedung')
+            ->get(['id', 'kode_gedung', 'nama_gedung']);
+
+        $selectedBuilding = $buildings->first();
+        $month = is_string($request->query('month')) ? $request->query('month') : null;
+
         return [
             'kegiatan' => $this->activityQuery($request)->with(['gedung', 'attendanceSession'])->latest('tanggal_mulai')->get(),
             'jenis_kegiatan' => JenisKegiatan::orderBy('is_other')->orderBy('nama')->get(),
-            'gedung' => Gedung::query()->when($request->user()->hasRole('fasilitator'), fn ($query) => $query->whereIn('id', ResidenceBuildingAccess::ids($request->user())))->orderBy('nama_gedung')->get(['id', 'nama_gedung']),
+            'gedung' => $buildings->map(fn (Gedung $g): array => ['id' => $g->id, 'nama_gedung' => $g->nama_gedung])->values(),
             'activity_session_id' => $request->session()->get('activity_session_id'),
             'can_manage' => $request->user()->can('kegiatan.manage'),
+            'initial_recap' => $selectedBuilding !== null
+                ? app(MonthlyAttendanceRecapService::class)->buildingRecap($selectedBuilding, $month)
+                : null,
         ];
     }
 
@@ -1164,6 +1182,9 @@ class RolePageController extends Controller
             'needs_service_selection' => $user->status === 'aktif' && $user->mahasiswaProfil?->status_huni === 'calon',
             'barcode_code' => $user->mahasiswaProfil?->barcode_code,
             'status_huni' => $user->mahasiswaProfil?->status_huni,
+            'agama' => $user->mahasiswaProfil?->agama ?: 'islam',
+            'agama_label' => $user->mahasiswaProfil?->agamaLabel(),
+            'is_non_muslim' => $user->mahasiswaProfil?->isNonMuslim() ?? false,
             'client_profile_category' => $user->client_profile_category?->value,
             'attendance_eligible' => $user->mahasiswaProfil && app(AttendanceEligibility::class)->isEligible($user->mahasiswaProfil, now()),
         ];

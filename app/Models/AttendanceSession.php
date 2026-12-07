@@ -4,7 +4,13 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property Carbon $opens_at
+ * @property Carbon $expires_at
+ * @property Carbon|null $closed_at
+ */
 class AttendanceSession extends BaseModel
 {
     protected $fillable = [
@@ -15,6 +21,7 @@ class AttendanceSession extends BaseModel
 
     protected $hidden = ['qr_token', 'qr_token_hash'];
 
+    /** @return HasMany<AttendanceParticipant, $this> */
     public function participants(): HasMany
     {
         return $this->hasMany(AttendanceParticipant::class);

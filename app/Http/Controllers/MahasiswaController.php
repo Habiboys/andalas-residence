@@ -56,6 +56,7 @@ class MahasiswaController extends Controller
             'periode_id' => 'prohibited',
             'client_profile_category' => ['sometimes', Rule::in(['student', 'local_kipk', 'local_non_kipk', 'international_student', 'international_free_facility', 'non_student'])],
             'gender' => 'sometimes|in:laki_laki,perempuan',
+            'agama' => ['sometimes', 'nullable', Rule::in(array_keys(MahasiswaProfil::RELIGIONS))],
 
             'status_huni' => 'prohibited',
         ]);
@@ -81,6 +82,9 @@ class MahasiswaController extends Controller
             }
 
             $profilData = Arr::only($validated, ['prodi_id', 'angkatan']);
+            if (filled($validated['agama'] ?? null)) {
+                $profilData['agama'] = $validated['agama'];
+            }
             if ($profilData) {
                 $mahasiswa->update($profilData);
             }

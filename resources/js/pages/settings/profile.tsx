@@ -23,6 +23,7 @@ type EditableProfile = {
     email?: string;
     no_hp?: string;
     gender?: string;
+    agama?: string;
     email_pribadi?: string;
     nik?: string;
     is_external_campus?: boolean;
@@ -127,6 +128,7 @@ export default function Profile({
         email: editableProfile?.email ?? auth.user.email ?? '',
         no_hp: editableProfile?.no_hp ?? '',
         gender: editableProfile?.gender ?? '',
+        agama: editableProfile?.agama ?? 'islam',
         email_pribadi: editableProfile?.email_pribadi ?? '',
         nik: editableProfile?.nik ?? '',
         is_external_campus: Boolean(editableProfile?.is_external_campus),
@@ -420,6 +422,42 @@ export default function Profile({
                                         </option>
                                     </select>
                                 </ProfileFieldRow>
+
+                                {hasStudentProfile && (
+                                    <ProfileFieldRow
+                                        label="Agama"
+                                        htmlFor="agama"
+                                        error={form.errors.agama}
+                                    >
+                                        <select
+                                            id="agama"
+                                            name="agama"
+                                            className="select select-bordered w-full max-w-md"
+                                            value={form.data.agama}
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'agama',
+                                                    e.target.value,
+                                                )
+                                            }
+                                        >
+                                            <option value="islam">Islam</option>
+                                            <option value="kristen">
+                                                Kristen Protestan
+                                            </option>
+                                            <option value="katolik">
+                                                Katolik
+                                            </option>
+                                            <option value="hindu">Hindu</option>
+                                            <option value="buddha">
+                                                Buddha
+                                            </option>
+                                            <option value="konghucu">
+                                                Konghucu
+                                            </option>
+                                        </select>
+                                    </ProfileFieldRow>
+                                )}
 
                                 <ReadonlyRow
                                     label="Peran akses"

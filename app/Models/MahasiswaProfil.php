@@ -10,12 +10,38 @@ class MahasiswaProfil extends BaseModel
 {
     protected $table = 'mahasiswa_profil';
 
+    public const RELIGIONS = [
+        'islam' => 'Islam',
+        'kristen' => 'Kristen Protestan',
+        'katolik' => 'Katolik',
+        'hindu' => 'Hindu',
+        'buddha' => 'Buddha',
+        'konghucu' => 'Konghucu',
+    ];
+
     protected $fillable = [
         'user_id', 'prodi_id', 'periode_id', 'city_id', 'angkatan',
         'is_external_campus', 'external_campus_name', 'external_program_name', 'unit_kerja',
-        'barcode_code', 'nik', 'email_pribadi', 'alamat', 'bpjs_path', 'riwayat_penyakit_path',
+        'barcode_code', 'nik', 'email_pribadi', 'alamat', 'agama', 'bpjs_path', 'riwayat_penyakit_path',
         'bukti_lulus_path', 'status_huni', 'tanggal_masuk',
     ];
+
+    public function isMuslim(): bool
+    {
+        return strtolower((string) ($this->agama ?: 'islam')) === 'islam';
+    }
+
+    public function isNonMuslim(): bool
+    {
+        return ! $this->isMuslim();
+    }
+
+    public function agamaLabel(): string
+    {
+        $key = strtolower((string) ($this->agama ?: 'islam'));
+
+        return self::RELIGIONS[$key] ?? ucfirst($key);
+    }
 
     protected function casts(): array
     {
@@ -119,5 +145,11 @@ class MahasiswaProfil extends BaseModel
     public function activityAttendances(): HasMany
     {
         return $this->hasMany(ActivityAttendance::class, 'mahasiswa_id');
+    }
+
+    /** @return HasMany<NonMuslimWorshipAttendance, $this> */
+    public function nonMuslimWorshipAttendances(): HasMany
+    {
+        return $this->hasMany(NonMuslimWorshipAttendance::class, 'mahasiswa_id');
     }
 }

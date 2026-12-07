@@ -12,6 +12,9 @@ import {
     Tabs,
 } from '../../components/ui';
 import AttendanceMap from '../../components/AttendanceMap';
+import AttendanceRecapPanel, {
+    type BuildingRecapPayload,
+} from '../../components/AttendanceRecapPanel';
 import { locateForAttendance, type GpsPosition } from '../../lib/geolocation';
 import { store } from '@/routes/andalas/kegiatan';
 import {
@@ -72,6 +75,7 @@ type Props = {
     role?: string;
     activity_session_id?: string | null;
     can_manage?: boolean;
+    initial_recap?: BuildingRecapPayload | null;
 };
 const date = (value?: string) =>
     value ? new Date(value).toLocaleString('id-ID') : '—';
@@ -84,7 +88,9 @@ export default function AdminJadwalKegiatan({
     role,
     activity_session_id,
     can_manage = false,
+    initial_recap = null,
 }: Props) {
+    const [viewTab, setViewTab] = useState(0);
     const [creating, setCreating] = useState(false);
     const [gps, setGps] = useState<GpsPosition | null>(null);
     const [gpsError, setGpsError] = useState('');
@@ -286,70 +292,103 @@ export default function AdminJadwalKegiatan({
                     gedung Anda melalui Data Master.
                 </p>
             )}
-            <Table
-                columns={[
-                    { key: 'judul', label: 'Kegiatan' },
-                    {
-                        key: 'building',
-                        label: 'Gedung',
-                        filter: {
-                            type: 'select',
-                            options: gedung.map((item) => item.nama_gedung),
-                        },
-                    },
-                    {
-                        key: 'tanggal_mulai',
-                        label: 'Mulai',
-                        render: (r: Activity) => date(r.tanggal_mulai),
-                    },
-                    {
-                        key: 'tanggal_selesai',
-                        label: 'Batas waktu',
-                        render: (r: Activity) => date(r.tanggal_selesai),
-                    },
-                    {
-                        key: 'status',
-                        label: 'Status',
-                        filter: {
-                            type: 'select',
-                            options: [
-                                'Berlangsung',
-                                'Selesai',
-                                'Arsip tanpa QR',
-                            ],
-                        },
-                    },
-                    {
-                        key: 'aksi',
-                        label: 'Aksi',
-                        render: (r: Activity) =>
-                            can_manage && r.attendance_session ? (
-                                <RowActions
-                                    onDetail={() => {
-                                        setTab(0);
-                                        setSessionId(r.attendance_session!.id);
-                                    }}
-                                />
-                            ) : (
-                                <span className="text-base-content/60 text-xs">
-                                    Arsip lama
-                                </span>
-                            ),
-                    },
+            <Tabs
+                tabs={[
+                    'Sesi Kegiatan & QR (Muslim)',
+                    'Rekap Bulanan Muslim',
+                    'Absensi & Rekap Non-Muslim',
                 ]}
-                data={kegiatan.map((row) => ({
-                    ...row,
-                    building: row.gedung?.nama_gedung ?? 'Arsip lama',
-                    status: !row.attendance_session
-                        ? 'Arsip tanpa QR'
-                        : row.attendance_session.closed_at ||
-                            new Date(row.tanggal_selesai).getTime() <=
-                                Date.now()
-                          ? 'Selesai'
-                          : 'Berlangsung',
-                }))}
-                searchKeys={['judul', 'building']}
+                active={viewTab}
+                onChange={setViewTab}
             />
+            {viewTab === 0 && (
+                <Table
+                    columns={[
+                        { key: 'judul', label: 'Kegiatan' },
+                        {
+                            key: 'building',
+                            label: 'Gedung',
+                            filter: {
+                                type: 'select',
+                                options: gedung.map((item) => item.nama_gedung),
+                            },
+                        },
+                        {
+                            key: 'tanggal_mulai',
+                            label: 'Mulai',
+                            render: (r: Activity) => date(r.tanggal_mulai),
+                        },
+                        {
+                            key: 'tanggal_selesai',
+                            label: 'Batas waktu',
+                            render: (r: Activity) => date(r.tanggal_selesai),
+                        },
+                        {
+                            key: 'status',
+                            label: 'Status',
+                            filter: {
+                                type: 'select',
+                                options: [
+                                    'Berlangsung',
+                                    'Selesai',
+                                    'Arsip tanpa QR',
+                                ],
+                            },
+                        },
+                        {
+                            key: 'aksi',
+                            label: 'Aksi',
+                            render: (r: Activity) =>
+                                can_manage && r.attendance_session ? (
+                                    <RowActions
+                                        onDetail={() => {
+                                            setTab(0);
+                                            setSessionId(
+                                                r.attendance_session!.id,
+                                            );
+                                        }}
+                                    />
+                                ) : (
+                                    <span className="text-base-content/60 text-xs">
+                                        Arsip lama
+                                    </span>
+                                ),
+                        },
+                    ]}
+                    data={kegiatan.map((row) => ({
+                        ...row,
+                        building: row.gedung?.nama_gedung ?? 'Arsip lama',
+                        status: !row.attendance_session
+                            ? 'Arsip tanpa QR'
+                            : row.attendance_session.closed_at ||
+                                new Date(row.tanggal_selesai).getTime() <=
+                                    Date.now()
+                              ? 'Selesai'
+                              : 'Berlangsung',
+                    }))}
+                    searchKeys={['judul', 'building']}
+                />
+            )}
+            {viewTab === 1 && (
+                <AttendanceRecapPanel
+                    mode="muslim"
+                    initialRecap={initial_recap}
+                    gedung={gedung}
+                    assignedBuilding={assigned_building}
+                    role={role}
+                    canManage={can_manage}
+                />
+            )}
+            {viewTab === 2 && (
+                <AttendanceRecapPanel
+                    mode="non_muslim"
+                    initialRecap={initial_recap}
+                    gedung={gedung}
+                    assignedBuilding={assigned_building}
+                    role={role}
+                    canManage={can_manage}
+                />
+            )}
 
             <Modal
                 open={creating}

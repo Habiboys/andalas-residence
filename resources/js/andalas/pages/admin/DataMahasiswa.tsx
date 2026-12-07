@@ -31,6 +31,7 @@ type MhsRow = {
     profile_summary?: ProfileSummary;
     id: string;
     angkatan?: string;
+    agama?: string;
     status_huni?: string;
     user?: {
         nim_nip?: string;
@@ -59,6 +60,7 @@ const emptyForm = {
     departemen_id: '',
     client_profile_category: 'local_non_kipk',
     gender: 'laki_laki',
+    agama: 'islam',
 };
 
 export default function DataMahasiswa({
@@ -107,6 +109,7 @@ export default function DataMahasiswa({
             client_profile_category:
                 row.user?.client_profile_category ?? 'local_non_kipk',
             gender: row.user?.gender ?? 'laki_laki',
+            agama: row.agama ?? 'islam',
         });
         clearErrors();
         setOpen(true);
@@ -412,6 +415,20 @@ export default function DataMahasiswa({
                         >
                             <option value="laki_laki">Laki-laki</option>
                             <option value="perempuan">Perempuan</option>
+                        </select>
+                    </FormField>
+                    <FormField label="Agama">
+                        <select
+                            className={inputClass}
+                            value={data.agama}
+                            onChange={(e) => setData('agama', e.target.value)}
+                        >
+                            <option value="islam">Islam</option>
+                            <option value="kristen">Kristen Protestan</option>
+                            <option value="katolik">Katolik</option>
+                            <option value="hindu">Hindu</option>
+                            <option value="buddha">Buddha</option>
+                            <option value="konghucu">Konghucu</option>
                         </select>
                     </FormField>
                     <p className="text-muted text-sm">

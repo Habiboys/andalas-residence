@@ -111,13 +111,10 @@ export default function PerizinanPanel({
     const pending = perizinan.some(
         (leave) =>
             !['selesai_kembali', 'ditolak'].includes(leave.status) &&
-            !(
-                leave.jenis === 'sakit' &&
-                leave.status === 'disetujui' &&
+            (leave.status === 'diajukan' ||
                 new Date(
                     leave.tanggal_kembali.slice(0, 10) + 'T23:59:59+07:00',
-                ) < new Date()
-            ),
+                ) >= new Date()),
     );
     const open = (leave: Leave) => {
         setSelected(leave);
@@ -322,14 +319,12 @@ export default function PerizinanPanel({
                                             label={
                                                 form.data.jenis === 'sakit'
                                                     ? 'Lokasi istirahat / perawatan (opsional)'
-                                                    : 'Tujuan / alamat'
+                                                    : 'Tujuan / alamat (opsional)'
                                             }
                                         >
                                             <input
-                                                required={
-                                                    form.data.jenis !== 'sakit'
-                                                }
                                                 maxLength={255}
+                                                placeholder="Contoh: Rumah orang tua / lokasi kegiatan"
                                                 className={inputClass}
                                                 value={form.data.tujuan_alamat}
                                                 onChange={(event) =>
@@ -340,7 +335,13 @@ export default function PerizinanPanel({
                                                 }
                                             />
                                         </FormField>
-                                        <FormField label="Tanggal mulai">
+                                        <FormField
+                                            label={
+                                                form.data.jenis === 'sakit'
+                                                    ? 'Tanggal mulai'
+                                                    : 'Tanggal mulai izin (H+1 meninggalkan asrama)'
+                                            }
+                                        >
                                             <input
                                                 required
                                                 type="date"
@@ -359,7 +360,7 @@ export default function PerizinanPanel({
                                             label={
                                                 form.data.jenis === 'sakit'
                                                     ? 'Berlaku sampai'
-                                                    : 'Rencana kembali'
+                                                    : 'Tanggal kembali (Hari H balik ke asrama)'
                                             }
                                         >
                                             <input

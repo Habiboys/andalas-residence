@@ -26,7 +26,7 @@ class PerizinanController extends Controller
             'tanggal_mulai' => ['required', 'date', 'after_or_equal:'.now(config('residence.timezone'))->toDateString()],
             'tanggal_kembali' => ['required', 'date', 'after_or_equal:tanggal_mulai'],
             'alasan' => ['required', 'string', 'max:2000'],
-            'tujuan_alamat' => ['required_unless:jenis,sakit', 'nullable', 'string', 'max:255'],
+            'tujuan_alamat' => ['nullable', 'string', 'max:255'],
             'kontak_darurat' => ['nullable', 'string', 'max:50'],
             'dokumen' => ['required_if:jenis,sakit', 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
         ]);
@@ -38,8 +38,13 @@ class PerizinanController extends Controller
             if (! $placement || $student->status_huni !== 'aktif' || ! app(ResidenceLifecycle::class)->isBinaan($student)) {
                 throw ValidationException::withMessages(['jenis' => 'Perizinan hanya tersedia bagi mahasiswa penghuni aktif.']);
             }
-            if (PengajuanIzinPulang::where('mahasiswa_id', $student->id)->whereNotIn('status', ['ditolak', 'selesai_kembali'])
-                ->where(fn ($query) => $query->where('jenis', '!=', 'sakit')->orWhere('status', '!=', 'disetujui')->orWhereDate('tanggal_kembali', '>=', now(config('residence.timezone'))->toDateString()))->exists()) {
+            $today = now(config('residence.timezone'))->toDateString();
+            if (PengajuanIzinPulang::where('mahasiswa_id', $student->id)
+                ->whereNotIn('status', ['ditolak', 'selesai_kembali'])
+                ->where(fn ($query) => $query
+                    ->where('status', StatusIzinPulang::Diajukan)
+                    ->orWhereDate('tanggal_kembali', '>=', $today))
+                ->exists()) {
                 throw ValidationException::withMessages(['jenis' => 'Selesaikan izin sebelumnya sebelum mengajukan izin baru.']);
             }
             $sick = $validated['jenis'] === 'sakit';

@@ -70,6 +70,7 @@ class CreateNewUser implements CreatesNewUsers
             'departemen_id' => [Rule::requiredIf(! $skipUnandAcademic), Rule::excludeIf($skipUnandAcademic), 'uuid', Rule::exists('departemen', 'id')->where('faculty_id', $input['faculty_id'] ?? null)],
             'prodi_id' => [Rule::requiredIf(! $skipUnandAcademic), Rule::excludeIf($skipUnandAcademic), 'uuid', Rule::exists('prodi', 'id')->where('departemen_id', $input['departemen_id'] ?? null)],
             'gender' => ['required', Rule::in(['laki_laki', 'perempuan'])],
+            'agama' => ['nullable', Rule::in(array_keys(MahasiswaProfil::RELIGIONS))],
             'no_hp' => ['nullable', 'string', 'max:20'],
         ], [
             'email.regex' => 'Email pendaftaran wajib menggunakan domain @unand.ac.id atau akun Google (@gmail.com).',
@@ -122,6 +123,7 @@ class CreateNewUser implements CreatesNewUsers
                 'external_program_name' => $isExternalCampus ? trim((string) ($validated['external_program_name'] ?? '')) : null,
                 'unit_kerja' => $isAsn && filled($validated['unit_kerja'] ?? null) ? trim((string) $validated['unit_kerja']) : null,
                 'email_pribadi' => $validated['email'],
+                'agama' => $validated['agama'] ?? 'islam',
                 'barcode_code' => 'BC-'.Str::uuid(),
                 'status_huni' => 'calon',
             ]);

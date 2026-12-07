@@ -57,6 +57,7 @@ class AttendanceStatusResolver
                 'attendance_status' => $status,
                 'status_source' => $source,
                 'leave_id' => $source === 'leave' ? $leave->id : null,
+                'leave_jenis' => $source === 'leave' ? $leave->jenis : null,
                 'scanned' => $record?->attendance_attempt_id !== null,
                 'attended_at' => $record?->attended_at,
                 'correction_reason' => $record?->correction_reason,

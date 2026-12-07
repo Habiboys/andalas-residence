@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Settings;
 
 use App\Concerns\ProfileValidationRules;
+use App\Models\MahasiswaProfil;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -27,6 +28,7 @@ class ProfileUpdateRequest extends FormRequest
                 : ['prohibited'],
             'no_hp' => ['nullable', 'string', 'max:20', 'regex:/^\+?[0-9][0-9 ()-]{6,18}[0-9]$/D'],
             'gender' => ['nullable', Rule::in(['laki_laki', 'perempuan'])],
+            'agama' => ['nullable', Rule::in(array_keys(MahasiswaProfil::RELIGIONS))],
             'email_pribadi' => [
                 'nullable',
                 'string',

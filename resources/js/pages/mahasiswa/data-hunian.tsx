@@ -29,6 +29,7 @@ export default function DataHunian({
         nik?: string;
         email_pribadi?: string;
         alamat?: string;
+        agama?: string;
     };
     identity: {
         nama?: string;
@@ -60,6 +61,7 @@ export default function DataHunian({
         email_pribadi: profile?.email_pribadi ?? (isSso ? '' : identity.email),
         no_hp: identity.no_hp ?? '',
         gender: identity.gender ?? '',
+        agama: profile?.agama ?? 'islam',
         is_external_campus: Boolean(profile?.is_external_campus),
         external_campus_name: profile?.external_campus_name ?? '',
         external_program_name: profile?.external_program_name ?? '',
@@ -346,6 +348,31 @@ export default function DataHunian({
                                     <option value="laki_laki">Laki-laki</option>
                                     <option value="perempuan">Perempuan</option>
                                 </select>
+                            </label>
+
+                            <label className="block space-y-1.5 text-sm font-medium sm:col-span-2">
+                                <span>Agama</span>
+                                <select
+                                    className="select select-bordered w-full"
+                                    value={form.data.agama}
+                                    onChange={(e) =>
+                                        form.setData('agama', e.target.value)
+                                    }
+                                >
+                                    <option value="islam">Islam</option>
+                                    <option value="kristen">
+                                        Kristen Protestan
+                                    </option>
+                                    <option value="katolik">Katolik</option>
+                                    <option value="hindu">Hindu</option>
+                                    <option value="buddha">Buddha</option>
+                                    <option value="konghucu">Konghucu</option>
+                                </select>
+                                <span className="text-base-content/60 block text-xs font-normal">
+                                    Digunakan untuk menentukan jadwal absensi
+                                    mahasiswa binaan (Muslim: QR harian,
+                                    Non-Muslim: ibadah Sabtu &amp; Minggu).
+                                </span>
                             </label>
                         </div>
 
