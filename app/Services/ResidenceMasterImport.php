@@ -76,7 +76,24 @@ class ResidenceMasterImport
                     if ($capacityText !== '' && $maxCapacity === null) {
                         throw new \InvalidArgumentException($name.' baris '.$row.': kapasitas maksimal tidak valid.');
                     }
-                    $roomTypes[] = ['type' => $type, 'enabled' => (bool) ($values['J'] ?? false), 'max_capacity' => $maxCapacity, 'facilities' => trim((string) ($values['H'] ?? ''))];
+                    $isNakesFamilyType = strtoupper($code) === 'NAKES' && in_array($type, ['umum', 'umum_vip'], true);
+                    if ($isNakesFamilyType) {
+                        $maxCapacity = 1;
+                    }
+                    $capacityUnit = strtoupper($code) === 'ASN' || $isNakesFamilyType || str_contains(strtolower($capacityText), 'keluarga')
+                        ? 'keluarga'
+                        : 'orang';
+                    $roomTypeGender = strtoupper($code) === 'NAKES'
+                        ? (in_array($type, ['premium', 'medium'], true) ? 'perempuan' : 'campur')
+                        : RoomEligibility::buildingGender(new Gedung(['kode_gedung' => $code]));
+                    $roomTypes[] = [
+                        'type' => $type,
+                        'enabled' => (bool) ($values['J'] ?? false),
+                        'max_capacity' => $maxCapacity,
+                        'capacity_unit' => $capacityUnit,
+                        'gender' => $roomTypeGender,
+                        'facilities' => trim((string) ($values['H'] ?? '')),
+                    ];
                     if (! ($values['J'] ?? false)) {
                         continue;
                     }
@@ -160,6 +177,9 @@ class ResidenceMasterImport
                     $type = strtolower(str_replace(' ', '_', trim((string) ($values['C'] ?? ''))));
                     if ($floor < 1 || ! in_array($type, $knownTypes, true)) {
                         throw new \InvalidArgumentException($name.' baris '.$row.': lantai, tipe, atau nomor kamar tidak valid/duplikat.');
+                    }
+                    if (strtoupper($code) === 'NAKES' && in_array($type, ['umum', 'umum_vip'], true)) {
+                        $capacity = 1;
                     }
                     $roomData = ['nomor_kamar' => $number, 'nomor_lantai' => $floor, 'kapasitas' => $capacity, 'tipe_kamar' => $type];
                     if ($assumedCapacity) {

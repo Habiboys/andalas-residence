@@ -778,7 +778,55 @@ class ResidenceWorkflowController extends Controller
         if ($reason === '') {
             throw ValidationException::withMessages(['reason' => 'Alasan atau dasar persetujuan wajib diisi.']);
         }
-        $decision = DB::transaction(function () use ($request, $registration, $data, $reason, $isManager): ResidenceDecision {
+
+        $autoApprove = $isManager && (
+            $request->input('status') === 'approved'
+            || $request->boolean('offline_approval')
+            || $request->filled('approval_basis')
+            || $request->has('schedule')
+            || $request->filled('monthly_amount')
+            || $request->filled('remaining_due_date')
+            || $request->filled('period_amount')
+            || $data['kind'] === 'scholarship_receivable'
+        );
+
+        if ($autoApprove) {
+            $request->merge([
+                'status' => $request->input('status') ?: 'approved',
+                'offline_approval' => true,
+                'notes' => $request->input('notes') ?: $reason,
+            ]);
+            $decisionData = $this->validateDecisionPayload($request);
+            $notes = trim((string) ($decisionData['approval_basis'] ?? $decisionData['notes'] ?? $reason));
+            if ($notes === '') {
+                throw ValidationException::withMessages(['notes' => 'Catatan atau dasar persetujuan wajib diisi.']);
+            }
+
+            DB::transaction(function () use ($request, $registration, $data, $reason, $decisionData, $notes): void {
+                $r = ResidenceRegistration::whereKey($registration->id)->lockForUpdate()->firstOrFail();
+                if ($r->completed_at || ! $r->tagihan_id || $r->isClosed()) {
+                    throw ValidationException::withMessages(['decision' => 'Keputusan membutuhkan pendaftaran berjalan dan tagihan.']);
+                }
+                if ($data['kind'] === 'transfer_permission' && $r->stay_kind !== 'non_student') {
+                    throw ValidationException::withMessages(['kind' => 'Izin berbasis bukti transfer hanya untuk umum.']);
+                }
+
+                $r->decisions()->whereIn('status', ['pending', 'approved'])->update(['status' => 'superseded']);
+                $decision = $r->decisions()->create([
+                    'kind' => $data['kind'],
+                    'reason' => $reason,
+                    'requested_by' => $request->user()->id,
+                    'status' => 'pending',
+                ]);
+                AuditLogService::log($request->user(), 'residence_decision_requested', $decision, null, ['kind' => $data['kind'], 'reason' => $reason]);
+
+                $this->applyDecision($request, $r, $decision, $decisionData, $notes, false, true);
+            });
+
+            return back()->with('toast', ['type' => 'success', 'message' => 'Keputusan pembiayaan tersimpan.']);
+        }
+
+        DB::transaction(function () use ($request, $registration, $data, $reason, $isManager): ResidenceDecision {
             $r = ResidenceRegistration::whereKey($registration->id)->lockForUpdate()->firstOrFail();
             if ($r->completed_at || ! $r->tagihan_id || $r->isClosed()) {
                 throw ValidationException::withMessages(['decision' => 'Keputusan membutuhkan pendaftaran berjalan dan tagihan.']);
@@ -789,13 +837,7 @@ class ResidenceWorkflowController extends Controller
             if ($data['kind'] === 'transfer_permission' && $r->stay_kind !== 'non_student') {
                 throw ValidationException::withMessages(['kind' => 'Izin berbasis bukti transfer hanya untuk umum.']);
             }
-            $existing = $r->decisions()->where('kind', $data['kind'])->where('status', 'pending')->first();
-            if ($existing && $isManager && ($request->input('status') === 'approved' || $request->boolean('offline_approval'))) {
-                return $existing;
-            }
-            if ($isManager && ($request->boolean('offline_approval') || $request->input('status') === 'approved')) {
-                $r->decisions()->whereIn('status', ['pending', 'approved'])->update(['status' => 'superseded']);
-            } elseif ($r->decisions()->where('kind', $data['kind'])->whereIn('status', ['pending', 'approved'])->exists()) {
+            if ($r->decisions()->where('kind', $data['kind'])->whereIn('status', ['pending', 'approved'])->exists()) {
                 throw ValidationException::withMessages(['decision' => 'Keputusan yang sama sudah diajukan atau disetujui.']);
             }
             $decision = $r->decisions()->create(['kind' => $data['kind'], 'reason' => $reason, 'requested_by' => $request->user()->id, 'status' => 'pending']);
@@ -803,16 +845,6 @@ class ResidenceWorkflowController extends Controller
 
             return $decision;
         });
-
-        if ($isManager && ($request->input('status') === 'approved' || $request->boolean('offline_approval') || $request->filled('approval_basis') || $request->has('schedule') || $request->filled('monthly_amount') || $request->filled('remaining_due_date') || $request->filled('period_amount') || $data['kind'] === 'scholarship_receivable')) {
-            $request->merge([
-                'status' => $request->input('status') ?: 'approved',
-                'offline_approval' => true,
-                'notes' => $request->input('notes') ?: $reason,
-            ]);
-
-            return $this->decide($request, $decision);
-        }
 
         return back();
     }
@@ -843,7 +875,24 @@ class ResidenceWorkflowController extends Controller
 
             return back();
         }
-        $data = $request->validate([
+        $data = $this->validateDecisionPayload($request);
+        $notes = trim((string) ($data['approval_basis'] ?? $data['notes'] ?? ''));
+        if ($notes === '') {
+            throw ValidationException::withMessages(['notes' => 'Catatan atau dasar persetujuan wajib diisi.']);
+        }
+        DB::transaction(function () use ($request, $decision, $data, $notes, $configuring, $offlineApproval): void {
+            $r = ResidenceRegistration::whereKey($decision->residence_registration_id)->lockForUpdate()->firstOrFail();
+            $decision = ResidenceDecision::whereKey($decision->id)->lockForUpdate()->firstOrFail();
+            $this->applyDecision($request, $r, $decision, $data, $notes, $configuring, $offlineApproval);
+        });
+
+        return back()->with('toast', ['type' => 'success', 'message' => 'Keputusan pembiayaan tersimpan.']);
+    }
+
+    /** @return array<string, mixed> */
+    private function validateDecisionPayload(Request $request): array
+    {
+        return $request->validate([
             'status' => ['required', 'in:approved,rejected'],
             'notes' => ['required_without:approval_basis', 'nullable', 'string', 'max:2000'],
             'approval_basis' => ['nullable', 'string', 'max:2000'],
@@ -858,202 +907,257 @@ class ResidenceWorkflowController extends Controller
             'schedule.*.jatuh_tempo' => ['required', 'date', 'after_or_equal:today'],
             'schedule.*.jumlah' => ['required', 'numeric', 'decimal:0,2', 'min:1'],
         ]);
-        $notes = trim((string) ($data['approval_basis'] ?? $data['notes'] ?? ''));
-        if ($notes === '') {
-            throw ValidationException::withMessages(['notes' => 'Catatan atau dasar persetujuan wajib diisi.']);
+    }
+
+    /** @param array<string, mixed> $data */
+    private function applyDecision(
+        Request $request,
+        ResidenceRegistration $r,
+        ResidenceDecision $decision,
+        array $data,
+        string $notes,
+        bool $configuring,
+        bool $offlineApproval,
+    ): void {
+        if (($configuring && ! ($decision->status === 'approved' && ($decision->terms['requires_configuration'] ?? false))) || (! $configuring && $decision->status !== 'pending')) {
+            throw ValidationException::withMessages(['decision' => 'Keputusan sudah final.']);
         }
-        DB::transaction(function () use ($request, $decision, $data, $notes, $configuring, $offlineApproval): void {
-            $r = ResidenceRegistration::whereKey($decision->residence_registration_id)->lockForUpdate()->firstOrFail();
-            $decision = ResidenceDecision::whereKey($decision->id)->lockForUpdate()->firstOrFail();
-            if (($configuring && ! ($decision->status === 'approved' && ($decision->terms['requires_configuration'] ?? false))) || (! $configuring && $decision->status !== 'pending')) {
-                throw ValidationException::withMessages(['decision' => 'Keputusan sudah final.']);
+        if (($r->completed_at && empty($decision->terms['amendment_id'])) || $r->keys_returned_at || $r->isClosed()) {
+            throw ValidationException::withMessages(['decision' => 'Pendaftaran sudah selesai atau dibatalkan.']);
+        }
+        $invoice = $r->tagihan()->lockForUpdate()->firstOrFail();
+        $schedule = $data['schedule'] ?? [];
+        if (! is_array($schedule)) {
+            throw ValidationException::withMessages(['schedule' => 'Jadwal termin tidak valid.']);
+        }
+
+        $storedInitialAmount = null;
+        if ($data['status'] === 'approved' && $decision->kind === 'scholarship_receivable') {
+            $sponsorName = trim((string) ($data['sponsor_name'] ?? '')) ?: 'Beasiswa / Rektorat UNAND';
+            $r->update([
+                'funding' => 'sponsor',
+                'sponsor_name' => $sponsorName,
+                'sponsor_approved_at' => now(),
+            ]);
+            $invoice->jadwalCicilan()->delete();
+            $invoice->update([
+                'sponsor_total' => $invoice->subtotal,
+                'total_penyesuaian' => -(float) $invoice->subtotal,
+                'total' => 0,
+                'amount_due_now' => 0,
+                'sponsor_name' => $sponsorName,
+                'status' => 'lunas',
+            ]);
+            $storedInitialAmount = 0.0;
+            $r->decisions()->where('id', '!=', $decision->id)->whereIn('status', ['pending', 'approved'])->update(['status' => 'superseded']);
+        } elseif ($data['status'] === 'approved' && $decision->kind === 'period_scheme') {
+            $periodUnit = (string) ($data['period_unit'] ?? 'month');
+            $periodAmount = (float) ($data['period_amount'] ?? 0);
+            if ($periodAmount <= 0) {
+                throw ValidationException::withMessages(['period_amount' => 'Masukkan harga per periode pembayaran.']);
             }
-            if (($r->completed_at && empty($decision->terms['amendment_id'])) || $r->keys_returned_at || $r->isClosed()) {
-                throw ValidationException::withMessages(['decision' => 'Pendaftaran sudah selesai atau dibatalkan.']);
+            $periodCount = max(1, (int) ($data['months_count'] ?? 1));
+            $periodTotal = $periodAmount * $periodCount;
+            $unitLabel = match ($periodUnit) {
+                'semester' => 'Per 6 Bulan (Semester)',
+                'year' => 'Per Tahun',
+                default => 'Per Bulan',
+            };
+            $r->update(['rate_unit' => $periodUnit, 'funding' => 'personal']);
+            $roomLabel = $r->reservedRoom
+                ? 'Hunian '.$r->reservedRoom->lantai->gedung->nama_gedung.' / '.$r->reservedRoom->nomor_kamar." ({$unitLabel})"
+                : "Hunian Asrama ({$unitLabel})";
+            $invoice->items()->delete();
+            $invoice->items()->create([
+                'deskripsi' => $roomLabel,
+                'kuantitas' => $periodCount,
+                'harga_satuan' => $periodAmount,
+                'jumlah' => $periodTotal,
+            ]);
+            $invoice->jadwalCicilan()->where('status', '!=', 'diganti')->update(['status' => 'diganti']);
+            $lastTerm = (int) $invoice->jadwalCicilan()->max('termin_ke');
+            $schedule = [];
+            $monthsStep = $periodUnit === 'semester' ? 6 : ($periodUnit === 'year' ? 12 : 1);
+            for ($i = 0; $i < $periodCount; $i++) {
+                $term = [
+                    'jatuh_tempo' => today()->addMonths($i * $monthsStep)->toDateString(),
+                    'jumlah' => $periodAmount,
+                ];
+                $schedule[] = $term;
+                $invoice->jadwalCicilan()->create([...$term, 'termin_ke' => $lastTerm + $i + 1]);
             }
-            $invoice = $r->tagihan()->lockForUpdate()->firstOrFail();
-            $schedule = $data['schedule'] ?? [];
-            if (! is_array($schedule)) {
-                throw ValidationException::withMessages(['schedule' => 'Jadwal termin tidak valid.']);
-            }
-            if ($data['status'] === 'approved' && $decision->kind === 'scholarship_receivable') {
-                $sponsorName = trim((string) ($data['sponsor_name'] ?? '')) ?: 'Beasiswa / Rektorat UNAND';
-                $r->update([
-                    'funding' => 'sponsor',
-                    'sponsor_name' => $sponsorName,
-                    'sponsor_approved_at' => now(),
-                ]);
-                $invoice->jadwalCicilan()->delete();
-                $invoice->update([
-                    'sponsor_total' => $invoice->subtotal,
-                    'total_penyesuaian' => -(float) $invoice->subtotal,
-                    'total' => 0,
-                    'amount_due_now' => 0,
-                    'sponsor_name' => $sponsorName,
-                ]);
-                $r->decisions()->where('id', '!=', $decision->id)->where('status', 'approved')->update(['status' => 'superseded']);
-            } elseif ($data['status'] === 'approved' && $decision->kind === 'period_scheme') {
-                $periodUnit = (string) ($data['period_unit'] ?? 'month');
-                $periodAmount = (float) ($data['period_amount'] ?? 0);
-                if ($periodAmount <= 0) {
-                    throw ValidationException::withMessages(['period_amount' => 'Masukkan harga per periode pembayaran.']);
-                }
-                $periodCount = max(1, (int) ($data['months_count'] ?? 1));
-                $periodTotal = $periodAmount * $periodCount;
-                $unitLabel = match ($periodUnit) {
-                    'semester' => 'Per 6 Bulan (Semester)',
-                    'year' => 'Per Tahun',
-                    default => 'Per Bulan',
-                };
-                $r->update(['rate_unit' => $periodUnit, 'funding' => 'personal']);
+            $newTotal = max(0.0, $periodTotal - (float) $invoice->sponsor_total);
+            $alreadyPaid = (float) $invoice->total_dibayar;
+            $storedInitialAmount = $periodAmount;
+            $invoice->update([
+                'subtotal' => $periodTotal,
+                'total' => $newTotal,
+                'amount_due_now' => max(0.0, $periodAmount - $alreadyPaid),
+                'status' => $alreadyPaid >= $newTotal ? 'lunas' : ($alreadyPaid > 0 ? 'sebagian' : 'terbit'),
+            ]);
+            $r->decisions()->where('id', '!=', $decision->id)->whereIn('status', ['pending', 'approved'])->update(['status' => 'superseded']);
+        } elseif ($data['status'] === 'approved' && $decision->kind !== 'transfer_permission') {
+            $usesRemainingBalance = $offlineApproval || ! empty($decision->terms['amendment_id']);
+            $alreadyPaid = $usesRemainingBalance ? (float) $invoice->total_dibayar : 0.0;
+
+            if ($decision->kind === 'monthly' && $offlineApproval && ! empty($data['monthly_amount'])) {
+                $monthlyAmount = (float) $data['monthly_amount'];
+                $monthsCount = max(1, (int) ($data['months_count'] ?? 1));
+                $newTotal = $monthlyAmount * $monthsCount;
+                $r->update(['rate_unit' => 'month']);
                 $roomLabel = $r->reservedRoom
-                    ? 'Hunian '.$r->reservedRoom->lantai->gedung->nama_gedung.' / '.$r->reservedRoom->nomor_kamar." ({$unitLabel})"
-                    : "Hunian Asrama ({$unitLabel})";
+                    ? 'Hunian '.$r->reservedRoom->lantai->gedung->nama_gedung.' / '.$r->reservedRoom->nomor_kamar.' (Skema Bulanan)'
+                    : 'Hunian Asrama (Skema Bulanan)';
                 $invoice->items()->delete();
                 $invoice->items()->create([
                     'deskripsi' => $roomLabel,
-                    'kuantitas' => $periodCount,
-                    'harga_satuan' => $periodAmount,
-                    'jumlah' => $periodTotal,
+                    'kuantitas' => $monthsCount,
+                    'harga_satuan' => $monthlyAmount,
+                    'jumlah' => $newTotal,
                 ]);
-                $invoice->jadwalCicilan()->delete();
-                $schedule = [];
-                $monthsStep = $periodUnit === 'semester' ? 6 : ($periodUnit === 'year' ? 12 : 1);
-                for ($i = 0; $i < $periodCount; $i++) {
-                    $term = [
-                        'jatuh_tempo' => today()->addMonths($i * $monthsStep)->toDateString(),
-                        'jumlah' => $periodAmount,
-                    ];
-                    $schedule[] = $term;
-                    $invoice->jadwalCicilan()->create([...$term, 'termin_ke' => $i + 1]);
-                }
-                $data['initial_amount'] = $periodAmount;
                 $invoice->update([
-                    'subtotal' => $periodTotal,
-                    'total' => max(0, $periodTotal - (float) $invoice->sponsor_total),
-                    'amount_due_now' => $periodAmount,
+                    'subtotal' => $newTotal,
+                    'total' => max(0, $newTotal - (float) $invoice->sponsor_total),
                 ]);
-                $r->decisions()->where('id', '!=', $decision->id)->where('status', 'approved')->update(['status' => 'superseded']);
-            } elseif ($data['status'] === 'approved' && $decision->kind !== 'transfer_permission') {
-                if ($decision->kind === 'monthly' && $offlineApproval && ! empty($data['monthly_amount'])) {
-                    $monthlyAmount = (float) $data['monthly_amount'];
-                    $monthsCount = max(1, (int) ($data['months_count'] ?? 1));
-                    $newTotal = $monthlyAmount * $monthsCount;
-                    $r->update(['rate_unit' => 'month']);
-                    $roomLabel = $r->reservedRoom
-                        ? 'Hunian '.$r->reservedRoom->lantai->gedung->nama_gedung.' / '.$r->reservedRoom->nomor_kamar.' (Skema Bulanan)'
-                        : 'Hunian Asrama (Skema Bulanan)';
-                    $invoice->items()->delete();
-                    $invoice->items()->create([
-                        'deskripsi' => $roomLabel,
-                        'kuantitas' => $monthsCount,
-                        'harga_satuan' => $monthlyAmount,
-                        'jumlah' => $newTotal,
-                    ]);
-                    $invoice->update([
-                        'subtotal' => $newTotal,
-                        'total' => max(0, $newTotal - (float) $invoice->sponsor_total),
-                    ]);
-                    if ($schedule === []) {
-                        for ($i = 0; $i < $monthsCount; $i++) {
-                            $schedule[] = [
-                                'jatuh_tempo' => today()->addMonths($i)->toDateString(),
-                                'jumlah' => $monthlyAmount,
-                            ];
-                        }
-                    }
-                    $data['initial_amount'] = $monthlyAmount;
-                } elseif ($decision->kind === 'monthly' && ! $offlineApproval && ($r->rate_unit !== 'month' || ((int) $r->studentProfile->angkatan === (int) $r->periode->angkatan_maba || (! ($r->policy->settings['monthly_allowed'] ?? false) && ! app(ResidenceLifecycle::class)->isSeniorOverFiveYears($r->studentProfile, $r->periode))))) {
-                    throw ValidationException::withMessages(['decision' => 'Pendaftar tidak berhak menggunakan skema bulanan.']);
-                }
-
-                $targetBalance = max(0, (float) $invoice->total - (! empty($decision->terms['amendment_id']) ? (float) $invoice->total_dibayar : 0));
-                if ($schedule === [] && ! empty($data['remaining_due_date'])) {
-                    $initial = (float) ($data['initial_amount'] ?? 0);
-                    $remaining = max(0, $targetBalance - $initial);
-                    if ($decision->kind === 'defer' || $initial <= 0) {
-                        $data['initial_amount'] = 0;
-                        $schedule = [
-                            ['jatuh_tempo' => (string) $data['remaining_due_date'], 'jumlah' => $targetBalance],
+                $invoice->refresh();
+                $targetAfterUpdate = max(0.0, (float) $invoice->total - $alreadyPaid);
+                if ($schedule === [] && $targetAfterUpdate > 0) {
+                    $remainingToSchedule = $targetAfterUpdate;
+                    $monthIdx = 0;
+                    while ($remainingToSchedule > 0.005) {
+                        $chunk = min($monthlyAmount, $remainingToSchedule);
+                        $schedule[] = [
+                            'jatuh_tempo' => today()->addMonths($monthIdx)->toDateString(),
+                            'jumlah' => round($chunk, 2),
                         ];
-                    } elseif ($remaining > 0) {
-                        $schedule = [
-                            ['jatuh_tempo' => today()->toDateString(), 'jumlah' => $initial],
-                            ['jatuh_tempo' => (string) $data['remaining_due_date'], 'jumlah' => $remaining],
-                        ];
-                    } else {
-                        $schedule = [
-                            ['jatuh_tempo' => today()->toDateString(), 'jumlah' => $initial],
-                        ];
+                        $remainingToSchedule = round($remainingToSchedule - $chunk, 2);
+                        $monthIdx++;
                     }
                 }
+                $data['initial_amount'] = $alreadyPaid > 0
+                    ? max(0.0, min($targetAfterUpdate, $monthlyAmount - $alreadyPaid))
+                    : min($targetAfterUpdate, $monthlyAmount);
+            } elseif ($decision->kind === 'monthly' && ! $offlineApproval && ($r->rate_unit !== 'month' || ((int) $r->studentProfile->angkatan === (int) $r->periode->angkatan_maba || (! ($r->policy->settings['monthly_allowed'] ?? false) && ! app(ResidenceLifecycle::class)->isSeniorOverFiveYears($r->studentProfile, $r->periode))))) {
+                throw ValidationException::withMessages(['decision' => 'Pendaftar tidak berhak menggunakan skema bulanan.']);
+            }
 
-                if (! isset($data['initial_amount'])) {
-                    throw ValidationException::withMessages(['initial_amount' => 'Pembayaran awal wajib diisi.']);
+            $targetBalance = max(0.0, (float) $invoice->total - $alreadyPaid);
+            if ($schedule === [] && ! empty($data['remaining_due_date'])) {
+                $initial = (float) ($data['initial_amount'] ?? 0);
+                $remaining = max(0.0, $targetBalance - $initial);
+                if ($targetBalance <= 0) {
+                    $data['initial_amount'] = 0;
+                    $schedule = [];
+                } elseif ($decision->kind === 'defer' || $initial <= 0) {
+                    $data['initial_amount'] = 0;
+                    $schedule = [
+                        ['jatuh_tempo' => (string) $data['remaining_due_date'], 'jumlah' => $targetBalance],
+                    ];
+                } elseif ($remaining > 0) {
+                    $schedule = [
+                        ['jatuh_tempo' => today()->toDateString(), 'jumlah' => $initial],
+                        ['jatuh_tempo' => (string) $data['remaining_due_date'], 'jumlah' => $remaining],
+                    ];
+                } else {
+                    $schedule = [
+                        ['jatuh_tempo' => today()->toDateString(), 'jumlah' => $initial],
+                    ];
                 }
+            }
 
+            if (! isset($data['initial_amount'])) {
+                throw ValidationException::withMessages(['initial_amount' => 'Pembayaran awal wajib diisi.']);
+            }
+
+            if ($targetBalance > 0) {
                 $sum = collect($schedule)->sum(fn ($term) => (int) round((float) $term['jumlah'] * 100));
                 if ($schedule === [] || $sum !== (int) round($targetBalance * 100) || (float) $data['initial_amount'] > $targetBalance) {
-                    throw ValidationException::withMessages(['schedule' => 'Jumlah seluruh termin harus sama dengan tagihan dan uang awal tidak boleh melebihi total.']);
+                    throw ValidationException::withMessages(['schedule' => 'Jumlah seluruh termin harus sama dengan sisa tagihan dan pembayaran awal tidak boleh melebihi sisa tagihan.']);
                 }
                 $hasApprovedDefer = $r->decisions()->where('kind', 'defer')->where('status', 'approved')->where('id', '!=', $decision->id)->exists();
-                if ($decision->kind !== 'defer' && ! ($decision->kind === 'monthly' && $hasApprovedDefer) && (float) $data['initial_amount'] !== (float) $schedule[0]['jumlah']) {
+                $allowZeroAdditionalInitial = ($alreadyPaid > 0 && (float) $data['initial_amount'] <= 0)
+                    || ($decision->kind === 'installment' && $offlineApproval && (float) $data['initial_amount'] <= 0);
+                if ($decision->kind !== 'defer' && ! ($decision->kind === 'monthly' && $hasApprovedDefer) && ! $allowZeroAdditionalInitial && (float) $data['initial_amount'] !== (float) $schedule[0]['jumlah']) {
                     throw ValidationException::withMessages(['initial_amount' => 'Pembayaran awal harus sama dengan termin pertama.']);
                 }
-                if ($decision->kind === 'monthly' && ! $hasApprovedDefer && (float) $data['initial_amount'] <= 0) {
+                if ($decision->kind === 'monthly' && ! $hasApprovedDefer && ! $allowZeroAdditionalInitial && (float) $data['initial_amount'] <= 0) {
                     throw ValidationException::withMessages(['initial_amount' => 'Bulanan wajib membayar bulan awal. Ajukan penundaan kepada pimpinan bila tanpa uang awal.']);
                 }
-                $conflictingKinds = match ($decision->kind) {
-                    'monthly' => ['monthly', 'installment'],
-                    'defer' => ['installment', 'defer'],
-                    default => ['monthly', 'installment', 'defer'],
-                };
-                if (! $offlineApproval && $r->decisions()->whereIn('kind', $conflictingKinds)->where('status', 'approved')->where('id', '!=', $decision->id)->exists()) {
-                    throw ValidationException::withMessages(['decision' => 'Skema pembiayaan sudah disetujui.']);
+            }
+            $conflictingKinds = match ($decision->kind) {
+                'monthly' => ['monthly', 'installment'],
+                'defer' => ['installment', 'defer'],
+                default => ['monthly', 'installment', 'defer'],
+            };
+            if (! $offlineApproval && $r->decisions()->whereIn('kind', $conflictingKinds)->where('status', 'approved')->where('id', '!=', $decision->id)->exists()) {
+                throw ValidationException::withMessages(['decision' => 'Skema pembiayaan sudah disetujui.']);
+            }
+            if (! $offlineApproval && empty($decision->terms['amendment_id']) && (float) $invoice->total_dibayar > 0 && $invoice->jadwalCicilan()->exists()) {
+                throw ValidationException::withMessages(['schedule' => 'Termin sudah menerima pembayaran; lakukan koreksi keuangan sebelum mengganti skema.']);
+            }
+
+            if ($usesRemainingBalance && $alreadyPaid > 0) {
+                $invoice->jadwalCicilan()->where('status', '!=', 'diganti')->update(['status' => 'diganti']);
+                $lastTerm = (int) $invoice->jadwalCicilan()->max('termin_ke');
+                $invoice->jadwalCicilan()->create([
+                    'termin_ke' => ++$lastTerm,
+                    'jatuh_tempo' => today()->toDateString(),
+                    'jumlah' => $alreadyPaid,
+                    'status' => 'lunas',
+                ]);
+                foreach ($schedule as $term) {
+                    $invoice->jadwalCicilan()->create([...$term, 'termin_ke' => ++$lastTerm]);
                 }
-                if (empty($decision->terms['amendment_id']) && (float) $invoice->total_dibayar > 0 && $invoice->jadwalCicilan()->exists()) {
-                    throw ValidationException::withMessages(['schedule' => 'Termin sudah menerima pembayaran; lakukan koreksi keuangan sebelum mengganti skema.']);
-                }
-                $lastTerm = 0;
-                if (! empty($decision->terms['amendment_id'])) {
-                    $lastTerm = (int) $invoice->jadwalCicilan()->max('termin_ke');
-                } else {
-                    $invoice->jadwalCicilan()->delete();
-                }
+            } elseif (! empty($decision->terms['amendment_id'])) {
+                $lastTerm = (int) $invoice->jadwalCicilan()->max('termin_ke');
                 foreach ($schedule as $i => $term) {
                     $invoice->jadwalCicilan()->create([...$term, 'termin_ke' => $lastTerm + $i + 1]);
                 }
-                $invoice->update([
-                    'amount_due_now' => $data['initial_amount'],
-                    'jatuh_tempo' => $decision->kind === 'defer' && isset($schedule[0]['jatuh_tempo']) ? $schedule[0]['jatuh_tempo'] : $invoice->jatuh_tempo,
-                ]);
+            } else {
+                $invoice->jadwalCicilan()->delete();
+                foreach ($schedule as $i => $term) {
+                    $invoice->jadwalCicilan()->create([...$term, 'termin_ke' => $i + 1]);
+                }
+            }
+
+            $storedInitialAmount = (float) $data['initial_amount'] + $alreadyPaid;
+            $invoice->update([
+                'amount_due_now' => (float) $data['initial_amount'],
+                'jatuh_tempo' => ($decision->kind === 'defer' || (float) $data['initial_amount'] <= 0) && isset($schedule[0]['jatuh_tempo'])
+                    ? $schedule[0]['jatuh_tempo']
+                    : $invoice->jatuh_tempo,
+                'status' => (float) $invoice->total_dibayar >= (float) $invoice->total
+                    ? 'lunas'
+                    : ((float) $invoice->total_dibayar > 0 ? 'sebagian' : 'terbit'),
+            ]);
+            if ($offlineApproval) {
+                $r->decisions()->where('id', '!=', $decision->id)->whereIn('status', ['pending', 'approved'])->update(['status' => 'superseded']);
+            } else {
                 $r->decisions()->where('kind', 'full')->where('status', 'approved')->where('id', '!=', $decision->id)->update(['status' => 'superseded']);
             }
-            if ($data['status'] === 'approved' && $decision->kind === 'transfer_permission' && ! Pembayaran::where('tagihan_id', $invoice->id)->where('status', 'menunggu_verifikasi')->whereNotNull('bukti_transfer_path')->where('nominal', '>=', (float) $invoice->total - (float) $invoice->total_dibayar)->exists()) {
-                throw ValidationException::withMessages(['decision' => 'Bukti transfer belum tersedia.']);
-            }
-            $decision->update([
-                'status' => $data['status'],
-                'decided_by' => $configuring ? $decision->decided_by : $request->user()->id,
-                'decided_at' => $configuring ? $decision->decided_at : now(),
-                'terms' => [
-                    ...($decision->terms ?? []),
-                    'requires_configuration' => false,
-                    'configured_by' => $request->user()->id,
-                    'offline_approval' => $offlineApproval,
-                    'approval_basis' => $notes,
-                    'agreement_kind' => $decision->terms['agreement_kind'] ?? (! $offlineApproval && ! empty($decision->terms['amendment_id']) ? 'pembiayaan_'.$decision->id : null),
-                    'initial_amount' => isset($data['initial_amount']) ? (float) $data['initial_amount'] + (! empty($decision->terms['amendment_id']) ? (float) $invoice->total_dibayar : 0) : null,
-                    'schedule' => $schedule,
-                    'notes' => $notes,
-                ],
-            ]);
-            AuditLogService::log($request->user(), 'residence_decision_'.$data['status'], $decision, null, $decision->toArray());
-            app(ResidenceWorkflow::class)->notify($r, 'Keputusan pembiayaan', $decision->kind.' '.$data['status'].': '.$notes);
-            app(ResidenceWorkflow::class)->evaluate($r->fresh());
-        });
-
-        return back()->with('toast', ['type' => 'success', 'message' => 'Keputusan pembiayaan tersimpan.']);
+        }
+        if ($data['status'] === 'approved' && $decision->kind === 'transfer_permission' && ! Pembayaran::where('tagihan_id', $invoice->id)->where('status', 'menunggu_verifikasi')->whereNotNull('bukti_transfer_path')->where('nominal', '>=', (float) $invoice->total - (float) $invoice->total_dibayar)->exists()) {
+            throw ValidationException::withMessages(['decision' => 'Bukti transfer belum tersedia.']);
+        }
+        $decision->update([
+            'status' => $data['status'],
+            'decided_by' => $configuring ? $decision->decided_by : $request->user()->id,
+            'decided_at' => $configuring ? $decision->decided_at : now(),
+            'terms' => [
+                ...($decision->terms ?? []),
+                'requires_configuration' => false,
+                'configured_by' => $request->user()->id,
+                'offline_approval' => $offlineApproval,
+                'approval_basis' => $notes,
+                'agreement_kind' => $decision->terms['agreement_kind'] ?? (! $offlineApproval && ! empty($decision->terms['amendment_id']) ? 'pembiayaan_'.$decision->id : null),
+                'initial_amount' => $storedInitialAmount ?? (isset($data['initial_amount']) ? (float) $data['initial_amount'] : null),
+                'schedule' => $schedule,
+                'notes' => $notes,
+            ],
+        ]);
+        AuditLogService::log($request->user(), 'residence_decision_'.$data['status'], $decision, null, $decision->toArray());
+        app(ResidenceWorkflow::class)->notify($r, 'Keputusan pembiayaan', $decision->kind.' '.$data['status'].': '.$notes);
+        app(ResidenceWorkflow::class)->evaluate($r->fresh());
     }
 
     public function checkIn(Request $request, ResidenceRegistration $registration, ConfirmResidenceCheckIn $confirm): RedirectResponse

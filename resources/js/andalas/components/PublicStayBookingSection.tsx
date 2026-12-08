@@ -20,6 +20,7 @@ export type PublicBookingRoom = {
     building_name: string;
     building_code: string;
     gender: string;
+    capacity_unit?: string;
     floor_name: string;
     rates: Record<string, number>;
 };
@@ -472,11 +473,19 @@ export function PublicStayBookingSection({
                                             >
                                                 {room.building_name} · Kamar{' '}
                                                 {room.nomor_kamar} (
-                                                {room.tipe_kamar} ·{' '}
+                                                {room.tipe_kamar.replace(
+                                                    /_/g,
+                                                    ' ',
+                                                )}{' '}
+                                                ·{' '}
                                                 {GENDER_LABELS[room.gender] ??
                                                     room.gender}{' '}
-                                                · sisa {room.available_places}{' '}
-                                                slot)
+                                                ·{' '}
+                                                {room.capacity_unit ===
+                                                'keluarga'
+                                                    ? 'maks. 1 keluarga'
+                                                    : `sisa ${room.available_places} slot`}
+                                                )
                                             </option>
                                         ))}
                                     </select>

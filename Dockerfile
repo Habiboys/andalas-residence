@@ -13,6 +13,8 @@ WORKDIR /var/www/html
 
 ARG APP_URL=http://localhost:8003
 ENV APP_URL=${APP_URL}
+ARG VITE_APP_NAME="Andalas Residence"
+ENV VITE_APP_NAME=${VITE_APP_NAME}
 COPY docker/php/app.ini /usr/local/etc/php/conf.d/andalas.ini
 COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
 

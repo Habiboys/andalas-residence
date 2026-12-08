@@ -26,6 +26,8 @@ export type ResidenceListing = {
         type: string;
         rooms: number;
         capacity: number;
+        capacity_unit?: string;
+        gender?: string;
         facilities: string;
     }[];
     offers: {
@@ -35,6 +37,8 @@ export type ResidenceListing = {
         amount: number;
         room_amount?: number | null;
         places: number;
+        gender?: string;
+        capacity_unit?: string;
     }[];
 };
 const categories: Record<string, string> = {
@@ -128,7 +132,15 @@ export default function ResidenceMarketplace({
                     (item) =>
                         (!gender ||
                             item.gender === gender ||
-                            item.gender === 'campur') &&
+                            (item.gender === 'campur' &&
+                                (item.types.length === 0 ||
+                                    item.types.some(
+                                        (t) =>
+                                            (t.gender ?? item.gender) ===
+                                                gender ||
+                                            (t.gender ?? item.gender) ===
+                                                'campur',
+                                    )))) &&
                         `${item.name} ${item.code} ${item.address ?? ''} ${item.description} ${item.types.map((type) => type.type).join(' ')}`
                             .toLowerCase()
                             .includes(query.toLowerCase()) &&
@@ -353,8 +365,29 @@ export default function ResidenceMarketplace({
                                                 className="border-base-300 border-t pt-3"
                                             >
                                                 <p className="text-sm font-semibold capitalize">
-                                                    {type.type} · hingga{' '}
-                                                    {type.capacity} orang/kamar
+                                                    {type.type.replace(
+                                                        /_/g,
+                                                        ' ',
+                                                    )}{' '}
+                                                    · hingga {type.capacity}{' '}
+                                                    {type.capacity_unit ===
+                                                    'keluarga'
+                                                        ? 'keluarga'
+                                                        : 'orang'}
+                                                    /kamar
+                                                    {type.gender &&
+                                                        type.gender !==
+                                                            item.gender && (
+                                                            <span className="badge badge-ghost badge-xs ml-1.5 normal-case">
+                                                                {type.gender ===
+                                                                'perempuan'
+                                                                    ? 'Khusus Putri'
+                                                                    : type.gender ===
+                                                                        'laki_laki'
+                                                                      ? 'Khusus Putra'
+                                                                      : 'Campuran'}
+                                                            </span>
+                                                        )}
                                                 </p>
                                                 <p className="text-base-content/65 mt-1 text-xs leading-relaxed">
                                                     {type.facilities ||
@@ -376,7 +409,11 @@ export default function ResidenceMarketplace({
                                                             )}{' '}
                                                             /{' '}
                                                             {units[offer.unit]}{' '}
-                                                            / orang
+                                                            /{' '}
+                                                            {type.capacity_unit ===
+                                                            'keluarga'
+                                                                ? 'kamar'
+                                                                : 'orang'}
                                                         </p>
                                                     ))}
                                             </div>

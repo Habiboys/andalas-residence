@@ -114,7 +114,7 @@ class ResidencePolicyService
         $masterCategory = $category === 'international' ? 'international_student' : $category;
         $types = RoomType::where('active', true)->pluck('name', 'code');
         $rates = ResidenceRate::query()
-            ->where(fn ($query) => $query->where('amount', '>', 0)->orWhere('room_amount', '>', 0))
+            ->where(fn ($query) => $query->where('amount', '>', 0)->orWhere('room_amount', '>', 0)->orWhere('student_amount', '>', 0))
             ->whereIn('category', [$category, ResidenceRate::DEFAULT_CATEGORY])
             ->get()
             ->groupBy('gedung_id');
@@ -122,7 +122,11 @@ class ResidencePolicyService
         $catalog = collect();
         foreach (Gedung::with('lantai.kamar')->orderBy('kode_gedung')->get() as $building) {
             $isCanonicalAsnBuilding = $category === 'asn' && strtoupper(trim($building->kode_gedung)) === 'ASN';
+            $allowsNonMabaLocal = $category === 'local_non_kipk'
+                && is_array($building->allowed_categories)
+                && in_array('student', $building->allowed_categories, true);
             if (! (($isCanonicalAsnBuilding
+                || $allowsNonMabaLocal
                 || $building->allowed_categories === null
                 || in_array($masterCategory, $building->allowed_categories, true)
                 || in_array($category, $building->allowed_categories, true))
@@ -222,7 +226,7 @@ class ResidencePolicyService
                     continue;
                 }
 
-                $amount = $specific === null && ! in_array($category, ['non_student', 'summer_course'], true) && $unit === 'day' && $chosen->student_amount !== null
+                $amount = $specific === null && ! in_array($category, ['non_student', 'summer_course'], true) && $unit === 'day' && (float) ($chosen->student_amount ?? 0) > 0
                     ? (float) $chosen->student_amount
                     : (float) $chosen->amount;
                 $roomAmount = $chosen->room_amount !== null ? (float) $chosen->room_amount : null;
@@ -242,7 +246,7 @@ class ResidencePolicyService
             }
 
             if (! isset($byUnit['day']) && $umumDay !== null && $category !== 'local_kipk') {
-                $umumAmount = $umumDaySpecific === null && ! in_array($category, ['non_student', 'summer_course'], true) && $umumDay->student_amount !== null
+                $umumAmount = $umumDaySpecific === null && ! in_array($category, ['non_student', 'summer_course'], true) && (float) ($umumDay->student_amount ?? 0) > 0
                     ? (float) $umumDay->student_amount
                     : (float) $umumDay->amount;
                 $umumRoomAmount = $umumDay->room_amount !== null ? (float) $umumDay->room_amount : null;
@@ -534,10 +538,19 @@ class ResidencePolicyService
 
     public function validateRoom(ResidencePolicy $policy, Kamar $room, MahasiswaProfil $student): void
     {
+        $building = $room->lantai->gedung;
         if (! in_array($room->lantai->gedung_id, $policy->settings['building_ids'], true)
-            || ! in_array(RoomEligibility::buildingGender($room->lantai->gedung), ['campur', $student->user->gender], true)
-            || ! RoomEligibility::allowsCanonicalBuilding($policy->category, $room->lantai->gedung, $student->user->gender)) {
-            throw ValidationException::withMessages(['kamar_id' => 'Gedung tidak sesuai kebijakan kategori dan jenis kelamin.']);
+            || ! in_array(RoomEligibility::buildingGender($building), ['campur', $student->user->gender], true)
+            || ! RoomEligibility::allowsRoomGender($building, $room->tipe_kamar, $student->user->gender)
+            || ! RoomEligibility::allowsCanonicalBuilding($policy->category, $building, $student->user->gender)) {
+            throw ValidationException::withMessages(['kamar_id' => 'Gedung atau tipe kamar tidak sesuai kebijakan kategori dan jenis kelamin.']);
+        }
+        if ($policy->category === 'local_non_kipk'
+            && is_array($building->allowed_categories)
+            && ! in_array('local_non_kipk', $building->allowed_categories, true)
+            && in_array('student', $building->allowed_categories, true)
+            && app(ResidenceLifecycle::class)->isBinaan($student)) {
+            throw ValidationException::withMessages(['kamar_id' => 'Gedung ini hanya tersedia untuk mahasiswa non-Maba (S1 senior) atau penyewa umum.']);
         }
     }
 
@@ -577,7 +590,7 @@ class ResidencePolicyService
                         ->where('category', ResidenceRate::DEFAULT_CATEGORY)
                         ->first();
                 if ($umumDb) {
-                    $effectiveAmount = ! in_array($cat, ['non_student', 'summer_course'], true) && $umumDb->student_amount !== null
+                    $effectiveAmount = ! in_array($cat, ['non_student', 'summer_course'], true) && (float) ($umumDb->student_amount ?? 0) > 0
                         ? (float) $umumDb->student_amount
                         : (float) $umumDb->amount;
                     if ($effectiveAmount > 0) {
@@ -624,9 +637,18 @@ class ResidencePolicyService
             })
             ->get()
             ->filter(function (Kamar $room) use ($student, $policy, $currentRoomId): bool {
-                if (! in_array(RoomEligibility::buildingGender($room->lantai->gedung), ['campur', $student->user->gender], true)
-                    || ! RoomEligibility::allowsCanonicalBuilding($policy->category, $room->lantai->gedung, $student->user->gender)
-                    || ! RoomEligibility::allowsType($room->lantai->gedung, $room->tipe_kamar, $room->kapasitas)) {
+                $building = $room->lantai->gedung;
+                if (! in_array(RoomEligibility::buildingGender($building), ['campur', $student->user->gender], true)
+                    || ! RoomEligibility::allowsRoomGender($building, $room->tipe_kamar, $student->user->gender)
+                    || ! RoomEligibility::allowsCanonicalBuilding($policy->category, $building, $student->user->gender)
+                    || ! RoomEligibility::allowsType($building, $room->tipe_kamar, $room->kapasitas)) {
+                    return false;
+                }
+                if ($policy->category === 'local_non_kipk'
+                    && is_array($building->allowed_categories)
+                    && ! in_array('local_non_kipk', $building->allowed_categories, true)
+                    && in_array('student', $building->allowed_categories, true)
+                    && app(ResidenceLifecycle::class)->isBinaan($student)) {
                     return false;
                 }
                 $occupied = $room->penempatanKamar()
@@ -635,11 +657,13 @@ class ResidencePolicyService
                     ->count();
                 $available = max(0, $room->kapasitas - $occupied - app(RoomReservations::class)->count($room));
                 $room->setAttribute('available_places', $available);
+                $room->setAttribute('capacity_unit', RoomEligibility::roomCapacityUnit($building, $room->tipe_kamar));
+                $room->setAttribute('room_gender', RoomEligibility::roomGender($building, $room->tipe_kamar));
 
                 return $available > 0 && collect($policy->settings['rates'])->contains(fn ($rate) => $rate['gedung_id'] === $room->lantai->gedung_id && $rate['type'] === $room->tipe_kamar);
             });
 
-        return $rooms->groupBy(fn (Kamar $room) => $room->lantai->gedung_id)->flatMap(function ($buildingRooms) use ($currentRoomId) {
+        return $rooms->groupBy(fn (Kamar $room): string => $room->lantai->gedung_id.'|'.$room->tipe_kamar)->flatMap(function ($buildingRooms) use ($currentRoomId) {
             $first = $buildingRooms->sortBy(fn (Kamar $room): array => [$room->lantai->booking_priority, $room->lantai->nomor_lantai, $room->lantai_id])->first();
             $floorRooms = $buildingRooms->where('lantai_id', $first->lantai_id);
             if ($currentRoomId !== null && ! $floorRooms->contains('id', $currentRoomId)) {

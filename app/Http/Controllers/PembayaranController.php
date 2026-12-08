@@ -104,13 +104,13 @@ class PembayaranController extends Controller
             $cumulative = 0.0;
             foreach ($scheduled as $term) {
                 $cumulative += (float) $term->jumlah;
-                if ($cumulative > (float) $invoice->total_dibayar) {
+                if ($cumulative > (float) $invoice->total_dibayar + 0.005) {
                     $nextDue = $cumulative - (float) $invoice->total_dibayar;
                     break;
                 }
             }
             $nextDue = $invoice->amount_due_now !== null && (float) $invoice->amount_due_now > 0
-                ? min($remaining, max(0.0, (float) $invoice->amount_due_now - (float) $invoice->total_dibayar))
+                ? min($remaining, (float) $invoice->amount_due_now)
                 : $nextDue;
             if (abs((float) $validated['nominal'] - $nextDue) > 0.005) {
                 throw ValidationException::withMessages(['nominal' => 'Bayar sesuai tagihan atau ajukan jadwal cicilan kepada admin layanan.']);

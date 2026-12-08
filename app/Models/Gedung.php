@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * @property list<string>|null $allowed_categories
- * @property list<array{type: string, enabled: bool, max_capacity: int|null, facilities: string}>|null $room_types
+ * @property list<array{type: string, enabled: bool, max_capacity: int|null, facilities: string, capacity_unit?: 'keluarga'|'orang', gender?: 'campur'|'laki_laki'|'perempuan'}>|null $room_types
  */
 class Gedung extends BaseModel
 {

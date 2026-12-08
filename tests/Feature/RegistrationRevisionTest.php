@@ -102,7 +102,7 @@ it('loads the supplied academic catalog idempotently and repairs the former Info
     $this->assertDatabaseMissing('prodi', ['id' => $oldProgram->id]);
 });
 
-it('enforces building gender on room submission and filters the available choices', function (string $code, string $gender, bool $allowed) {
+it('enforces building gender on room submission and filters the available choices', function (string $code, string $gender, string $roomType, bool $allowed) {
     Queue::fake();
     $this->seed(RolePermissionSeeder::class);
     $user = User::factory()->student()->create(['gender' => $gender, 'client_profile_category' => ClientProfileCategory::LocalNonKipk])->assignRole('mahasiswa');
@@ -111,7 +111,7 @@ it('enforces building gender on room submission and filters the available choice
     $period = Periode::create(['nama_periode' => 'Periode uji', 'status' => 'aktif', 'tanggal_mulai' => now(), 'tanggal_selesai' => now()->addYear()]);
     $building = Gedung::create(['kode_gedung' => $code, 'nama_gedung' => 'Asrama '.$code, 'gender_peruntukan' => 'campur']);
     $floor = Lantai::create(['gedung_id' => $building->id, 'nomor_lantai' => 1, 'nama_lantai' => 'Lantai 1']);
-    $room = Kamar::create(['lantai_id' => $floor->id, 'nomor_kamar' => '101', 'kapasitas' => 2, 'status' => 'kosong', 'tipe_kamar' => 'medium', 'tarif_per_periode' => 1800000]);
+    $room = Kamar::create(['lantai_id' => $floor->id, 'nomor_kamar' => '101', 'kapasitas' => in_array($roomType, ['umum', 'umum_vip'], true) ? 1 : 2, 'status' => 'kosong', 'tipe_kamar' => $roomType, 'tarif_per_periode' => 1800000]);
 
     workflowTestPolicies();
     $this->actingAs($user)->get(route('mahasiswa.registration'))->assertOk()
@@ -125,9 +125,17 @@ it('enforces building gender on room submission and filters the available choice
         $this->assertDatabaseCount('residence_registrations', 0);
     }
 })->with([
-    ['A', 'laki_laki', false], ['E', 'perempuan', true],
-    ['F', 'perempuan', false], ['H', 'laki_laki', true],
-    ['Nakes', 'laki_laki', true], ['ASN', 'perempuan', true],
+    ['A', 'laki_laki', 'medium', false],
+    ['E', 'perempuan', 'medium', true],
+    ['F', 'perempuan', 'medium', false],
+    ['H', 'laki_laki', 'medium', true],
+    ['Nakes', 'laki_laki', 'medium', false],
+    ['Nakes', 'perempuan', 'medium', true],
+    ['Nakes', 'laki_laki', 'premium', false],
+    ['Nakes', 'perempuan', 'premium', true],
+    ['Nakes', 'laki_laki', 'umum', true],
+    ['Nakes', 'laki_laki', 'umum_vip', true],
+    ['ASN', 'perempuan', 'medium', false],
 ]);
 
 it('offers welcome service selection only to active accounts that are still candidates', function (string $status, string $housing, bool $expected) {

@@ -23,6 +23,57 @@ class RoomEligibility
         };
     }
 
+    /** @return 'campur'|'laki_laki'|'perempuan' */
+    public static function roomGender(Gedung $building, string $roomType): string
+    {
+        $code = strtoupper(trim($building->kode_gedung));
+        $normalizedType = strtolower(trim($roomType));
+
+        if ($code === 'NAKES') {
+            return match ($normalizedType) {
+                'premium', 'medium' => 'perempuan',
+                'umum', 'umum_vip' => 'campur',
+                default => self::buildingGender($building),
+            };
+        }
+
+        if (is_array($building->room_types)) {
+            $definition = collect($building->room_types)->firstWhere('type', $normalizedType);
+            if (is_array($definition) && in_array($definition['gender'] ?? null, ['campur', 'laki_laki', 'perempuan'], true)) {
+                return (string) $definition['gender'];
+            }
+        }
+
+        return self::buildingGender($building);
+    }
+
+    public static function allowsRoomGender(Gedung $building, string $roomType, ?string $gender): bool
+    {
+        $allowed = self::roomGender($building, $roomType);
+
+        return $allowed === 'campur' || $allowed === $gender;
+    }
+
+    /** @return 'keluarga'|'orang' */
+    public static function roomCapacityUnit(Gedung $building, string $roomType): string
+    {
+        $code = strtoupper(trim($building->kode_gedung));
+        $normalizedType = strtolower(trim($roomType));
+
+        if ($code === 'ASN' || ($code === 'NAKES' && in_array($normalizedType, ['umum', 'umum_vip'], true))) {
+            return 'keluarga';
+        }
+
+        if (is_array($building->room_types)) {
+            $definition = collect($building->room_types)->firstWhere('type', $normalizedType);
+            if (is_array($definition) && in_array($definition['capacity_unit'] ?? null, ['keluarga', 'orang'], true)) {
+                return (string) $definition['capacity_unit'];
+            }
+        }
+
+        return 'orang';
+    }
+
     public static function allowsCanonicalBuilding(string $category, Gedung $building, ?string $gender = null): bool
     {
         $code = strtoupper(trim($building->kode_gedung));
@@ -106,6 +157,10 @@ class RoomEligibility
             app(ResidencePolicyService::class)->validateRoom($registration->policy, $room, $registration->studentProfile);
         } elseif (! $room->lantai?->gedung || ! self::allows($room->lantai->gedung, $user)) {
             throw ValidationException::withMessages([$field => 'Gedung tidak menerima kategori atau jenis kelamin penghuni Anda.']);
+        }
+
+        if (! self::allowsRoomGender($room->lantai->gedung, $room->tipe_kamar, $user->gender)) {
+            throw ValidationException::withMessages([$field => 'Tipe kamar pada gedung ini tidak sesuai dengan jenis kelamin penghuni.']);
         }
 
         if (! self::allowsType($room->lantai->gedung, $room->tipe_kamar, $room->kapasitas)) {

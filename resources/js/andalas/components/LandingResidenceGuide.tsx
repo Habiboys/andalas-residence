@@ -436,6 +436,7 @@ export function TariffMatrixSection({
             gender: string;
             type: string;
             capacity: number | null;
+            capacityUnit: string;
             categoryKey: string;
             category: string;
             places: number;
@@ -453,15 +454,20 @@ export function TariffMatrixSection({
                 const typeMeta = building.types.find(
                     (t) => t.type === offer.type,
                 );
+                const resolvedGender =
+                    offer.gender ?? typeMeta?.gender ?? building.gender;
+                const resolvedCapacityUnit =
+                    offer.capacity_unit ?? typeMeta?.capacity_unit ?? 'orang';
                 let row = grouped.get(groupKey);
                 if (!row) {
                     row = {
                         key: groupKey,
                         buildingName: building.name,
                         gender:
-                            GENDER_LABELS[building.gender] ?? building.gender,
+                            GENDER_LABELS[resolvedGender] ?? resolvedGender,
                         type: offer.type,
                         capacity: typeMeta?.capacity ?? null,
+                        capacityUnit: resolvedCapacityUnit,
                         categoryKey: offer.category,
                         category:
                             CATEGORY_LABELS[offer.category] ?? offer.category,
@@ -704,12 +710,18 @@ export function TariffMatrixSection({
                                                 <td>{row.category}</td>
                                                 <td>
                                                     <span className="font-medium capitalize">
-                                                        {row.type}
+                                                        {row.type.replace(
+                                                            /_/g,
+                                                            ' ',
+                                                        )}
                                                     </span>
                                                     {row.capacity ? (
                                                         <span className="text-muted block text-xs">
                                                             Maks. {row.capacity}{' '}
-                                                            orang
+                                                            {row.capacityUnit ===
+                                                            'keluarga'
+                                                                ? 'keluarga'
+                                                                : 'orang'}
                                                         </span>
                                                     ) : null}
                                                 </td>

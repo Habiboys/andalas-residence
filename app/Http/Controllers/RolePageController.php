@@ -927,7 +927,7 @@ class RolePageController extends Controller
         $unit = in_array($host->rate_unit, ['year', 'period'], true) ? 'year' : $host->rate_unit;
         $rate = $rates->first(fn ($rate) => $rate->gedung_id === $room->lantai->gedung_id && $rate->tipe_kamar === $room->tipe_kamar && $rate->unit === $unit)
             ?? ($unit === 'day' ? $rates->first(fn ($rate) => $rate->gedung_id === $room->lantai->gedung_id && $rate->tipe_kamar === 'umum' && $rate->unit === 'day') : null);
-        $amount = (float) ($unit === 'day' ? ($rate->student_amount ?? $rate->amount ?? 0) : ($rate->amount ?? ($unit === 'year' ? $room->tarif_per_periode : 0)));
+        $amount = (float) ($unit === 'day' ? ((float) ($rate->student_amount ?? 0) > 0 ? $rate->student_amount : ($rate->amount ?? 0)) : ($rate->amount ?? ($unit === 'year' ? $room->tarif_per_periode : 0)));
         $starts = $host->starts_at?->max(today()) ?? today();
         $days = $host->ends_at ? max(1, (int) $starts->diffInDays($host->ends_at)) : 1;
         $quantity = match ($unit) {

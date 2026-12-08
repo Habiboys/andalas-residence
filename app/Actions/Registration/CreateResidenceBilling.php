@@ -109,7 +109,7 @@ class CreateResidenceBilling
             }
             $amount = $derivedSemesterFromYear ? round((float) $rate->room_amount / 2) : (float) $rate->room_amount;
         }
-        if ($rate && $rateUnit === 'day' && $registration->studentProfile->user->client_profile_category?->value !== 'non_student' && $rate->student_amount !== null) {
+        if ($rate && $rateUnit === 'day' && $registration->studentProfile->user->client_profile_category?->value !== 'non_student' && (float) ($rate->student_amount ?? 0) > 0) {
             $amount = (float) $rate->student_amount;
         }
         if ($room && $amount <= 0) {

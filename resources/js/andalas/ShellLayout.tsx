@@ -1,7 +1,7 @@
 import { workflow as residenceWorkflow } from '@/routes/residence';
 import { manage as landingManage } from '@/routes/andalas/landing';
 import { useEffect, useState } from 'react';
-import { Link, usePage, router } from '@inertiajs/react';
+import { Head, Link, usePage, router } from '@inertiajs/react';
 import { edit as profileEdit } from '@/routes/profile';
 import {
     ArrowLeft,
@@ -230,6 +230,7 @@ function ShellInner({
 
     return (
         <div className="bg-base-200 flex min-h-svh">
+            <Head title={title} />
             {!isTeknisiMobile && (
                 <>
                     {/* Desktop sidebar */}

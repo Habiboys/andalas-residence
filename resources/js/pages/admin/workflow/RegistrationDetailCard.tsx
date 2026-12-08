@@ -1034,6 +1034,10 @@ function InstallmentScheduleFields({
 }
 
 function OfflineFinancingSection({ r }: { r: Registration }) {
+    const invoiceTotal = Number(r.tagihan?.total ?? 0);
+    const alreadyPaid = Number(r.tagihan?.total_dibayar ?? 0);
+    const remainingTotal = Math.max(0, invoiceTotal - alreadyPaid);
+
     const [open, setOpen] = useState(false);
     const [kind, setKind] = useState<
         | 'installment'
@@ -1043,7 +1047,9 @@ function OfflineFinancingSection({ r }: { r: Registration }) {
         | 'period_scheme'
     >('installment');
     const [useMultiTerm, setUseMultiTerm] = useState(false);
-    const [initialAmount, setInitialAmount] = useState('1000000');
+    const [initialAmount, setInitialAmount] = useState(
+        alreadyPaid > 0 ? '0' : '1000000',
+    );
     const [remainingDueDate, setRemainingDueDate] = useState('');
     const [monthlyAmount, setMonthlyAmount] = useState('250000');
     const [monthsCount, setMonthsCount] = useState('1');
@@ -1061,10 +1067,6 @@ function OfflineFinancingSection({ r }: { r: Registration }) {
         { jatuh_tempo: '', jumlah: '' },
     ]);
 
-    const remainingTotal = Math.max(
-        0,
-        Number(r.tagihan?.total ?? 0) - Number(r.tagihan?.total_dibayar ?? 0),
-    );
     const activeCustomDecision = r.decisions.find(
         (d) =>
             [
@@ -1192,10 +1194,33 @@ function OfflineFinancingSection({ r }: { r: Registration }) {
                             <div className="space-y-3 pt-1">
                                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                                     <span className="font-medium">
-                                        Total tagihan saat ini:{' '}
-                                        <strong>
-                                            {formatRupiah(remainingTotal)}
-                                        </strong>
+                                        {alreadyPaid > 0 ? (
+                                            <>
+                                                Total tagihan:{' '}
+                                                <strong>
+                                                    {formatRupiah(invoiceTotal)}
+                                                </strong>{' '}
+                                                · Sudah dibayar:{' '}
+                                                <strong className="text-success">
+                                                    {formatRupiah(alreadyPaid)}
+                                                </strong>{' '}
+                                                · Sisa tagihan:{' '}
+                                                <strong>
+                                                    {formatRupiah(
+                                                        remainingTotal,
+                                                    )}
+                                                </strong>
+                                            </>
+                                        ) : (
+                                            <>
+                                                Total tagihan saat ini:{' '}
+                                                <strong>
+                                                    {formatRupiah(
+                                                        remainingTotal,
+                                                    )}
+                                                </strong>
+                                            </>
+                                        )}
                                     </span>
                                     <button
                                         type="button"
@@ -1213,13 +1238,18 @@ function OfflineFinancingSection({ r }: { r: Registration }) {
                                     <>
                                         <div className="grid gap-3 sm:grid-cols-2">
                                             <Field
-                                                label="Jumlah pembayaran awal yang disepakati (Rp)"
+                                                label={
+                                                    alreadyPaid > 0
+                                                        ? 'Tambahan pembayaran awal sekarang (Rp)'
+                                                        : 'Jumlah pembayaran awal yang disepakati (Rp)'
+                                                }
                                                 name="initial_amount"
                                             >
                                                 <input
                                                     name="initial_amount"
                                                     type="number"
                                                     min="0"
+                                                    max={remainingTotal}
                                                     className={fieldInputClass}
                                                     value={initialAmount}
                                                     onChange={(e) =>
@@ -1248,18 +1278,40 @@ function OfflineFinancingSection({ r }: { r: Registration }) {
                                                 />
                                             </Field>
                                         </div>
-                                        <div className="border-base-300 bg-base-100 rounded-lg border px-3 py-2 text-xs">
-                                            Tagihan awal wajib dibayar:{' '}
-                                            <strong>
-                                                {formatRupiah(parsedInitial)}
-                                            </strong>{' '}
-                                            · Sisa tagihan masuk ke piutang
-                                            penghuni:{' '}
-                                            <strong className="text-primary">
-                                                {formatRupiah(
-                                                    remainingReceivable,
-                                                )}
-                                            </strong>
+                                        <div className="border-base-300 bg-base-100 space-y-1 rounded-lg border px-3 py-2 text-xs">
+                                            <p>
+                                                {alreadyPaid > 0
+                                                    ? 'Tambahan wajib dibayar sekarang:'
+                                                    : 'Tagihan awal wajib dibayar:'}{' '}
+                                                <strong>
+                                                    {formatRupiah(
+                                                        parsedInitial,
+                                                    )}
+                                                </strong>{' '}
+                                                · Sisa tagihan masuk ke piutang
+                                                penghuni:{' '}
+                                                <strong className="text-primary">
+                                                    {formatRupiah(
+                                                        remainingReceivable,
+                                                    )}
+                                                </strong>
+                                            </p>
+                                            {alreadyPaid > 0 && (
+                                                <p className="text-base-content/70">
+                                                    Isi <strong>0</strong> bila
+                                                    pembayaran{' '}
+                                                    {formatRupiah(alreadyPaid)}{' '}
+                                                    yang sudah masuk sudah cukup
+                                                    sebagai uang muka agar
+                                                    penghuni langsung siap
+                                                    check-in dan sisa{' '}
+                                                    {formatRupiah(
+                                                        remainingTotal,
+                                                    )}{' '}
+                                                    dicatat sebagai piutang
+                                                    cicilan.
+                                                </p>
+                                            )}
                                         </div>
                                     </>
                                 ) : (

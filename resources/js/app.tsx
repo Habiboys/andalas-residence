@@ -5,7 +5,11 @@ import { initializeTheme } from '@/hooks/use-appearance';
 import AppLayout from '@/layouts/app-layout';
 import AndalasShellLayout from '@/andalas/ShellLayout';
 
-const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
+const configuredAppName = import.meta.env.VITE_APP_NAME?.trim();
+const appName =
+    configuredAppName && configuredAppName.toLowerCase() !== 'laravel'
+        ? configuredAppName.replace(/-/g, ' ')
+        : 'Andalas Residence';
 
 const PROTECTED_PREFIXES = [
     '/admin',

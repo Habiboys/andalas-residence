@@ -26,6 +26,8 @@ type RoomType = {
     type: string;
     enabled: boolean;
     max_capacity: number | null;
+    capacity_unit?: string;
+    gender?: string;
     facilities: string;
 };
 type Room = {
@@ -787,10 +789,46 @@ export default function BuildingWorkspace({
                                                     max_capacity: null,
                                                     facilities: '',
                                                 };
+                                            const isNakes =
+                                                building.kode_gedung.toUpperCase() ===
+                                                'NAKES';
+                                            const isFamilyUnit =
+                                                definition.capacity_unit ===
+                                                    'keluarga' ||
+                                                building.kode_gedung.toUpperCase() ===
+                                                    'ASN' ||
+                                                (isNakes &&
+                                                    [
+                                                        'umum',
+                                                        'umum_vip',
+                                                    ].includes(type));
+                                            const typeGender =
+                                                definition.gender ??
+                                                (isNakes
+                                                    ? [
+                                                          'premium',
+                                                          'medium',
+                                                      ].includes(type)
+                                                        ? 'perempuan'
+                                                        : 'campur'
+                                                    : undefined);
                                             return (
                                                 <tr key={type}>
                                                     <td className="font-medium">
-                                                        {label(type)}
+                                                        <span>
+                                                            {label(type)}
+                                                        </span>
+                                                        {typeGender && (
+                                                            <span className="text-muted block text-xs font-normal">
+                                                                {typeGender ===
+                                                                'perempuan'
+                                                                    ? 'Khusus Perempuan'
+                                                                    : typeGender ===
+                                                                        'laki_laki'
+                                                                      ? 'Khusus Laki-laki'
+                                                                      : 'Campuran'}
+                                                            </span>
+                                                        )}
                                                     </td>
                                                     <td>
                                                         {!catalog.find(
@@ -807,7 +845,7 @@ export default function BuildingWorkspace({
                                                         {definition.max_capacity ==
                                                         null
                                                             ? 'Belum dibatasi'
-                                                            : `${definition.max_capacity} orang`}
+                                                            : `${definition.max_capacity} ${isFamilyUnit ? 'keluarga' : 'orang'}`}
                                                     </td>
                                                     <td className="max-w-sm whitespace-pre-wrap">
                                                         {definition.facilities ||

@@ -36,8 +36,6 @@ class PublicResidenceCatalog
                     continue;
                 }
                 $policyBuildingRates = collect($policy->settings['rates'])->where('gedung_id', $building->id)->values();
-                $eligible = $rooms->filter(fn (Kamar $room) => $available($room) > 0 && $policyBuildingRates->contains(fn ($rate) => $rate['type'] === $room->tipe_kamar));
-                $floor = $eligible->sortBy(fn (Kamar $room) => [$room->lantai->booking_priority, $room->lantai->nomor_lantai, $room->lantai_id])->first()?->lantai_id;
 
                 $seenKeys = [];
                 $yearOfferByType = [];
@@ -48,7 +46,11 @@ class PublicResidenceCatalog
                     if ($matching->isEmpty()) {
                         continue;
                     }
-                    $places = $matching->where('lantai_id', $floor)->sum($available);
+                    $typeFloor = $matching
+                        ->filter(fn (Kamar $room): bool => $available($room) > 0)
+                        ->sortBy(fn (Kamar $room): array => [$room->lantai->booking_priority, $room->lantai->nomor_lantai, $room->lantai_id])
+                        ->first()?->lantai_id;
+                    $places = $typeFloor !== null ? $matching->where('lantai_id', $typeFloor)->sum($available) : 0;
                     $placesByType[$rate['type']] = $places;
                     $amount = (float) $rate['amount'];
                     $roomAmount = isset($rate['room_amount']) && (float) $rate['room_amount'] > 0
@@ -68,6 +70,8 @@ class PublicResidenceCatalog
                         'amount' => $amount,
                         'room_amount' => $roomAmount,
                         'places' => $places,
+                        'gender' => RoomEligibility::roomGender($building, (string) $rate['type']),
+                        'capacity_unit' => RoomEligibility::roomCapacityUnit($building, (string) $rate['type']),
                     ];
                 }
 
@@ -88,7 +92,7 @@ class PublicResidenceCatalog
                         $default = $typeMasterRates->first(fn (ResidenceRate $r): bool => $r->unit === $unit && $r->category === ResidenceRate::DEFAULT_CATEGORY);
                         $chosen = $specific ?? $default;
                         if ($chosen) {
-                            $amount = $specific === null && $policy->category !== 'non_student' && $unit === 'day' && $chosen->student_amount !== null
+                            $amount = $specific === null && $policy->category !== 'non_student' && $unit === 'day' && (float) ($chosen->student_amount ?? 0) > 0
                                 ? (float) $chosen->student_amount
                                 : (float) $chosen->amount;
                             $roomAmount = $chosen->room_amount !== null && (float) $chosen->room_amount > 0
@@ -106,6 +110,8 @@ class PublicResidenceCatalog
                                     'amount' => $amount,
                                     'room_amount' => $roomAmount,
                                     'places' => $places,
+                                    'gender' => RoomEligibility::roomGender($building, (string) $type),
+                                    'capacity_unit' => RoomEligibility::roomCapacityUnit($building, (string) $type),
                                 ];
                             }
                         }
@@ -122,6 +128,8 @@ class PublicResidenceCatalog
                             'amount' => round($yearOffer['amount'] / 2),
                             'room_amount' => $yearOffer['room_amount'] !== null ? round($yearOffer['room_amount'] / 2) : null,
                             'places' => $yearOffer['places'],
+                            'gender' => RoomEligibility::roomGender($building, (string) $type),
+                            'capacity_unit' => RoomEligibility::roomCapacityUnit($building, (string) $type),
                         ];
                     }
                 }
@@ -132,7 +140,14 @@ class PublicResidenceCatalog
                     $facilities = $rates->get($building->id)?->firstWhere('tipe_kamar', $type)->facilities ?? '';
                 }
 
-                return ['type' => $type, 'rooms' => $typedRooms->count(), 'capacity' => $typedRooms->max('kapasitas'), 'facilities' => $facilities];
+                return [
+                    'type' => $type,
+                    'rooms' => $typedRooms->count(),
+                    'capacity' => $typedRooms->max('kapasitas'),
+                    'capacity_unit' => RoomEligibility::roomCapacityUnit($building, (string) $type),
+                    'gender' => RoomEligibility::roomGender($building, (string) $type),
+                    'facilities' => $facilities,
+                ];
             })->values()->all();
 
             return ['id' => $building->id, 'name' => $building->nama_gedung, 'code' => $building->kode_gedung, 'gender' => RoomEligibility::buildingGender($building), 'address' => $building->alamat, 'description' => strip_tags($building->deskripsi ?? ''), 'image' => $building->foto ? '/storage/'.$building->foto : null, 'floors' => $building->lantai->count(), 'rooms' => $rooms->count(), 'types' => $roomTypes, 'offers' => $offers];

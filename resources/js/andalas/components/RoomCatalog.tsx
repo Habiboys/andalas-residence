@@ -22,13 +22,20 @@ export type CatalogRoom = {
     foto?: string | null;
     kapasitas?: number;
     available_places?: number;
+    capacity_unit?: string;
+    room_gender?: string;
     facilities?: string;
     lantai?: {
         id?: string;
         nama_lantai?: string;
         nomor_lantai?: number;
         gedung_id: string;
-        gedung?: { nama_gedung: string; foto?: string; alamat?: string };
+        gedung?: {
+            nama_gedung: string;
+            kode_gedung?: string;
+            foto?: string;
+            alamat?: string;
+        };
     };
 };
 export type CatalogRate = {
@@ -105,7 +112,9 @@ export function roomPrice(
     }
     return Number(
         (unit === 'day' && isStudent
-            ? (rate?.student_amount ?? rate?.amount)
+            ? Number(rate?.student_amount ?? 0) > 0
+                ? rate?.student_amount
+                : rate?.amount
             : rate?.amount) ??
             (unit === 'year'
                 ? room.tarif_per_periode
@@ -416,8 +425,12 @@ export default function RoomCatalog({
                                             <Users className="size-3.5 shrink-0" />
                                             <span>
                                                 Kapasitas{' '}
-                                                {room.kapasitas ?? '—'} orang ·{' '}
-                                                {room.available_places ?? '—'}{' '}
+                                                {room.kapasitas ?? '—'}{' '}
+                                                {room.capacity_unit ===
+                                                'keluarga'
+                                                    ? 'keluarga'
+                                                    : 'orang'}{' '}
+                                                · {room.available_places ?? '—'}{' '}
                                                 tersedia
                                             </span>
                                         </p>
@@ -712,7 +725,10 @@ function RoomDetailModal({
                                 Kapasitas
                             </span>
                             <strong className="text-sm">
-                                {room.kapasitas ?? '—'} orang
+                                {room.kapasitas ?? '—'}{' '}
+                                {room.capacity_unit === 'keluarga'
+                                    ? 'keluarga'
+                                    : 'orang'}
                             </strong>
                         </div>
                         <div className="bg-base-200/60 rounded-xl p-3">
@@ -779,8 +795,12 @@ function RoomDetailModal({
                                                 Number(
                                                     rate.unit === 'day' &&
                                                         isStudent
-                                                        ? (rate.student_amount ??
-                                                              rate.amount)
+                                                        ? Number(
+                                                              rate.student_amount ??
+                                                                  0,
+                                                          ) > 0
+                                                            ? rate.student_amount
+                                                            : rate.amount
                                                         : rate.amount,
                                                 ),
                                             )}

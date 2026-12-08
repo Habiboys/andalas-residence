@@ -21,6 +21,8 @@ type RoomTypeOption = {
     code: string;
     name: string;
     has_rooms?: boolean;
+    gender?: string;
+    capacity_unit?: string;
 };
 
 type BuildingOption = {
@@ -230,6 +232,8 @@ export default function PricingSettings({
             building: BuildingOption;
             typeCode: string;
             typeName: string;
+            typeGender: string;
+            capacityUnit: string;
             day: RateRow | undefined;
             month: RateRow | undefined;
             semester: RateRow | undefined;
@@ -303,6 +307,8 @@ export default function PricingSettings({
                     building,
                     typeCode: rt.code,
                     typeName: rt.name,
+                    typeGender: rt.gender ?? building.gender,
+                    capacityUnit: rt.capacity_unit ?? 'orang',
                     day,
                     month,
                     semester,
@@ -479,25 +485,57 @@ export default function PricingSettings({
                                             <span className="font-medium">
                                                 {row.typeName}
                                             </span>
+                                            <div className="text-base-content/60 text-[11px]">
+                                                {GENDER_LABELS[
+                                                    row.typeGender
+                                                ] ?? row.typeGender}
+                                                {row.capacityUnit === 'keluarga'
+                                                    ? ' · Maks. 1 Keluarga'
+                                                    : ''}
+                                            </div>
                                         </td>
                                         <td className="text-right whitespace-nowrap">
                                             {row.day ? (
                                                 <div>
-                                                    <span className="font-semibold">
-                                                        {formatRupiah(
-                                                            row.day.amount,
-                                                        )}
-                                                    </span>
-                                                    {row.day.student_amount !=
-                                                        null && (
-                                                        <span className="text-base-content/60 block text-[11px]">
-                                                            Mhs:{' '}
+                                                    {row.day.amount > 0 ? (
+                                                        <span className="font-semibold">
+                                                            {formatRupiah(
+                                                                row.day.amount,
+                                                            )}
+                                                        </span>
+                                                    ) : row.day
+                                                          .student_amount !=
+                                                          null &&
+                                                      row.day.student_amount >
+                                                          0 ? (
+                                                        <span className="font-semibold">
                                                             {formatRupiah(
                                                                 row.day
                                                                     .student_amount,
                                                             )}
+                                                            <span className="text-base-content/60 block text-[11px] font-normal">
+                                                                Khusus Mahasiswa
+                                                            </span>
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-base-content/40">
+                                                            —
                                                         </span>
                                                     )}
+                                                    {row.day.amount > 0 &&
+                                                        row.day
+                                                            .student_amount !=
+                                                            null &&
+                                                        row.day.student_amount >
+                                                            0 && (
+                                                            <span className="text-base-content/60 block text-[11px]">
+                                                                Mhs:{' '}
+                                                                {formatRupiah(
+                                                                    row.day
+                                                                        .student_amount,
+                                                                )}
+                                                            </span>
+                                                        )}
                                                 </div>
                                             ) : (
                                                 <span className="text-base-content/40">

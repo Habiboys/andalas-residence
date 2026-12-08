@@ -127,7 +127,8 @@ class PublicStayApplicationController extends Controller
                         'building_id' => $building->id,
                         'building_name' => $building->nama_gedung,
                         'building_code' => $building->kode_gedung,
-                        'gender' => RoomEligibility::buildingGender($building),
+                        'gender' => RoomEligibility::roomGender($building, $room->tipe_kamar),
+                        'capacity_unit' => RoomEligibility::roomCapacityUnit($building, $room->tipe_kamar),
                         'floor_name' => $room->lantai->nama_lantai ?? ('Lantai '.$room->lantai->nomor_lantai),
                         'rates' => $unitRates,
                     ];

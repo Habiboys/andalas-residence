@@ -323,19 +323,24 @@ class ResidenceWorkflow
                 return false;
             }
             $requiredAmount = (float) ($decision->terms['initial_amount'] ?? $invoice->amount_due_now ?? $invoice->total);
-            if ($decision->kind === 'defer' && $requiredAmount <= 0) {
+            if ($requiredAmount <= 0 && in_array($decision->kind, ['defer', 'installment', 'scholarship_receivable'], true)) {
                 return true;
             }
         } else {
-            $requiredAmount = (float) ($invoice->amount_due_now ?? $invoice->total);
+            $requiredAmount = (float) $invoice->total;
         }
 
         $proofAmount = (float) Pembayaran::where('tagihan_id', $invoice->id)
             ->whereIn('status', ['menunggu_verifikasi', 'lunas'])
             ->whereNotNull('bukti_transfer_path')
             ->sum('nominal');
+        $pendingProofAmount = (float) Pembayaran::where('tagihan_id', $invoice->id)
+            ->where('status', 'menunggu_verifikasi')
+            ->whereNotNull('bukti_transfer_path')
+            ->sum('nominal');
+        $coveredAmount = max((float) $invoice->total_dibayar + $pendingProofAmount, $proofAmount);
 
-        return max((float) $invoice->total_dibayar, $proofAmount) >= $requiredAmount && $requiredAmount > 0;
+        return $coveredAmount >= $requiredAmount && ($requiredAmount > 0 || $decision !== null);
     }
 
     public function evaluate(ResidenceRegistration $r): void

@@ -37,6 +37,8 @@ class PricingSettingsController extends Controller
                         'code' => $type->code,
                         'name' => $type->name,
                         'has_rooms' => $existingTypes->contains($type->code),
+                        'gender' => RoomEligibility::roomGender($building, $type->code),
+                        'capacity_unit' => RoomEligibility::roomCapacityUnit($building, $type->code),
                     ])
                     ->values()
                     ->all();
