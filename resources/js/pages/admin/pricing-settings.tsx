@@ -5,10 +5,9 @@ import {
     Calculator,
     Pencil,
     Plus,
-    Save,
     Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
     Button,
     ConfirmDialog,
@@ -132,10 +131,10 @@ export default function PricingSettings({
     rates?: RateRow[];
     categories?: CategoryOption[];
 }) {
-    const editorRef = useRef<HTMLElement | null>(null);
     const [matrixCategory, setMatrixCategory] = useState('default');
     const [matrixSearch, setMatrixSearch] = useState('');
     const [deleteTarget, setDeleteTarget] = useState<RateRow | null>(null);
+    const [editorModalOpen, setEditorModalOpen] = useState(false);
     const [addModalOpen, setAddModalOpen] = useState(false);
     const [unitPreset, setUnitPreset] = useState<string>('week');
 
@@ -235,9 +234,10 @@ export default function PricingSettings({
         gedungId: string,
         tipeKamar: string,
         category: string,
-        scrollToEditor = false,
+        openModal = false,
     ) => {
         const combo = findComboRates(rates, gedungId, tipeKamar, category);
+        form.clearErrors();
         form.setData((prev) => ({
             ...prev,
             category,
@@ -271,11 +271,8 @@ export default function PricingSettings({
                     : '',
             auto_fill_semester: !combo.semester,
         }));
-        if (scrollToEditor) {
-            editorRef.current?.scrollIntoView({
-                behavior: 'smooth',
-                block: 'start',
-            });
+        if (openModal) {
+            setEditorModalOpen(true);
         }
     };
 
@@ -494,6 +491,7 @@ export default function PricingSettings({
         event.preventDefault();
         form.post('/admin/pengaturan-harga/batch', {
             preserveScroll: true,
+            onSuccess: () => setEditorModalOpen(false),
         });
     };
 
@@ -530,14 +528,32 @@ export default function PricingSettings({
                         Mingguan atau Kustom) dari satu matriks terpadu.
                     </p>
                 </div>
-                <Button
-                    type="button"
-                    onClick={() => openAddModal()}
-                    className="gap-1.5"
-                >
-                    <Plus className="size-4" aria-hidden="true" />
-                    Tambah Tarif
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() =>
+                            loadComboIntoEditor(
+                                form.data.gedung_id || initialGedungId,
+                                form.data.tipe_kamar || initialType,
+                                matrixCategory,
+                                true,
+                            )
+                        }
+                        className="gap-1.5"
+                    >
+                        <Pencil className="size-4" aria-hidden="true" />
+                        Atur Harga Gedung
+                    </Button>
+                    <Button
+                        type="button"
+                        onClick={() => openAddModal()}
+                        className="gap-1.5"
+                    >
+                        <Plus className="size-4" aria-hidden="true" />
+                        Tambah Tarif
+                    </Button>
+                </div>
             </div>
 
             <div className="alert alert-info text-xs sm:text-sm">
@@ -877,36 +893,34 @@ export default function PricingSettings({
                 </div>
             </section>
 
-            {/* Section 2: Editor Cepat 4 Satuan Utama */}
-            <section
-                ref={editorRef}
-                className="border-primary/25 bg-base-100 scroll-mt-24 rounded-2xl border p-5 shadow-xs"
+            {/* Modal Editor Cepat 4 Satuan Utama */}
+            <Modal
+                open={editorModalOpen}
+                onClose={() => setEditorModalOpen(false)}
+                title="Editor Tarif Gedung (4 Satuan Utama Sekaligus)"
+                width="w-11/12 max-w-5xl"
             >
-                <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                        <h2 className="flex items-center gap-2 text-base font-semibold">
-                            <Save className="text-primary size-4" />
-                            Editor Tarif Gedung (4 Satuan Utama Sekaligus)
-                        </h2>
-                        <p className="text-base-content/60 mt-0.5 text-xs">
-                            Pilih kategori, gedung, dan tipe kamar lalu isi
-                            harga Harian, Bulanan, Per 6 Bulan, dan Tahunan
-                            dalam satu kali simpan. Klik ikon tempat sampah pada
-                            satuan tertentu bila ingin menghapus tarif yang
-                            tersimpan.
-                        </p>
-                    </div>
+                {editorModalOpen && (
+                    <>
+                        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                    <p className="text-base-content/65 max-w-2xl text-xs">
+                        Pilih kategori, gedung, dan tipe kamar lalu isi harga
+                        Harian, Bulanan, Per 6 Bulan, dan Tahunan dalam satu
+                        kali simpan. Klik ikon tempat sampah pada satuan
+                        tertentu bila ingin menghapus tarif yang tersimpan.
+                    </p>
                     <Button
                         type="button"
                         variant="secondary"
                         size="sm"
-                        onClick={() =>
+                        onClick={() => {
+                            setEditorModalOpen(false);
                             openAddModal(
                                 form.data.gedung_id,
                                 form.data.tipe_kamar,
                                 form.data.category,
-                            )
-                        }
+                            );
+                        }}
                     >
                         <Plus className="size-3.5" aria-hidden="true" />
                         Tambah Satuan Lain
@@ -1301,14 +1315,26 @@ export default function PricingSettings({
                             </label>
                         </div>
 
-                        <Button type="submit" disabled={form.processing}>
-                            {form.processing
-                                ? 'Menyimpan...'
-                                : 'Simpan Harga Gedung'}
-                        </Button>
+                        <div className="flex items-center gap-2">
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => setEditorModalOpen(false)}
+                                disabled={form.processing}
+                            >
+                                Batal
+                            </Button>
+                            <Button type="submit" disabled={form.processing}>
+                                {form.processing
+                                    ? 'Menyimpan...'
+                                    : 'Simpan Harga Gedung'}
+                            </Button>
+                        </div>
                     </div>
                 </form>
-            </section>
+                    </>
+                )}
+            </Modal>
 
             {/* Modal Tambah Tarif (Satuan Standar / Tambahan / Kustom) */}
             <Modal
@@ -1317,6 +1343,7 @@ export default function PricingSettings({
                 title="Tambah Tarif Baru"
                 width="max-w-xl"
             >
+                {addModalOpen && (
                 <form onSubmit={handleAddRateSubmit} className="space-y-4">
                     <div className="grid gap-3 sm:grid-cols-2">
                         <FormField
@@ -1567,6 +1594,7 @@ export default function PricingSettings({
                         </Button>
                     </div>
                 </form>
+                )}
             </Modal>
 
             <ConfirmDialog

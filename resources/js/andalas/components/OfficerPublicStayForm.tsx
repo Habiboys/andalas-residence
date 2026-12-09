@@ -46,9 +46,11 @@ function addDaysIso(days: number): string {
 export function OfficerPublicStayForm({
     catalog = {},
     allowSummerCourse = true,
+    onSuccess,
 }: {
     catalog?: PublicBookingCatalog;
     allowSummerCourse?: boolean;
+    onSuccess?: () => void;
 }) {
     const form = useForm({
         stay_kind: 'non_student' as 'non_student' | 'summer_course',
@@ -173,6 +175,7 @@ export function OfficerPublicStayForm({
                     'kamar_ids',
                     'notes',
                 );
+                onSuccess?.();
             },
         });
     };

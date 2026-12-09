@@ -75,7 +75,7 @@ const cardStyleMap: Record<
 > = {
     kosong: {
         surface:
-            'border-success/35 bg-gradient-to-br from-success/10 via-base-100 to-base-100 hover:border-success/70',
+            'border-base-300 border-l-4 border-l-success bg-base-100 hover:border-success/60 hover:bg-base-200/40',
         bar: 'bg-success',
         dot: 'bg-success',
         label: 'Kosong',
@@ -83,7 +83,7 @@ const cardStyleMap: Record<
     },
     terisi_sebagian: {
         surface:
-            'border-warning/40 bg-gradient-to-br from-warning/12 via-base-100 to-base-100 hover:border-warning/80',
+            'border-base-300 border-l-4 border-l-warning bg-base-100 hover:border-warning/60 hover:bg-base-200/40',
         bar: 'bg-warning',
         dot: 'bg-warning',
         label: 'Sebagian',
@@ -91,7 +91,7 @@ const cardStyleMap: Record<
     },
     penuh: {
         surface:
-            'border-error/35 bg-gradient-to-br from-error/10 via-base-100 to-base-100 hover:border-error/70',
+            'border-base-300 border-l-4 border-l-error bg-base-100 hover:border-error/60 hover:bg-base-200/40',
         bar: 'bg-error',
         dot: 'bg-error',
         label: 'Penuh',
@@ -99,7 +99,7 @@ const cardStyleMap: Record<
     },
     maintenance: {
         surface:
-            'border-base-content/25 bg-gradient-to-br from-base-200 via-base-200/70 to-base-100 hover:border-base-content/45',
+            'border-base-300 border-l-4 border-l-base-content/40 bg-base-200/60 hover:border-base-content/50',
         bar: 'bg-base-content/40',
         dot: 'bg-base-content/50',
         label: 'Perbaikan',
