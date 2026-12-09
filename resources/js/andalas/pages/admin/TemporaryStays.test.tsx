@@ -12,9 +12,9 @@ it('shows the temporary stay list and links the unified registration workflow', 
         />,
     );
 
-    expect(html).toContain('Hunian Sementara');
-    expect(html).toContain('Buka proses pendaftaran');
-    expect(html).toContain('setelah kunci kembali');
+    expect(html).toContain('Sewa Umum &amp; Summer Course');
+    expect(html).toContain('Buka Daftar Pengajuan');
+    expect(html).toContain('kamar kosong');
     expect(html).not.toContain('dilepas otomatis');
     expect(html).toContain('Belum ada data di sini');
 });

@@ -577,8 +577,8 @@ export default function KelolaBangunan({
             {!detail && !createPage && (
                 <>
                     <PageHeader
-                        title="Kelola Bangunan"
-                        subtitle="Tambah dan atur gedung, lantai, serta kamar asrama"
+                        title="Kelola Gedung"
+                        subtitle="Tambah dan atur gedung, lantai, serta fasilitas asrama"
                         actions={
                             <Link
                                 className="btn btn-primary"

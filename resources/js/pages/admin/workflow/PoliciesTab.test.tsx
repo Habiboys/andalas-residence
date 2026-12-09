@@ -78,4 +78,34 @@ it('shows Kedaluwarsa instead of Dibuka when an open policy deadline is in the p
     expect(html).toContain('Dibuka');
     expect(html).toContain('2025-01-01T08:00');
     expect(html).toContain('Perjanjian &amp; Dokumen');
+    expect(html).toContain('Selalu Dibuka (Tanpa Batas Periode Tahun Ajaran)');
+});
+
+it('shows expired active period warning modal and formatted dates without raw ISO string', () => {
+    const html = renderToStaticMarkup(
+        <PoliciesTab
+            buildings={[]}
+            policyCatalog={{
+                local_non_kipk: [],
+                local_kipk: [],
+                international: [],
+                summer_course: [],
+                non_student: [],
+                asn: [],
+            }}
+            policies={[]}
+            activePeriod={{
+                id: 'p-old',
+                nama_periode: '2024/2025',
+                tanggal_mulai: '2024-08-01T00:00:00.000000Z',
+                tanggal_selesai: '2025-07-31T00:00:00.000000Z',
+            }}
+            masterHousingUrl={null}
+        />,
+    );
+
+    expect(html).toContain('Periode Berakhir');
+    expect(html).toContain('Perhatian: Periode Tahun Ajaran');
+    expect(html).not.toContain('2024-08-01T00:00:00.000000Z');
+    expect(html).not.toContain('2025-07-31T00:00:00.000000Z');
 });

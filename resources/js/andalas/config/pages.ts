@@ -25,12 +25,12 @@ const ADMIN_PAGES: Record<string, string> = {
     'landing-page/panduan': 'Panduan',
     'landing-page/program': 'Program',
     'landing-page/testimoni': 'Testimoni',
-    'temporary-stays': 'Hunian Sementara',
+    'temporary-stays': 'Sewa Umum & Summer Course',
     'residence-management': 'Pengaturan Layanan',
     'residence-workflow': 'Daftar Pengajuan',
-    'residence-workflow/opening': 'Buka / Tutup Pendaftaran',
+    'residence-workflow/opening': 'Kelola Pendaftaran',
     'residence-workflow/applications': 'Permohonan Institusi & Kegiatan',
-    'residence-workflow/public': 'Penyewa Umum',
+    'residence-workflow/public': 'Sewa Umum & Summer Course',
     'residence-workflow/contracts': 'Tagihan Kamar Bersama',
     'residence-workflow/finance': 'Rekening Koran & Invoice',
     invoices: 'Invoice',
@@ -38,10 +38,11 @@ const ADMIN_PAGES: Record<string, string> = {
     'stok-aset': 'Stok Aset Keseluruhan',
     'registration-review': 'Review Pendaftaran',
     dashboard: 'Dashboard',
-    'data-mahasiswa': 'Data Mahasiswa',
+    'data-mahasiswa': 'Data Penghuni',
     'verifikasi-pembayaran': 'Verifikasi Pembayaran',
     'penempatan-kamar': 'Penempatan Kamar',
-    'kelola-bangunan': 'Kelola Bangunan',
+    'kelola-bangunan': 'Kelola Gedung',
+    'kelola-kamar': 'Kelola Kamar',
     'kelola-aset': 'Kelola Aset',
     'rekap-tagihan': 'Rekap Tagihan (Clearing UKT)',
     'kelola-penandatangan': 'Kelola Penandatangan',
@@ -57,6 +58,7 @@ const ADMIN_PAGES: Record<string, string> = {
     'kelola-program': 'Kelola Program',
     'kelola-testimoni': 'Kelola Testimoni',
     'master-data': 'Data Master',
+    'master-data/rekening-pembayaran': 'Rekening Pembayaran',
 };
 
 const MAHASISWA_PAGES: Record<string, string> = {
@@ -74,7 +76,7 @@ const MAHASISWA_PAGES: Record<string, string> = {
 };
 
 const FASILITATOR_PAGES: Record<string, string> = {
-    'temporary-stays': 'Hunian Sementara',
+    'temporary-stays': 'Sewa Umum & Summer Course',
     perizinan: 'Monitoring Perizinan',
     'kelola-aset': 'Aset per Kamar',
     'jadwal-kegiatan': 'Kegiatan & Absensi',
@@ -92,17 +94,17 @@ const TEKNISI_PAGES: Record<string, string> = {
 };
 
 const ADMIN_LAYANAN_PAGES: Record<string, string> = {
-    'temporary-stays': 'Hunian Sementara',
+    'temporary-stays': 'Sewa Umum & Summer Course',
     'residence-management': 'Pengaturan Layanan',
     'residence-workflow': 'Daftar Pengajuan',
-    'residence-workflow/opening': 'Buka / Tutup Pendaftaran',
+    'residence-workflow/opening': 'Kelola Pendaftaran',
     'residence-workflow/applications': 'Permohonan Institusi & Kegiatan',
-    'residence-workflow/public': 'Penyewa Umum',
+    'residence-workflow/public': 'Sewa Umum & Summer Course',
     'residence-workflow/contracts': 'Tagihan Kamar Bersama',
     'residence-workflow/finance': 'Rekening Koran & Invoice',
     invoices: 'Invoice',
     dashboard: 'Dashboard Layanan',
-    'data-mahasiswa': 'Data Mahasiswa',
+    'data-mahasiswa': 'Data Penghuni',
     'verifikasi-pembayaran': 'Verifikasi Pembayaran',
     'penempatan-kamar': 'Penempatan Kamar',
     'rekap-tagihan': 'Rekap Tagihan (Clearing UKT)',
@@ -117,7 +119,8 @@ const ADMIN_ASET_PAGES: Record<string, string> = {
     'stok-aset': 'Stok Aset Keseluruhan',
     dashboard: 'Dashboard Aset',
     'pemetaan-kamar': 'Pemetaan Kamar',
-    'kelola-bangunan': 'Kelola Bangunan',
+    'kelola-bangunan': 'Kelola Gedung',
+    'kelola-kamar': 'Kelola Kamar',
     'pengaturan-harga': 'Harga Gedung',
     'kelola-aset': 'Kelola Aset',
 };

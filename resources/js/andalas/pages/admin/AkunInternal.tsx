@@ -85,7 +85,7 @@ export default function AkunInternal({ users, roles, gedung = [] }: Props) {
         currentUser?.role === 'staff_admin' ||
         currentUser?.raw_role === 'staff_admin';
     const canAccess = isSuperadmin || isStaffAdmin;
-    const availableRoles = isSuperadmin ? ROLES : ['fasilitator'];
+    const availableRoles = isSuperadmin ? ROLES : ['fasilitator', 'go'];
     const [tab, setTab] = useState(0);
     const [viewing, setViewing] = useState<UserRow | null>(null);
     const [open, setOpen] = useState(false);
@@ -163,12 +163,14 @@ export default function AkunInternal({ users, roles, gedung = [] }: Props) {
                 title="Akun & Role Internal"
                 subtitle={
                     isSuperadmin
-                        ? 'Kelola akun petugas internal, role, dan penugasan gedung fasilitator'
-                        : 'Kelola akun Fasilitator Gedung dan langsung tetapkan gedung tugasnya'
+                        ? 'Kelola akun petugas internal, role, dan penugasan gedung Fasilitator & GO'
+                        : 'Kelola akun Fasilitator & GO dan wajib tetapkan gedung penugasannya'
                 }
                 actions={
                     <Button onClick={openCreate}>
-                        {isSuperadmin ? 'Tambah Akun' : 'Tambah Fasilitator'}
+                        {isSuperadmin
+                            ? 'Tambah Akun'
+                            : 'Tambah Fasilitator / GO'}
                     </Button>
                 }
             />
@@ -200,10 +202,19 @@ export default function AkunInternal({ users, roles, gedung = [] }: Props) {
                                 render: (r: UserRow) =>
                                     ['fasilitator', 'go'].includes(
                                         r.roles?.[0] ?? '',
-                                    )
-                                        ? (r.assigned_gedung_nama ??
-                                          'Belum ditetapkan')
-                                        : '-',
+                                    ) ? (
+                                        r.assigned_gedung_nama ? (
+                                            <span className="badge badge-outline badge-sm font-medium">
+                                                {r.assigned_gedung_nama}
+                                            </span>
+                                        ) : (
+                                            <span className="badge badge-warning badge-sm">
+                                                Belum ditugaskan
+                                            </span>
+                                        )
+                                    ) : (
+                                        '-'
+                                    ),
                             },
                             {
                                 key: 'status',
@@ -395,9 +406,10 @@ export default function AkunInternal({ users, roles, gedung = [] }: Props) {
                         <FormField
                             label={
                                 data.role === 'go'
-                                    ? 'Gedung Penugasan GO'
-                                    : 'Gedung Penugasan Fasilitator'
+                                    ? 'Gedung Penugasan GO (Wajib)'
+                                    : 'Gedung Penugasan Fasilitator (Wajib)'
                             }
+                            hint="Penugasan gedung wajib ditetapkan saat membuat atau memperbarui akun Fasilitator dan GO."
                         >
                             <select
                                 className={inputClass}
@@ -405,9 +417,10 @@ export default function AkunInternal({ users, roles, gedung = [] }: Props) {
                                 onChange={(e) =>
                                     setData('gedung_id', e.target.value)
                                 }
+                                required
                             >
                                 <option value="">
-                                    -- Pilih gedung (opsional) --
+                                    -- Pilih gedung penugasan (wajib) --
                                 </option>
                                 {gedung.map((g) => (
                                     <option key={g.id} value={g.id}>

@@ -8,11 +8,11 @@ use Illuminate\Support\Facades\Route;
 
 $pages = [
     'mahasiswa' => ['dashboard', 'registration', 'data-hunian', 'detail-kamar', 'tagihan', 'checkout', 'perizinan', 'jadwal', 'absensi', 'lapor-kerusakan'],
-    'admin' => ['residence-management', 'invoices', 'dashboard', 'registration-review', 'mahasiswa', 'verifikasi-pembayaran', 'penempatan-kamar', 'pemetaan-kamar', 'kelola-bangunan', 'kelola-aset', 'keuangan', 'kelola-profil', 'kelola-informasi', 'kelola-program', 'kelola-testimoni', 'jadwal-kegiatan', 'penilaian-teknisi', 'stok-aset', 'perizinan'],
+    'admin' => ['residence-management', 'invoices', 'dashboard', 'registration-review', 'mahasiswa', 'verifikasi-pembayaran', 'penempatan-kamar', 'pemetaan-kamar', 'kelola-bangunan', 'kelola-kamar', 'kelola-aset', 'keuangan', 'kelola-profil', 'kelola-informasi', 'kelola-program', 'kelola-testimoni', 'jadwal-kegiatan', 'penilaian-teknisi', 'stok-aset', 'perizinan'],
     'admin_layanan' => ['residence-management', 'invoices', 'dashboard', 'mahasiswa', 'registration-review', 'verifikasi-pembayaran', 'penempatan-kamar', 'keuangan', 'jadwal-kegiatan'],
     'fasilitator' => ['dashboard', 'jadwal-kegiatan', 'pemetaan-kamar', 'monitoring-kamar', 'checkout-approval', 'perizinan', 'kelola-aset'],
     'go' => ['dashboard', 'pemetaan-kamar', 'monitoring-kamar', 'checkout-inspection'],
-    'admin_aset' => ['dashboard', 'pemetaan-kamar', 'kelola-bangunan', 'kelola-aset', 'stok-aset'],
+    'admin_aset' => ['dashboard', 'pemetaan-kamar', 'kelola-bangunan', 'kelola-kamar', 'kelola-aset', 'stok-aset'],
     'orang_tua' => ['dashboard'],
     'teknisi' => ['dashboard', 'tiket', 'update-tiket', 'riwayat-penilaian'],
     'pimpinan' => ['dashboard', 'laporan-keuangan', 'laporan-aset'],
@@ -51,7 +51,7 @@ Route::post('admin/master-data/wilayah/sync', WilayahSyncController::class)
     ->name('admin.master-data.wilayah.sync');
 
 Route::get('admin/master-data/{section}', MasterDataPageController::class)
-    ->whereIn('section', ['tipe-kamar', 'jenis-kegiatan', 'penugasan', 'fakultas', 'departemen', 'prodi', 'periode', 'provinsi', 'kota', 'kategori'])
+    ->whereIn('section', ['tipe-kamar', 'jenis-kegiatan', 'penugasan', 'fakultas', 'departemen', 'prodi', 'periode', 'provinsi', 'kota', 'kategori', 'rekening-pembayaran'])
     ->middleware('role:staff_admin|superadmin')
     ->name('admin.master-data-section');
 
@@ -74,6 +74,7 @@ $componentAliases = [
     'fasilitator.pemetaan-kamar' => 'admin/pemetaan-kamar',
     'go.pemetaan-kamar' => 'admin/pemetaan-kamar',
     'admin_aset.kelola-bangunan' => 'admin/kelola-bangunan',
+    'admin_aset.kelola-kamar' => 'admin/kelola-kamar',
     'admin_aset.kelola-aset' => 'admin/kelola-aset',
     'go.monitoring-kamar' => 'fasilitator/monitoring-kamar',
     'fasilitator.checkout-approval' => 'fasilitator/checkout-approval',
@@ -100,6 +101,7 @@ foreach ($pages as $role => $rolePages) {
                 'admin_layanan.penempatan-kamar' => 'penempatan-kamar',
                 'admin_aset.pemetaan-kamar' => 'pemetaan-kamar',
                 'admin_aset.kelola-bangunan' => 'kelola-bangunan',
+                'admin_aset.kelola-kamar' => 'kelola-kamar',
                 'admin_aset.kelola-aset' => 'kelola-aset',
                 'go.monitoring-kamar' => 'monitoring-kamar',
                 'fasilitator.checkout-approval' => 'checkout-approval',

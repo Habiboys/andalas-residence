@@ -13,6 +13,7 @@ use App\Models\Periode;
 use App\Models\ResidenceApplication;
 use App\Models\ResidencePolicy;
 use App\Models\ResidenceRegistration;
+use App\Models\RoomType;
 use App\Models\Tagihan;
 use App\Models\User;
 use App\Services\AuditLogService;
@@ -37,8 +38,13 @@ class PublicStayApplicationController extends Controller
 {
     /**
      * Build public available rooms & active tariff payload for Umum ('non_student')
-     * and Summer Course ('summer_course') booking directly from the Home page.
+     * and Summer Course ('summer_course') booking directly from the Home page
+     * as well as the unified Admin / Fasilitator booking workspace.
      *
+     * Only truly empty rooms (0 active placements AND 0 active reservations/holds)
+     * are exposed for Sewa Umum and Summer Course.
+     *
+     * @param  list<string>|null  $buildingIdsFilter
      * @return array<string, array{
      *     open: bool,
      *     month_days: int,
@@ -46,11 +52,12 @@ class PublicStayApplicationController extends Controller
      *     rooms: list<array<string, mixed>>
      * }>
      */
-    public static function availableCatalog(): array
+    public static function availableCatalog(?array $buildingIdsFilter = null): array
     {
         $policyService = app(ResidencePolicyService::class);
         $reservations = app(RoomReservations::class);
         $holds = $reservations->held()->get(['reserved_room_id', 'billing_basis'])->groupBy('reserved_room_id');
+        $roomTypeNames = RoomType::pluck('name', 'code');
         $result = [];
 
         foreach (['non_student', 'summer_course'] as $category) {
@@ -75,9 +82,12 @@ class PublicStayApplicationController extends Controller
             }
 
             $buildingIds = $policy->settings['building_ids'] ?? [];
+            if ($buildingIdsFilter !== null) {
+                $buildingIds = array_values(array_intersect($buildingIds, $buildingIdsFilter));
+            }
             $policyRates = collect($policy->settings['rates'] ?? []);
 
-            $rooms = Kamar::with([
+            $rooms = $buildingIds === [] ? [] : Kamar::with([
                 'lantai.gedung',
                 'penempatanKamar' => fn ($q) => $q->where('status', 'aktif')->with('registration:id,billing_basis'),
             ])
@@ -92,13 +102,10 @@ class PublicStayApplicationController extends Controller
                     }
 
                     $roomHolds = $holds->get($room->id);
-                    if ($roomHolds?->contains('billing_basis', 'room')
-                        || $room->penempatanKamar->contains(fn ($p) => $p->registration?->billing_basis === 'room')) {
-                        return false;
-                    }
+                    $occupiedCount = $room->penempatanKamar->count();
+                    $heldCount = $roomHolds?->count() ?? 0;
 
-                    $available = max(0, (int) $room->kapasitas - $room->penempatanKamar->count() - ($roomHolds?->count() ?? 0));
-                    if ($available <= 0) {
+                    if ($occupiedCount > 0 || $heldCount > 0) {
                         return false;
                     }
 
@@ -109,27 +116,47 @@ class PublicStayApplicationController extends Controller
                     $room->lantai->nomor_lantai,
                     $room->nomor_kamar,
                 ])
-                ->map(function (Kamar $room) use ($policyRates, $holds): array {
+                ->map(function (Kamar $room) use ($policyRates, $roomTypeNames): array {
                     $building = $room->lantai->gedung;
-                    $roomHolds = $holds->get($room->id);
-                    $available = max(0, (int) $room->kapasitas - $room->penempatanKamar->count() - ($roomHolds?->count() ?? 0));
                     $unitRates = $policyRates
                         ->filter(fn (array $r): bool => $r['gedung_id'] === $building->id && $r['type'] === $room->tipe_kamar && (float) $r['amount'] > 0)
                         ->mapWithKeys(fn (array $r): array => [$r['unit'] => (int) round((float) $r['amount'])])
                         ->all();
+                    $rawPhotos = is_array($room->photos) && $room->photos !== []
+                        ? $room->photos
+                        : ($room->foto ? [$room->foto] : (is_array($building->photos) && $building->photos !== []
+                            ? $building->photos
+                            : ($building->foto ? [$building->foto] : [])));
+                    $photoUrls = array_values(array_map(
+                        fn (string $path): string => str_starts_with($path, '/') || str_starts_with($path, 'http')
+                            ? $path
+                            : '/storage/'.ltrim($path, '/'),
+                        array_filter($rawPhotos, fn (string $p): bool => trim($p) !== ''),
+                    ));
+                    $facilitiesRaw = is_array($building->room_types)
+                        ? (string) (collect($building->room_types)->firstWhere('type', $room->tipe_kamar)['facilities'] ?? '')
+                        : '';
+                    $facilitiesList = array_values(array_filter(
+                        array_map('trim', explode(',', $facilitiesRaw)),
+                        fn (string $item): bool => $item !== '',
+                    ));
 
                     return [
                         'id' => $room->id,
                         'nomor_kamar' => $room->nomor_kamar,
                         'tipe_kamar' => $room->tipe_kamar,
+                        'type_name' => (string) ($roomTypeNames[$room->tipe_kamar] ?? ucwords(str_replace('_', ' ', $room->tipe_kamar))),
                         'kapasitas' => (int) $room->kapasitas,
-                        'available_places' => $available,
+                        'available_places' => (int) $room->kapasitas,
                         'building_id' => $building->id,
                         'building_name' => $building->nama_gedung,
                         'building_code' => $building->kode_gedung,
                         'gender' => RoomEligibility::roomGender($building, $room->tipe_kamar),
                         'capacity_unit' => RoomEligibility::roomCapacityUnit($building, $room->tipe_kamar),
                         'floor_name' => $room->lantai->nama_lantai ?? ('Lantai '.$room->lantai->nomor_lantai),
+                        'foto' => $photoUrls[0] ?? null,
+                        'photos' => $photoUrls,
+                        'facilities' => $facilitiesList,
                         'rates' => $unitRates,
                     ];
                 })
@@ -157,7 +184,9 @@ class PublicStayApplicationController extends Controller
             'no_hp' => ['required', 'string', 'max:30'],
             'gender' => ['required', 'in:laki_laki,perempuan'],
             'institution' => ['nullable', 'required_if:kind,summer_course', 'string', 'max:255'],
-            'kamar_id' => ['required', 'uuid', 'exists:kamar,id'],
+            'kamar_id' => ['required_without:kamar_ids', 'nullable', 'uuid', 'exists:kamar,id'],
+            'kamar_ids' => ['required_without:kamar_id', 'nullable', 'array', 'min:1', 'max:20'],
+            'kamar_ids.*' => ['required', 'uuid', 'exists:kamar,id', 'distinct'],
             'rate_unit' => ['required', 'in:day,month,semester,year'],
             'starts_at' => ['required', 'date', 'after_or_equal:today'],
             'ends_at' => ['required', 'date', 'after:starts_at'],
@@ -165,9 +194,15 @@ class PublicStayApplicationController extends Controller
         ], [
             'institution.required_if' => 'Nama instansi / kampus penyelenggara wajib diisi untuk Summer Course.',
             'ends_at.after' => 'Tanggal keluar harus setelah tanggal masuk.',
+            'kamar_ids.required_without' => 'Pilih minimal satu kamar kosong terlebih dahulu.',
         ]);
 
-        $token = DB::transaction(function () use ($data, $policyService, $allocate): string {
+        /** @var list<string> $roomIds */
+        $roomIds = ! empty($data['kamar_ids'])
+            ? array_values(array_unique(array_map('strval', $data['kamar_ids'])))
+            : [(string) $data['kamar_id']];
+
+        $token = DB::transaction(function () use ($data, $roomIds, $policyService, $allocate): string {
             app(RoomReservations::class)->expire();
 
             $period = Periode::where('status', 'aktif')->lockForUpdate()->first();
@@ -188,6 +223,25 @@ class PublicStayApplicationController extends Controller
             }
 
             $policy = $policyService->current($data['kind']);
+
+            $lockedRooms = Kamar::with('lantai.gedung')->whereIn('id', $roomIds)->lockForUpdate()->get()->keyBy('id');
+            foreach ($roomIds as $roomId) {
+                $room = $lockedRooms->get($roomId);
+                if (! $room || $room->status === 'maintenance') {
+                    throw ValidationException::withMessages(['kamar_ids' => 'Salah satu kamar yang dipilih tidak tersedia.']);
+                }
+                $occupied = $room->penempatanKamar()->where('status', 'aktif')->count();
+                $held = app(RoomReservations::class)->count($room);
+                if ($occupied > 0 || $held > 0) {
+                    $message = 'Kamar '.$room->nomor_kamar.' tidak kosong sepenuhnya. Hanya kamar yang benar-benar kosong dapat dipesan untuk Sewa Umum & Summer Course.';
+
+                    throw ValidationException::withMessages([
+                        'kamar_ids' => $message,
+                        'preferences' => $message,
+                    ]);
+                }
+            }
+
             $identity = trim((string) $data['identity_number']);
             $email = strtolower(trim((string) $data['email']));
 
@@ -255,35 +309,39 @@ class PublicStayApplicationController extends Controller
             $hMinusOne = $startsAt->copy()->subDay()->endOfDay()->timezone($appTz);
             $expiresAt = $hMinusOne->isFuture() ? $hMinusOne : now()->addHours(24);
 
-            $registration = ResidenceRegistration::create([
-                'workflow_version' => 2,
-                'residence_policy_id' => $policy->id,
-                'residence_application_id' => $application->id,
-                'student_profile_id' => $student->id,
-                'periode_id' => $period->id,
-                'stay_kind' => $data['kind'],
-                'status' => 'accepted',
-                'is_kipk' => false,
-                'guest_count' => 1,
-                'submitted_at' => now(),
-                'reviewed_at' => now(),
-                'starts_at' => $data['starts_at'],
-                'ends_at' => $data['ends_at'],
-                'rate_unit' => $data['rate_unit'],
-                'funding' => 'personal',
-                'allocation_status' => 'waiting',
-                'reservation_expires_at' => $expiresAt,
-                'notes' => $data['notes'] ?? null,
-            ]);
+            $registrationIds = [];
+            foreach ($roomIds as $roomId) {
+                $registration = ResidenceRegistration::create([
+                    'workflow_version' => 2,
+                    'residence_policy_id' => $policy->id,
+                    'residence_application_id' => $application->id,
+                    'student_profile_id' => $student->id,
+                    'periode_id' => $period->id,
+                    'stay_kind' => $data['kind'],
+                    'status' => 'accepted',
+                    'is_kipk' => false,
+                    'guest_count' => 1,
+                    'submitted_at' => now(),
+                    'reviewed_at' => now(),
+                    'starts_at' => $data['starts_at'],
+                    'ends_at' => $data['ends_at'],
+                    'rate_unit' => $data['rate_unit'],
+                    'funding' => 'personal',
+                    'allocation_status' => 'waiting',
+                    'reservation_expires_at' => $expiresAt,
+                    'notes' => $data['notes'] ?? null,
+                ]);
 
-            $registration->roomPreferences()->create(['kamar_id' => $data['kamar_id'], 'priority' => 1]);
-            $allocate->handle($registration, $data['kamar_id']);
-            $registration->statusHistories()->create(['from_status' => 'draft', 'to_status' => 'accepted', 'changed_by' => $user->id]);
+                $registration->roomPreferences()->create(['kamar_id' => $roomId, 'priority' => 1]);
+                $allocate->handle($registration, $roomId);
+                $registration->statusHistories()->create(['from_status' => 'draft', 'to_status' => 'accepted', 'changed_by' => $user->id]);
+                $registrationIds[] = $registration->id;
+            }
 
             AuditLogService::log($user, 'public_stay_booking_created', $application, null, [
                 'kind' => $data['kind'],
-                'kamar_id' => $data['kamar_id'],
-                'registration_id' => $registration->id,
+                'kamar_ids' => $roomIds,
+                'registration_ids' => $registrationIds,
             ]);
 
             return $bookingToken;
@@ -291,13 +349,13 @@ class PublicStayApplicationController extends Controller
 
         return redirect()
             ->route('public-booking.show', ['token' => $token])
-            ->with('toast', ['type' => 'success', 'message' => 'Kamar berhasil ditahan dan tagihan telah diterbitkan. Silakan selesaikan pembayaran sebelum batas waktu.']);
+            ->with('toast', ['type' => 'success', 'message' => count($roomIds).' kamar berhasil ditahan dan tagihan telah diterbitkan. Silakan selesaikan pembayaran sebelum batas waktu.']);
     }
 
     public function show(string $token): Response
     {
         $application = ResidenceApplication::where('booking_token', $token)->firstOrFail();
-        $registration = $application->registrations()
+        $registrations = $application->registrations()
             ->with([
                 'studentProfile.user',
                 'reservedRoom.lantai.gedung',
@@ -305,9 +363,74 @@ class PublicStayApplicationController extends Controller
                 'tagihan.items',
                 'tagihan.pembayaran' => fn ($q) => $q->latest(),
             ])
-            ->firstOrFail();
+            ->orderBy('created_at')
+            ->get();
 
-        $invoice = $registration->tagihan;
+        abort_if($registrations->isEmpty(), 404);
+        /** @var ResidenceRegistration $registration */
+        $registration = $registrations->first();
+
+        $roomsPayload = $registrations
+            ->filter(fn (ResidenceRegistration $r): bool => $r->reservedRoom !== null)
+            ->map(fn (ResidenceRegistration $r): array => [
+                'id' => $r->reservedRoom->id,
+                'nomor_kamar' => $r->reservedRoom->nomor_kamar,
+                'tipe_kamar' => $r->reservedRoom->tipe_kamar,
+                'gedung' => $r->reservedRoom->lantai->gedung->nama_gedung,
+                'lantai' => $r->reservedRoom->lantai->nama_lantai ?? ('Lantai '.$r->reservedRoom->lantai->nomor_lantai),
+                'allocation_status' => $r->allocation_status,
+                'invoice_nomor' => $r->tagihan?->nomor,
+                'invoice_total' => $r->tagihan ? (float) $r->tagihan->total : 0.0,
+            ])
+            ->values()
+            ->all();
+
+        $invoices = $registrations->pluck('tagihan')->filter()->values();
+        $invoicePayload = null;
+        if ($invoices->isNotEmpty()) {
+            $total = (float) $invoices->sum(fn (Tagihan $inv): float => (float) $inv->total);
+            $paid = (float) $invoices->sum(fn (Tagihan $inv): float => (float) $inv->total_dibayar);
+            $allPaid = $invoices->every(fn (Tagihan $inv): bool => $inv->status === TagihanStatus::Lunas || (float) $inv->total_dibayar >= (float) $inv->total);
+            /** @var Tagihan $primaryInvoice */
+            $primaryInvoice = $invoices->first();
+            $invoiceItems = [];
+            $invoicePayments = [];
+            foreach ($invoices as $inv) {
+                foreach ($inv->items as $item) {
+                    $invoiceItems[] = [
+                        'deskripsi' => $item->deskripsi,
+                        'kuantitas' => (int) $item->kuantitas,
+                        'harga_satuan' => (float) $item->harga_satuan,
+                        'subtotal' => (float) $item->kuantitas * (float) $item->harga_satuan,
+                    ];
+                }
+                foreach ($inv->pembayaran as $p) {
+                    $invoicePayments[] = [
+                        'id' => $p->id,
+                        'kode_transaksi' => $p->kode_transaksi,
+                        'nominal' => (float) $p->nominal,
+                        'status' => $p->status,
+                        'rekening_tujuan' => $p->rekening_tujuan,
+                        'created_at' => $p->created_at?->toIso8601String(),
+                    ];
+                }
+            }
+
+            $invoicePayload = [
+                'id' => $primaryInvoice->id,
+                'nomor' => $invoices->pluck('nomor')->implode(', '),
+                'total' => $total,
+                'total_dibayar' => $paid,
+                'remaining' => max(0.0, $total - $paid),
+                'status' => $allPaid ? TagihanStatus::Lunas->value : $primaryInvoice->status->value,
+                'items' => $invoiceItems,
+                'payments' => $invoicePayments,
+            ];
+        }
+
+        $anyExpired = $registrations->contains(
+            fn (ResidenceRegistration $r): bool => ! $r->completed_at && $r->allocation_status === 'held' && ($r->reservation_expires_at?->isPast() ?? false),
+        );
 
         return Inertia::render('landing/pengajuan-hunian-status', [
             'landingSettings' => LandingContentService::settings(),
@@ -326,35 +449,10 @@ class PublicStayApplicationController extends Controller
                 'allocation_status' => $registration->allocation_status,
                 'status' => $registration->status,
                 'reservation_expires_at' => $registration->reservation_expires_at?->toIso8601String(),
-                'expired' => ! $registration->completed_at && $registration->allocation_status === 'held' && ($registration->reservation_expires_at?->isPast() ?? false),
-                'room' => $registration->reservedRoom ? [
-                    'nomor_kamar' => $registration->reservedRoom->nomor_kamar,
-                    'tipe_kamar' => $registration->reservedRoom->tipe_kamar,
-                    'gedung' => $registration->reservedRoom->lantai->gedung->nama_gedung,
-                    'lantai' => $registration->reservedRoom->lantai->nama_lantai ?? ('Lantai '.$registration->reservedRoom->lantai->nomor_lantai),
-                ] : null,
-                'invoice' => $invoice ? [
-                    'id' => $invoice->id,
-                    'nomor' => $invoice->nomor,
-                    'total' => (float) $invoice->total,
-                    'total_dibayar' => (float) $invoice->total_dibayar,
-                    'remaining' => max(0.0, (float) $invoice->total - (float) $invoice->total_dibayar),
-                    'status' => $invoice->status->value,
-                    'items' => $invoice->items->map(fn ($item): array => [
-                        'deskripsi' => $item->deskripsi,
-                        'kuantitas' => (int) $item->kuantitas,
-                        'harga_satuan' => (float) $item->harga_satuan,
-                        'subtotal' => (float) $item->kuantitas * (float) $item->harga_satuan,
-                    ])->values()->all(),
-                    'payments' => $invoice->pembayaran->map(fn (Pembayaran $p): array => [
-                        'id' => $p->id,
-                        'kode_transaksi' => $p->kode_transaksi,
-                        'nominal' => (float) $p->nominal,
-                        'status' => $p->status,
-                        'rekening_tujuan' => $p->rekening_tujuan,
-                        'created_at' => $p->created_at?->toIso8601String(),
-                    ])->values()->all(),
-                ] : null,
+                'expired' => $anyExpired,
+                'room' => $roomsPayload[0] ?? null,
+                'rooms' => $roomsPayload,
+                'invoice' => $invoicePayload,
             ],
             'paymentAccounts' => PaymentBankAccount::where('is_active', true)
                 ->orderBy('bank_name')
@@ -377,55 +475,89 @@ class PublicStayApplicationController extends Controller
         ]);
 
         DB::transaction(function () use ($request, $application, $validated): void {
-            $registration = $application->registrations()->lockForUpdate()->firstOrFail();
-            if ($registration->isClosed()) {
-                throw ValidationException::withMessages(['bukti_transfer' => 'Reservasi ini telah dibatalkan atau kedaluwarsa.']);
-            }
-            if (! $registration->completed_at && $registration->allocation_status === 'held' && $registration->reservation_expires_at?->isPast()) {
-                throw ValidationException::withMessages(['bukti_transfer' => 'Batas waktu reservasi sudah lewat. Silakan ajukan ulang dari halaman Beranda.']);
+            $registrations = $application->registrations()->lockForUpdate()->get();
+            abort_if($registrations->isEmpty(), 404);
+
+            foreach ($registrations as $registration) {
+                if ($registration->isClosed()) {
+                    throw ValidationException::withMessages(['bukti_transfer' => 'Reservasi ini telah dibatalkan atau kedaluwarsa.']);
+                }
+                if (! $registration->completed_at && $registration->allocation_status === 'held' && $registration->reservation_expires_at?->isPast()) {
+                    throw ValidationException::withMessages(['bukti_transfer' => 'Batas waktu reservasi sudah lewat. Silakan ajukan ulang dari halaman Beranda.']);
+                }
             }
 
-            $invoice = Tagihan::whereKey($registration->tagihan_id)->lockForUpdate()->firstOrFail();
-            $remaining = max(0.0, (float) $invoice->total - (float) $invoice->total_dibayar);
-            if ($remaining <= 0 || $invoice->status === TagihanStatus::Lunas) {
-                throw ValidationException::withMessages(['bukti_transfer' => 'Tagihan ini sudah lunas.']);
+            $invoiceIds = $registrations->pluck('tagihan_id')->filter()->values()->all();
+            $invoices = Tagihan::whereIn('id', $invoiceIds)->lockForUpdate()->get()->keyBy('id');
+
+            $unpaidPairs = [];
+            foreach ($registrations as $registration) {
+                $invoice = $registration->tagihan_id ? $invoices->get($registration->tagihan_id) : null;
+                if (! $invoice) {
+                    continue;
+                }
+                $remaining = max(0.0, (float) $invoice->total - (float) $invoice->total_dibayar);
+                if ($remaining <= 0 || $invoice->status === TagihanStatus::Lunas) {
+                    continue;
+                }
+                if (Pembayaran::where('tagihan_id', $invoice->id)->where('status', 'menunggu_verifikasi')->exists()) {
+                    throw ValidationException::withMessages(['bukti_transfer' => 'Bukti pembayaran sebelumnya sedang menunggu verifikasi bagian keuangan.']);
+                }
+                $unpaidPairs[] = ['registration' => $registration, 'invoice' => $invoice, 'remaining' => $remaining];
             }
-            if (Pembayaran::where('tagihan_id', $invoice->id)->where('status', 'menunggu_verifikasi')->exists()) {
-                throw ValidationException::withMessages(['bukti_transfer' => 'Bukti pembayaran sebelumnya sedang menunggu verifikasi bagian keuangan.']);
+
+            if ($unpaidPairs === []) {
+                throw ValidationException::withMessages(['bukti_transfer' => 'Tagihan ini sudah lunas.']);
             }
 
             $account = PaymentBankAccount::whereKey($validated['payment_bank_account_id'])->where('is_active', true)->firstOrFail();
             $targetLabel = "{$account->bank_name} · {$account->account_number} · a.n. {$account->account_name}";
             $path = $request->file('bukti_transfer')->store('bukti_pembayaran', 'local');
 
-            $payment = Pembayaran::create([
-                'kode_transaksi' => 'PUB-PAY-'.strtoupper(Str::random(10)),
-                'mahasiswa_id' => $registration->student_profile_id,
-                'tagihan_id' => $invoice->id,
-                'jenis_pembayaran' => 'sewa_asrama',
-                'nominal' => $remaining,
-                'metode_pembayaran' => 'transfer_bank',
-                'rekening_tujuan' => $targetLabel,
-                'nama_bank' => $validated['nama_bank'],
-                'nomor_rekening_pengirim' => $validated['nomor_rekening_pengirim'],
-                'atas_nama_pengirim' => $validated['atas_nama_pengirim'],
-                'tanggal_bayar' => Carbon::parse($validated['tanggal_bayar']),
-                'bukti_transfer_path' => $path,
-                'status' => 'menunggu_verifikasi',
-            ]);
+            $firstPayment = null;
+            $totalNominal = 0.0;
+            foreach ($unpaidPairs as $pair) {
+                /** @var ResidenceRegistration $registration */
+                $registration = $pair['registration'];
+                /** @var Tagihan $invoice */
+                $invoice = $pair['invoice'];
+                $remaining = (float) $pair['remaining'];
+                $totalNominal += $remaining;
 
-            if ($registration->allocation_status === 'held') {
-                $registration->update(['allocation_status' => 'admin_occupied']);
+                $payment = Pembayaran::create([
+                    'kode_transaksi' => 'PUB-PAY-'.strtoupper(Str::random(10)),
+                    'mahasiswa_id' => $registration->student_profile_id,
+                    'tagihan_id' => $invoice->id,
+                    'jenis_pembayaran' => 'sewa_asrama',
+                    'nominal' => $remaining,
+                    'metode_pembayaran' => 'transfer_bank',
+                    'rekening_tujuan' => $targetLabel,
+                    'nama_bank' => $validated['nama_bank'],
+                    'nomor_rekening_pengirim' => $validated['nomor_rekening_pengirim'],
+                    'atas_nama_pengirim' => $validated['atas_nama_pengirim'],
+                    'tanggal_bayar' => Carbon::parse($validated['tanggal_bayar']),
+                    'bukti_transfer_path' => $path,
+                    'status' => 'menunggu_verifikasi',
+                ]);
+                $firstPayment ??= $payment;
+
+                if ($registration->allocation_status === 'held') {
+                    $registration->update(['allocation_status' => 'admin_occupied']);
+                }
+
+                app(ResidenceWorkflow::class)->evaluate($registration->fresh());
             }
 
-            app(ResidenceWorkflow::class)->evaluate($registration->fresh());
-            AuditLogService::log($registration->studentProfile->user, 'public_stay_payment_proof_uploaded', $payment, null, [
+            /** @var ResidenceRegistration $primaryReg */
+            $primaryReg = $registrations->first();
+            AuditLogService::log($primaryReg->studentProfile->user, 'public_stay_payment_proof_uploaded', $firstPayment, null, [
                 'application_id' => $application->id,
-                'nominal' => $remaining,
+                'nominal' => $totalNominal,
+                'room_count' => count($unpaidPairs),
             ]);
 
-            DB::afterCommit(static function () use ($payment): void {
-                app(PaymentReceiptMailer::class)->send($payment->fresh() ?? $payment);
+            DB::afterCommit(static function () use ($firstPayment): void {
+                app(PaymentReceiptMailer::class)->send($firstPayment->fresh() ?? $firstPayment);
             });
         });
 

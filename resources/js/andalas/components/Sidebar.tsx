@@ -19,7 +19,6 @@ import {
     PieChart,
     QrCode,
     Quote,
-    Signature,
     Star,
     Terminal,
     Ticket,
@@ -114,28 +113,9 @@ const MAHASISWA_NAV: NavGroup[] = [
 const ADMIN_LAYANAN_NAV: NavGroup[] = [
     { items: [{ label: 'Dashboard Layanan', page: 'dashboard', icon: Home }] },
     {
-        items: [
-            {
-                label: 'Hunian Sementara',
-                page: 'temporary-stays',
-                icon: BedDouble,
-            },
-        ],
-    },
-    {
-        items: [
-            {
-                label: 'Pengaturan Layanan',
-                page: 'residence-management',
-                icon: Building2,
-            },
-            { label: 'Invoice', page: 'invoices', icon: CreditCard },
-        ],
-    },
-    {
         group: 'Layanan',
         items: [
-            { label: 'Data Mahasiswa', page: 'data-mahasiswa', icon: Users },
+            { label: 'Data Penghuni', page: 'data-mahasiswa', icon: Users },
             {
                 label: 'Review Pendaftaran',
                 page: 'registration-review',
@@ -147,9 +127,9 @@ const ADMIN_LAYANAN_NAV: NavGroup[] = [
                 icon: Landmark,
             },
             {
-                label: 'Penempatan Kamar',
-                page: 'penempatan-kamar',
-                icon: BedDouble,
+                label: 'Harga Gedung',
+                page: 'pengaturan-harga',
+                icon: CreditCard,
             },
             {
                 label: 'Rekap Tagihan (Clearing UKT)',
@@ -164,19 +144,29 @@ const ADMIN_LAYANAN_NAV: NavGroup[] = [
 const ADMIN_ASET_NAV: NavGroup[] = [
     { items: [{ label: 'Dashboard Aset', page: 'dashboard', icon: Home }] },
     {
-        group: 'Aset',
+        group: 'Gedung & Kamar',
         items: [
-            { label: 'Pemetaan Kamar', page: 'pemetaan-kamar', icon: Map },
             {
-                label: 'Gedung & Kamar',
+                label: 'Kelola Gedung',
                 page: 'kelola-bangunan',
                 icon: Building2,
+            },
+            {
+                label: 'Kelola Kamar',
+                page: 'kelola-kamar',
+                icon: BedDouble,
             },
             {
                 label: 'Harga Gedung',
                 page: 'pengaturan-harga',
                 icon: CreditCard,
             },
+        ],
+    },
+    {
+        group: 'Aset',
+        items: [
+            { label: 'Pemetaan Kamar', page: 'pemetaan-kamar', icon: Map },
             { label: 'Stok Keseluruhan', page: 'stok-aset', icon: Package },
             { label: 'Kelola Aset', page: 'kelola-aset', icon: Package },
         ],
@@ -208,7 +198,7 @@ const FASILITATOR_NAV: NavGroup[] = [
     {
         items: [
             {
-                label: 'Hunian Sementara',
+                label: 'Sewa Umum & Summer Course',
                 page: 'temporary-stays',
                 icon: BedDouble,
             },
@@ -242,36 +232,12 @@ const FASILITATOR_NAV: NavGroup[] = [
 const ADMIN_NAV: NavGroup[] = [
     { items: [{ label: 'Dashboard', page: 'dashboard', icon: Home }] },
     {
-        items: [
-            {
-                label: 'Hunian Sementara',
-                page: 'temporary-stays',
-                icon: BedDouble,
-            },
-        ],
-    },
-    {
-        items: [
-            {
-                label: 'Pengaturan Layanan',
-                page: 'residence-management',
-                icon: Building2,
-            },
-            { label: 'Invoice', page: 'invoices', icon: CreditCard },
-        ],
-    },
-    {
         group: 'Data Master',
         items: [
             {
                 label: 'Jenis Kegiatan',
                 page: 'master-data/jenis-kegiatan',
                 icon: List,
-            },
-            {
-                label: 'Penugasan Fasilitator & GO',
-                page: 'master-data/penugasan',
-                icon: Users,
             },
             {
                 label: 'Fakultas',
@@ -290,6 +256,11 @@ const ADMIN_NAV: NavGroup[] = [
                 icon: Building2,
             },
             { label: 'Periode', page: 'master-data/periode', icon: Calendar },
+            {
+                label: 'Rekening Pembayaran',
+                page: 'master-data/rekening-pembayaran',
+                icon: Landmark,
+            },
             { label: 'Provinsi', page: 'master-data/provinsi', icon: Map },
             { label: 'Kota / Kabupaten', page: 'master-data/kota', icon: Map },
             {
@@ -301,6 +272,26 @@ const ADMIN_NAV: NavGroup[] = [
         ],
     },
     {
+        group: 'Gedung & Kamar',
+        items: [
+            {
+                label: 'Kelola Gedung',
+                page: 'kelola-bangunan',
+                icon: Building2,
+            },
+            {
+                label: 'Kelola Kamar',
+                page: 'kelola-kamar',
+                icon: BedDouble,
+            },
+            {
+                label: 'Harga Gedung',
+                page: 'pengaturan-harga',
+                icon: CreditCard,
+            },
+        ],
+    },
+    {
         group: 'Operasional',
         items: [
             {
@@ -308,28 +299,18 @@ const ADMIN_NAV: NavGroup[] = [
                 page: 'verifikasi-pembayaran',
                 icon: Landmark,
             },
-            {
-                label: 'Penempatan Kamar',
-                page: 'penempatan-kamar',
-                icon: BedDouble,
-            },
             { label: 'Pemetaan Kamar', page: 'pemetaan-kamar', icon: Map },
         ],
     },
     {
-        group: 'Mahasiswa',
+        group: 'Penghuni',
         items: [
-            { label: 'Data Mahasiswa', page: 'data-mahasiswa', icon: Users },
+            { label: 'Data Penghuni', page: 'data-mahasiswa', icon: Users },
         ],
     },
     {
         group: 'Aset & Fasilitas',
         items: [
-            {
-                label: 'Gedung & Kamar',
-                page: 'kelola-bangunan',
-                icon: Building2,
-            },
             { label: 'Stok Keseluruhan', page: 'stok-aset', icon: Package },
             { label: 'Kelola Aset', page: 'kelola-aset', icon: Package },
         ],
@@ -337,11 +318,6 @@ const ADMIN_NAV: NavGroup[] = [
     {
         group: 'Pengajuan',
         items: [
-            {
-                label: 'Penandatangan Surat',
-                page: 'kelola-penandatangan',
-                icon: Signature,
-            },
             { label: 'Monitoring Perizinan', page: 'perizinan', icon: Inbox },
         ],
     },
@@ -486,34 +462,14 @@ const registrationAdminNav: NavGroup = {
     items: [
         ...workflowNav.items,
         {
-            label: 'Buka / Tutup Pendaftaran',
+            label: 'Kelola Pendaftaran',
             page: 'residence-workflow/opening',
             icon: KeyRound,
         },
         {
-            label: 'Permohonan Institusi & Kegiatan',
-            page: 'residence-workflow/applications',
-            icon: FileText,
-        },
-        {
-            label: 'Penyewa Umum',
+            label: 'Sewa Umum & Summer Course',
             page: 'residence-workflow/public',
             icon: Users,
-        },
-        {
-            label: 'Rekening Koran & Invoice',
-            page: 'residence-workflow/finance',
-            icon: Landmark,
-        },
-        {
-            label: 'Harga Gedung',
-            page: 'pengaturan-harga',
-            icon: CreditCard,
-        },
-        {
-            label: 'Pengaturan Layanan',
-            page: 'residence-management',
-            icon: Database,
         },
     ],
 };
@@ -660,6 +616,7 @@ export default function Sidebar({
                 {groups.map((g, gi) =>
                     [
                         'Data Master',
+                        'Gedung & Kamar',
                         'Landing Page',
                         'Pengelolaan Pendaftaran',
                     ].includes(g.group ?? '') ? (
@@ -682,6 +639,11 @@ export default function Sidebar({
                                         {g.group ===
                                         'Pengelolaan Pendaftaran' ? (
                                             <KeyRound
+                                                className="size-[18px] shrink-0"
+                                                aria-hidden="true"
+                                            />
+                                        ) : g.group === 'Gedung & Kamar' ? (
+                                            <Building2
                                                 className="size-[18px] shrink-0"
                                                 aria-hidden="true"
                                             />

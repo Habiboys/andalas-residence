@@ -4,6 +4,7 @@ import {
     Building2,
     Calculator,
     Pencil,
+    Plus,
     Save,
     Trash2,
 } from 'lucide-react';
@@ -12,6 +13,7 @@ import {
     Button,
     ConfirmDialog,
     FormField,
+    Modal,
     inputClass,
     selectClass,
 } from '@/andalas/components/ui';
@@ -41,6 +43,8 @@ type RateRow = {
     category: string;
     tipe_kamar: string;
     unit: string;
+    unit_label?: string | null;
+    duration_days?: number | null;
     amount: number;
     room_amount: number | null;
     student_amount: number | null;
@@ -51,9 +55,28 @@ type CategoryOption = {
     label: string;
 };
 
+const STANDARD_UNITS = ['day', 'month', 'semester', 'year'] as const;
+
+const UNIT_PRESETS: Array<{
+    code: string;
+    label: string;
+    durationDays: number;
+}> = [
+    { code: 'day', label: 'Per Hari', durationDays: 1 },
+    { code: 'week', label: 'Per Minggu', durationDays: 7 },
+    { code: 'two_weeks', label: 'Per 2 Minggu', durationDays: 14 },
+    { code: 'month', label: 'Per Bulan', durationDays: 30 },
+    { code: 'quarter', label: 'Per 3 Bulan', durationDays: 90 },
+    { code: 'semester', label: 'Per 6 Bulan', durationDays: 180 },
+    { code: 'year', label: 'Per Tahun', durationDays: 365 },
+];
+
 const UNIT_LABELS: Record<string, string> = {
     day: 'Harian',
+    week: 'Mingguan',
+    two_weeks: 'Per 2 Minggu',
     month: 'Bulanan',
+    quarter: 'Per 3 Bulan',
     semester: 'Per 6 Bulan',
     year: 'Tahunan',
 };
@@ -64,6 +87,21 @@ const GENDER_LABELS: Record<string, string> = {
     campur: 'Campur',
 };
 
+function rateUnitDisplay(rate: {
+    unit: string;
+    unit_label?: string | null;
+}): string {
+    return rate.unit_label?.trim() || UNIT_LABELS[rate.unit] || rate.unit;
+}
+
+function slugifyUnitCode(raw: string): string {
+    return raw
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 20);
+}
+
 function findComboRates(
     rates: RateRow[],
     gedungId: string,
@@ -71,7 +109,7 @@ function findComboRates(
     category: string,
 ) {
     const byUnit: Record<string, RateRow | undefined> = {};
-    for (const unit of ['day', 'month', 'semester', 'year']) {
+    for (const unit of STANDARD_UNITS) {
         byUnit[unit] = rates.find(
             (r) =>
                 r.gedung_id === gedungId &&
@@ -97,10 +135,9 @@ export default function PricingSettings({
     const editorRef = useRef<HTMLElement | null>(null);
     const [matrixCategory, setMatrixCategory] = useState('default');
     const [matrixSearch, setMatrixSearch] = useState('');
-    const [filterCategory, setFilterCategory] = useState('all');
-    const [filterBuilding, setFilterBuilding] = useState('all');
-    const [filterUnit, setFilterUnit] = useState('all');
     const [deleteTarget, setDeleteTarget] = useState<RateRow | null>(null);
+    const [addModalOpen, setAddModalOpen] = useState(false);
+    const [unitPreset, setUnitPreset] = useState<string>('week');
 
     const firstBuilding = buildings[0];
     const initialGedungId = firstBuilding?.id ?? '';
@@ -149,13 +186,22 @@ export default function PricingSettings({
         sync_policies: true,
     });
 
+    const addForm = useForm({
+        category: 'default',
+        gedung_id: initialGedungId,
+        tipe_kamar: initialType,
+        unit: 'week',
+        unit_label: 'Per Minggu',
+        duration_days: '7',
+        amount: '',
+        room_amount: '',
+        student_amount: '',
+        sync_policies: true,
+    });
+
     const categoryLabelMap = useMemo(
         () => Object.fromEntries(categories.map((c) => [c.value, c.label])),
         [categories],
-    );
-    const typeLabelMap = useMemo(
-        () => Object.fromEntries(roomTypes.map((t) => [t.code, t.name])),
-        [roomTypes],
     );
 
     const selectedBuilding = buildings.find(
@@ -165,6 +211,25 @@ export default function PricingSettings({
         selectedBuilding && selectedBuilding.room_types.length > 0
             ? selectedBuilding.room_types
             : roomTypes;
+
+    const addSelectedBuilding = buildings.find(
+        (b) => b.id === addForm.data.gedung_id,
+    );
+    const addSelectableTypes =
+        addSelectedBuilding && addSelectedBuilding.room_types.length > 0
+            ? addSelectedBuilding.room_types
+            : roomTypes;
+
+    const activeComboRates = useMemo(
+        () =>
+            findComboRates(
+                rates,
+                form.data.gedung_id,
+                form.data.tipe_kamar,
+                form.data.category,
+            ),
+        [rates, form.data.gedung_id, form.data.tipe_kamar, form.data.category],
+    );
 
     const loadComboIntoEditor = (
         gedungId: string,
@@ -238,6 +303,7 @@ export default function PricingSettings({
             month: RateRow | undefined;
             semester: RateRow | undefined;
             year: RateRow | undefined;
+            extraRates: RateRow[];
             derivedSemesterAmount: number | null;
             derivedSemesterRoom: number | null;
         }> = [];
@@ -287,6 +353,27 @@ export default function PricingSettings({
                 const month = pick('month');
                 const semester = pick('semester');
                 const year = pick('year');
+
+                const customUnitMap = new Map<string, RateRow>();
+                for (const r of rates) {
+                    if (
+                        r.gedung_id !== building.id ||
+                        r.tipe_kamar !== rt.code ||
+                        (STANDARD_UNITS as readonly string[]).includes(r.unit)
+                    ) {
+                        continue;
+                    }
+                    if (r.category === matrixCategory) {
+                        customUnitMap.set(r.unit, r);
+                    } else if (
+                        matrixCategory !== 'default' &&
+                        r.category === 'default' &&
+                        !customUnitMap.has(r.unit)
+                    ) {
+                        customUnitMap.set(r.unit, r);
+                    }
+                }
+
                 const derivedSemesterAmount =
                     !semester &&
                     year &&
@@ -313,6 +400,7 @@ export default function PricingSettings({
                     month,
                     semester,
                     year,
+                    extraRates: Array.from(customUnitMap.values()),
                     derivedSemesterAmount,
                     derivedSemesterRoom,
                 });
@@ -322,29 +410,85 @@ export default function PricingSettings({
         return items;
     }, [buildings, roomTypes, rates, matrixCategory, matrixSearch]);
 
-    const filteredRates = useMemo(
-        () =>
-            rates.filter((row) => {
-                if (
-                    filterCategory !== 'all' &&
-                    row.category !== filterCategory
-                ) {
-                    return false;
-                }
-                if (
-                    filterBuilding !== 'all' &&
-                    row.gedung_id !== filterBuilding
-                ) {
-                    return false;
-                }
-                if (filterUnit !== 'all' && row.unit !== filterUnit) {
-                    return false;
-                }
+    const openAddModal = (
+        gedungId?: string,
+        tipeKamar?: string,
+        category?: string,
+    ) => {
+        const targetBuildingId = gedungId ?? form.data.gedung_id ?? initialGedungId;
+        const targetBuilding = buildings.find((b) => b.id === targetBuildingId);
+        const targetType =
+            tipeKamar ??
+            targetBuilding?.room_types[0]?.code ??
+            form.data.tipe_kamar ??
+            initialType;
+        const targetCategory = category ?? matrixCategory ?? 'default';
 
-                return true;
-            }),
-        [rates, filterCategory, filterBuilding, filterUnit],
-    );
+        setUnitPreset('week');
+        addForm.clearErrors();
+        addForm.setData({
+            category: targetCategory,
+            gedung_id: targetBuildingId,
+            tipe_kamar: targetType,
+            unit: 'week',
+            unit_label: 'Per Minggu',
+            duration_days: '7',
+            amount: '',
+            room_amount: '',
+            student_amount: '',
+            sync_policies: true,
+        });
+        setAddModalOpen(true);
+    };
+
+    const handleUnitPresetChange = (presetCode: string) => {
+        setUnitPreset(presetCode);
+        if (presetCode === 'custom') {
+            addForm.setData((prev) => ({
+                ...prev,
+                unit: '',
+                unit_label: '',
+                duration_days: '',
+            }));
+            return;
+        }
+        const matched = UNIT_PRESETS.find((item) => item.code === presetCode);
+        if (matched) {
+            addForm.setData((prev) => ({
+                ...prev,
+                unit: matched.code,
+                unit_label: matched.label,
+                duration_days: String(matched.durationDays),
+            }));
+        }
+    };
+
+    const handleAddRateSubmit = (event: React.FormEvent) => {
+        event.preventDefault();
+        addForm.transform((data) => ({
+            ...data,
+            unit:
+                data.unit.trim() !== ''
+                    ? slugifyUnitCode(data.unit)
+                    : slugifyUnitCode(data.unit_label),
+            duration_days:
+                data.duration_days === '' ? null : Number(data.duration_days),
+            amount: data.amount === '' ? 0 : Number(data.amount),
+            room_amount:
+                data.room_amount === '' ? null : Number(data.room_amount),
+            student_amount:
+                data.unit === 'day' && data.student_amount !== ''
+                    ? Number(data.student_amount)
+                    : null,
+        }));
+        addForm.post('/admin/pengaturan-harga', {
+            preserveScroll: true,
+            onSuccess: () => {
+                setAddModalOpen(false);
+                addForm.reset('amount', 'room_amount', 'student_amount');
+            },
+        });
+    };
 
     const handleBatchSubmit = (event: React.FormEvent) => {
         event.preventDefault();
@@ -382,11 +526,18 @@ export default function PricingSettings({
                     </h1>
                     <p className="text-base-content/70 mt-1 max-w-3xl text-sm">
                         Kelola seluruh harga gedung (Per Hari, Per Bulan, Per 6
-                        Bulan, dan Per Tahun) beserta skema Per Orang maupun
-                        Eksklusif 1 Kamar langsung dari satu halaman tanpa perlu
-                        masuk ke detail masing-masing gedung.
+                        Bulan, Per Tahun, maupun satuan tambahan seperti
+                        Mingguan atau Kustom) dari satu matriks terpadu.
                     </p>
                 </div>
+                <Button
+                    type="button"
+                    onClick={() => openAddModal()}
+                    className="gap-1.5"
+                >
+                    <Plus className="size-4" aria-hidden="true" />
+                    Tambah Tarif
+                </Button>
             </div>
 
             <div className="alert alert-info text-xs sm:text-sm">
@@ -413,9 +564,10 @@ export default function PricingSettings({
                             Matriks Harga per Gedung
                         </h2>
                         <p className="text-base-content/60 text-xs">
-                            Klik <strong>Atur Harga</strong> pada baris gedung
-                            untuk langsung mengisi atau mengubah tarif Harian,
-                            Bulanan, Per 6 Bulan, dan Tahunan sekaligus.
+                            Klik <strong>Atur Harga</strong> untuk mengubah
+                            tarif 4 satuan utama sekaligus, atau klik{' '}
+                            <strong>Tambah Tarif</strong> untuk menambahkan
+                            satuan tarif tambahan/kustom.
                         </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -452,6 +604,7 @@ export default function PricingSettings({
                                 <th className="text-right">Per Bulan</th>
                                 <th className="text-right">Per 6 Bulan</th>
                                 <th className="text-right">Per Tahun</th>
+                                <th>Tarif Tambahan</th>
                                 <th className="text-right">Aksi</th>
                             </tr>
                         </thead>
@@ -459,7 +612,7 @@ export default function PricingSettings({
                             {buildingMatrixRows.length === 0 ? (
                                 <tr>
                                     <td
-                                        colSpan={7}
+                                        colSpan={8}
                                         className="text-base-content/60 py-8 text-center text-sm"
                                     >
                                         Tidak ada gedung yang cocok dengan
@@ -640,22 +793,81 @@ export default function PricingSettings({
                                                 </span>
                                             )}
                                         </td>
+                                        <td>
+                                            {row.extraRates.length > 0 ? (
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {row.extraRates.map(
+                                                        (extra) => (
+                                                            <span
+                                                                key={extra.id}
+                                                                className="border-base-300 bg-base-200/60 inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs"
+                                                            >
+                                                                <span className="font-medium">
+                                                                    {rateUnitDisplay(
+                                                                        extra,
+                                                                    )}
+                                                                    :
+                                                                </span>
+                                                                <span>
+                                                                    {formatRupiah(
+                                                                        extra.amount,
+                                                                    )}
+                                                                </span>
+                                                                <button
+                                                                    type="button"
+                                                                    className="text-error/80 hover:text-error ml-0.5"
+                                                                    aria-label={`Hapus tarif ${rateUnitDisplay(extra)} ${row.building.nama_gedung}`}
+                                                                    onClick={() =>
+                                                                        setDeleteTarget(
+                                                                            extra,
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    <Trash2 className="size-3" />
+                                                                </button>
+                                                            </span>
+                                                        ),
+                                                    )}
+                                                </div>
+                                            ) : (
+                                                <span className="text-base-content/40 text-xs">
+                                                    —
+                                                </span>
+                                            )}
+                                        </td>
                                         <td className="text-right whitespace-nowrap">
-                                            <button
-                                                type="button"
-                                                className="btn btn-primary btn-outline btn-xs gap-1"
-                                                onClick={() =>
-                                                    loadComboIntoEditor(
-                                                        row.building.id,
-                                                        row.typeCode,
-                                                        matrixCategory,
-                                                        true,
-                                                    )
-                                                }
-                                            >
-                                                <Pencil className="size-3" />
-                                                Atur Harga
-                                            </button>
+                                            <div className="inline-flex items-center gap-1">
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-primary btn-outline btn-xs gap-1"
+                                                    onClick={() =>
+                                                        loadComboIntoEditor(
+                                                            row.building.id,
+                                                            row.typeCode,
+                                                            matrixCategory,
+                                                            true,
+                                                        )
+                                                    }
+                                                >
+                                                    <Pencil className="size-3" />
+                                                    Atur Harga
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-ghost btn-xs"
+                                                    title="Tambah tarif satuan lain untuk baris ini"
+                                                    aria-label={`Tambah tarif lain ${row.building.nama_gedung} ${row.typeName}`}
+                                                    onClick={() =>
+                                                        openAddModal(
+                                                            row.building.id,
+                                                            row.typeCode,
+                                                            matrixCategory,
+                                                        )
+                                                    }
+                                                >
+                                                    <Plus className="size-3.5" />
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))
@@ -665,21 +877,40 @@ export default function PricingSettings({
                 </div>
             </section>
 
-            {/* Section 2: Editor Cepat 4 Satuan Sekaligus */}
+            {/* Section 2: Editor Cepat 4 Satuan Utama */}
             <section
                 ref={editorRef}
                 className="border-primary/25 bg-base-100 scroll-mt-24 rounded-2xl border p-5 shadow-xs"
             >
-                <div className="mb-4">
-                    <h2 className="flex items-center gap-2 text-base font-semibold">
-                        <Save className="text-primary size-4" />
-                        Editor Tarif Gedung (4 Satuan Sekaligus)
-                    </h2>
-                    <p className="text-base-content/60 mt-0.5 text-xs">
-                        Pilih kategori, gedung, dan tipe kamar lalu isi harga
-                        Harian, Bulanan, Per 6 Bulan, dan Tahunan dalam satu
-                        kali simpan. Kosongkan satuan yang belum ingin diubah.
-                    </p>
+                <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <h2 className="flex items-center gap-2 text-base font-semibold">
+                            <Save className="text-primary size-4" />
+                            Editor Tarif Gedung (4 Satuan Utama Sekaligus)
+                        </h2>
+                        <p className="text-base-content/60 mt-0.5 text-xs">
+                            Pilih kategori, gedung, dan tipe kamar lalu isi
+                            harga Harian, Bulanan, Per 6 Bulan, dan Tahunan
+                            dalam satu kali simpan. Klik ikon tempat sampah pada
+                            satuan tertentu bila ingin menghapus tarif yang
+                            tersimpan.
+                        </p>
+                    </div>
+                    <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() =>
+                            openAddModal(
+                                form.data.gedung_id,
+                                form.data.tipe_kamar,
+                                form.data.category,
+                            )
+                        }
+                    >
+                        <Plus className="size-3.5" aria-hidden="true" />
+                        Tambah Satuan Lain
+                    </Button>
                 </div>
 
                 <form onSubmit={handleBatchSubmit} className="space-y-5">
@@ -774,9 +1005,26 @@ export default function PricingSettings({
                     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                         {/* Per Hari */}
                         <div className="border-base-300 bg-base-200/30 space-y-3 rounded-xl border p-4">
-                            <p className="text-primary text-xs font-bold tracking-wider uppercase">
-                                Tarif Per Hari
-                            </p>
+                            <div className="flex items-center justify-between gap-2">
+                                <p className="text-primary text-xs font-bold tracking-wider uppercase">
+                                    Tarif Per Hari
+                                </p>
+                                {activeComboRates.day && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-ghost btn-xs text-error px-1"
+                                        aria-label="Hapus tarif harian"
+                                        title="Hapus tarif harian tersimpan"
+                                        onClick={() =>
+                                            setDeleteTarget(
+                                                activeComboRates.day!,
+                                            )
+                                        }
+                                    >
+                                        <Trash2 className="size-3.5" />
+                                    </button>
+                                )}
+                            </div>
                             <FormField
                                 label="Per Orang / Umum (Rp)"
                                 error={form.errors.day_amount}
@@ -819,9 +1067,26 @@ export default function PricingSettings({
 
                         {/* Per Bulan */}
                         <div className="border-base-300 bg-base-200/30 space-y-3 rounded-xl border p-4">
-                            <p className="text-primary text-xs font-bold tracking-wider uppercase">
-                                Tarif Per Bulan
-                            </p>
+                            <div className="flex items-center justify-between gap-2">
+                                <p className="text-primary text-xs font-bold tracking-wider uppercase">
+                                    Tarif Per Bulan
+                                </p>
+                                {activeComboRates.month && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-ghost btn-xs text-error px-1"
+                                        aria-label="Hapus tarif bulanan"
+                                        title="Hapus tarif bulanan tersimpan"
+                                        onClick={() =>
+                                            setDeleteTarget(
+                                                activeComboRates.month!,
+                                            )
+                                        }
+                                    >
+                                        <Trash2 className="size-3.5" />
+                                    </button>
+                                )}
+                            </div>
                             <FormField
                                 label="Per Orang / Slot (Rp)"
                                 error={form.errors.month_amount}
@@ -864,9 +1129,26 @@ export default function PricingSettings({
 
                         {/* Per 6 Bulan */}
                         <div className="border-primary/30 bg-primary/5 space-y-3 rounded-xl border p-4">
-                            <p className="text-primary text-xs font-bold tracking-wider uppercase">
-                                Tarif Per 6 Bulan (Non-Maba)
-                            </p>
+                            <div className="flex items-center justify-between gap-2">
+                                <p className="text-primary text-xs font-bold tracking-wider uppercase">
+                                    Tarif Per 6 Bulan (Non-Maba)
+                                </p>
+                                {activeComboRates.semester && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-ghost btn-xs text-error px-1"
+                                        aria-label="Hapus tarif 6 bulan"
+                                        title="Hapus tarif per 6 bulan tersimpan"
+                                        onClick={() =>
+                                            setDeleteTarget(
+                                                activeComboRates.semester!,
+                                            )
+                                        }
+                                    >
+                                        <Trash2 className="size-3.5" />
+                                    </button>
+                                )}
+                            </div>
                             <FormField
                                 label="Per Orang / Slot (Rp)"
                                 error={form.errors.semester_amount}
@@ -917,9 +1199,26 @@ export default function PricingSettings({
 
                         {/* Per Tahun */}
                         <div className="border-base-300 bg-base-200/30 space-y-3 rounded-xl border p-4">
-                            <p className="text-primary text-xs font-bold tracking-wider uppercase">
-                                Tarif Per Tahun
-                            </p>
+                            <div className="flex items-center justify-between gap-2">
+                                <p className="text-primary text-xs font-bold tracking-wider uppercase">
+                                    Tarif Per Tahun
+                                </p>
+                                {activeComboRates.year && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-ghost btn-xs text-error px-1"
+                                        aria-label="Hapus tarif tahunan"
+                                        title="Hapus tarif tahunan tersimpan"
+                                        onClick={() =>
+                                            setDeleteTarget(
+                                                activeComboRates.year!,
+                                            )
+                                        }
+                                    >
+                                        <Trash2 className="size-3.5" />
+                                    </button>
+                                )}
+                            </div>
                             <FormField
                                 label="Per Orang / Slot (Rp)"
                                 error={form.errors.year_amount}
@@ -1011,169 +1310,264 @@ export default function PricingSettings({
                 </form>
             </section>
 
-            {/* Section 3: Daftar Rincian Tarif Tersimpan */}
-            <section className="border-base-300 bg-base-100 space-y-4 rounded-2xl border p-5 shadow-xs">
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                    <div>
-                        <h2 className="text-base font-semibold">
-                            Rincian Tarif Tersimpan ({filteredRates.length})
-                        </h2>
-                        <p className="text-base-content/60 text-xs">
-                            Daftar seluruh baris tarif di basis data untuk
-                            keperluan audit atau penghapusan tarif per satuan.
-                        </p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                        <select
-                            aria-label="Filter kategori"
-                            className="select select-bordered select-sm"
-                            value={filterCategory}
-                            onChange={(e) => setFilterCategory(e.target.value)}
+            {/* Modal Tambah Tarif (Satuan Standar / Tambahan / Kustom) */}
+            <Modal
+                open={addModalOpen}
+                onClose={() => setAddModalOpen(false)}
+                title="Tambah Tarif Baru"
+                width="max-w-xl"
+            >
+                <form onSubmit={handleAddRateSubmit} className="space-y-4">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                        <FormField
+                            label="Kategori Penghuni"
+                            error={addForm.errors.category}
                         >
-                            <option value="all">Semua Kategori</option>
-                            {categories.map((c) => (
-                                <option key={c.value} value={c.value}>
-                                    {c.label}
-                                </option>
-                            ))}
-                        </select>
-                        <select
-                            aria-label="Filter gedung"
-                            className="select select-bordered select-sm"
-                            value={filterBuilding}
-                            onChange={(e) => setFilterBuilding(e.target.value)}
-                        >
-                            <option value="all">Semua Gedung</option>
-                            {buildings.map((b) => (
-                                <option key={b.id} value={b.id}>
-                                    {b.nama_gedung}
-                                </option>
-                            ))}
-                        </select>
-                        <select
-                            aria-label="Filter satuan"
-                            className="select select-bordered select-sm"
-                            value={filterUnit}
-                            onChange={(e) => setFilterUnit(e.target.value)}
-                        >
-                            <option value="all">Semua Satuan</option>
-                            <option value="day">Harian</option>
-                            <option value="month">Bulanan</option>
-                            <option value="semester">Per 6 Bulan</option>
-                            <option value="year">Tahunan</option>
-                        </select>
-                    </div>
-                </div>
+                            <select
+                                className={selectClass}
+                                value={addForm.data.category}
+                                onChange={(e) => {
+                                    const nextCat = e.target.value;
+                                    const asnBuilding = buildings.find(
+                                        (b) =>
+                                            b.kode_gedung.toUpperCase() ===
+                                            'ASN',
+                                    );
+                                    addForm.setData((prev) => ({
+                                        ...prev,
+                                        category: nextCat,
+                                        gedung_id:
+                                            nextCat === 'asn' && asnBuilding
+                                                ? asnBuilding.id
+                                                : prev.gedung_id,
+                                    }));
+                                }}
+                            >
+                                {categories.map((cat) => (
+                                    <option key={cat.value} value={cat.value}>
+                                        {cat.label}
+                                    </option>
+                                ))}
+                            </select>
+                        </FormField>
 
-                <div className="overflow-x-auto">
-                    <table className="table-sm table w-full">
-                        <thead className="bg-base-200/70">
-                            <tr>
-                                <th>Gedung</th>
-                                <th>Kategori</th>
-                                <th>Tipe Kamar</th>
-                                <th>Satuan</th>
-                                <th className="text-right">Per Orang</th>
-                                <th className="text-right">
-                                    Per Kamar (Eksklusif)
-                                </th>
-                                <th className="text-right">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {filteredRates.length === 0 ? (
-                                <tr>
-                                    <td
-                                        colSpan={7}
-                                        className="text-base-content/60 py-8 text-center text-sm"
+                        <FormField
+                            label="Gedung"
+                            error={addForm.errors.gedung_id}
+                        >
+                            <select
+                                className={selectClass}
+                                value={addForm.data.gedung_id}
+                                onChange={(e) => {
+                                    const b = buildings.find(
+                                        (item) => item.id === e.target.value,
+                                    );
+                                    addForm.setData((prev) => ({
+                                        ...prev,
+                                        gedung_id: e.target.value,
+                                        tipe_kamar:
+                                            b?.room_types[0]?.code ??
+                                            prev.tipe_kamar,
+                                    }));
+                                }}
+                            >
+                                {buildings.map((b) => (
+                                    <option key={b.id} value={b.id}>
+                                        {b.nama_gedung} ({b.kode_gedung})
+                                    </option>
+                                ))}
+                            </select>
+                        </FormField>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                        <FormField
+                            label="Tipe Kamar"
+                            error={addForm.errors.tipe_kamar}
+                        >
+                            <select
+                                className={selectClass}
+                                value={addForm.data.tipe_kamar}
+                                onChange={(e) =>
+                                    addForm.setData(
+                                        'tipe_kamar',
+                                        e.target.value,
+                                    )
+                                }
+                            >
+                                {addSelectableTypes.map((t) => (
+                                    <option key={t.code} value={t.code}>
+                                        {t.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </FormField>
+
+                        <FormField
+                            label="Satuan Tarif"
+                            error={addForm.errors.unit}
+                        >
+                            <select
+                                className={selectClass}
+                                value={unitPreset}
+                                onChange={(e) =>
+                                    handleUnitPresetChange(e.target.value)
+                                }
+                            >
+                                {UNIT_PRESETS.map((preset) => (
+                                    <option
+                                        key={preset.code}
+                                        value={preset.code}
                                     >
-                                        Belum ada tarif yang cocok dengan filter
-                                        saat ini.
-                                    </td>
-                                </tr>
-                            ) : (
-                                filteredRates.map((row) => (
-                                    <tr key={row.id}>
-                                        <td className="font-medium">
-                                            {row.nama_gedung}{' '}
-                                            <span className="text-base-content/50 text-xs">
-                                                ({row.kode_gedung})
-                                            </span>
-                                        </td>
-                                        <td>
-                                            <span
-                                                className={`badge badge-sm ${
-                                                    row.category === 'default'
-                                                        ? 'badge-ghost'
-                                                        : 'badge-primary badge-soft'
-                                                }`}
-                                            >
-                                                {categoryLabelMap[
-                                                    row.category
-                                                ] ?? row.category}
-                                            </span>
-                                        </td>
-                                        <td>
-                                            {typeLabelMap[row.tipe_kamar] ??
-                                                row.tipe_kamar}
-                                        </td>
-                                        <td>
-                                            {UNIT_LABELS[row.unit] ?? row.unit}
-                                        </td>
-                                        <td className="text-right font-semibold whitespace-nowrap">
-                                            {formatRupiah(row.amount)}
-                                            {row.unit === 'day' &&
-                                                row.student_amount != null && (
-                                                    <span className="text-base-content/60 block text-[11px] font-normal">
-                                                        Mhs:{' '}
-                                                        {formatRupiah(
-                                                            row.student_amount,
-                                                        )}
-                                                    </span>
-                                                )}
-                                        </td>
-                                        <td className="text-right whitespace-nowrap">
-                                            {row.room_amount != null &&
-                                            row.room_amount > 0
-                                                ? formatRupiah(row.room_amount)
-                                                : '—'}
-                                        </td>
-                                        <td className="text-right whitespace-nowrap">
-                                            <div className="inline-flex items-center gap-1">
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-ghost btn-xs gap-1"
-                                                    onClick={() =>
-                                                        loadComboIntoEditor(
-                                                            row.gedung_id,
-                                                            row.tipe_kamar,
-                                                            row.category,
-                                                            true,
-                                                        )
-                                                    }
-                                                >
-                                                    <Pencil className="size-3.5" />
-                                                    Edit
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-ghost btn-xs text-error"
-                                                    aria-label={`Hapus tarif ${row.nama_gedung} ${row.tipe_kamar}`}
-                                                    onClick={() =>
-                                                        setDeleteTarget(row)
-                                                    }
-                                                >
-                                                    <Trash2 className="size-3.5" />
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            </section>
+                                        {preset.label} ({preset.durationDays}{' '}
+                                        hari)
+                                    </option>
+                                ))}
+                                <option value="custom">
+                                    Satuan Kustom Lainnya…
+                                </option>
+                            </select>
+                        </FormField>
+                    </div>
+
+                    {unitPreset === 'custom' && (
+                        <div className="bg-base-200/50 border-base-300 grid gap-3 rounded-xl border p-3 sm:grid-cols-3">
+                            <FormField
+                                label="Nama Satuan"
+                                error={addForm.errors.unit_label}
+                            >
+                                <input
+                                    className={inputClass}
+                                    placeholder="mis. Paket 10 Hari"
+                                    value={addForm.data.unit_label}
+                                    onChange={(e) => {
+                                        const label = e.target.value;
+                                        addForm.setData((prev) => ({
+                                            ...prev,
+                                            unit_label: label,
+                                            unit: slugifyUnitCode(label),
+                                        }));
+                                    }}
+                                    required
+                                />
+                            </FormField>
+                            <FormField
+                                label="Kode Satuan"
+                                error={addForm.errors.unit}
+                            >
+                                <input
+                                    className={inputClass}
+                                    placeholder="paket_10_hari"
+                                    value={addForm.data.unit}
+                                    onChange={(e) =>
+                                        addForm.setData(
+                                            'unit',
+                                            slugifyUnitCode(e.target.value),
+                                        )
+                                    }
+                                    required
+                                />
+                            </FormField>
+                            <FormField
+                                label="Durasi (Hari)"
+                                error={addForm.errors.duration_days}
+                            >
+                                <input
+                                    type="number"
+                                    min={1}
+                                    max={3650}
+                                    className={inputClass}
+                                    placeholder="10"
+                                    value={addForm.data.duration_days}
+                                    onChange={(e) =>
+                                        addForm.setData(
+                                            'duration_days',
+                                            e.target.value,
+                                        )
+                                    }
+                                />
+                            </FormField>
+                        </div>
+                    )}
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                        <FormField
+                            label="Tarif Per Orang / Umum (Rp)"
+                            error={addForm.errors.amount}
+                        >
+                            <input
+                                type="number"
+                                min={0}
+                                step={1000}
+                                className={inputClass}
+                                placeholder="Contoh: 500000"
+                                value={addForm.data.amount}
+                                onChange={(e) =>
+                                    addForm.setData('amount', e.target.value)
+                                }
+                                required
+                            />
+                        </FormField>
+                        <FormField
+                            label="Tarif Per Kamar / Eksklusif (Rp, opsional)"
+                            error={addForm.errors.room_amount}
+                        >
+                            <input
+                                type="number"
+                                min={0}
+                                step={1000}
+                                className={inputClass}
+                                placeholder="Opsional"
+                                value={addForm.data.room_amount}
+                                onChange={(e) =>
+                                    addForm.setData(
+                                        'room_amount',
+                                        e.target.value,
+                                    )
+                                }
+                            />
+                        </FormField>
+                    </div>
+
+                    {addForm.data.unit === 'day' && (
+                        <FormField
+                            label="Tarif Khusus Mahasiswa Harian (Rp, opsional)"
+                            error={addForm.errors.student_amount}
+                        >
+                            <input
+                                type="number"
+                                min={0}
+                                step={1000}
+                                className={inputClass}
+                                placeholder="Contoh: 75000"
+                                value={addForm.data.student_amount}
+                                onChange={(e) =>
+                                    addForm.setData(
+                                        'student_amount',
+                                        e.target.value,
+                                    )
+                                }
+                            />
+                        </FormField>
+                    )}
+
+                    <div className="flex justify-end gap-2 pt-2">
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => setAddModalOpen(false)}
+                            disabled={addForm.processing}
+                        >
+                            Batal
+                        </Button>
+                        <Button type="submit" disabled={addForm.processing}>
+                            {addForm.processing
+                                ? 'Menyimpan...'
+                                : 'Simpan Tarif'}
+                        </Button>
+                    </div>
+                </form>
+            </Modal>
 
             <ConfirmDialog
                 open={deleteTarget !== null}
@@ -1181,7 +1575,7 @@ export default function PricingSettings({
                 title="Hapus Pengaturan Harga"
                 message={
                     deleteTarget
-                        ? `Hapus tarif ${UNIT_LABELS[deleteTarget.unit] ?? deleteTarget.unit} untuk ${deleteTarget.nama_gedung} (${deleteTarget.tipe_kamar}) kategori ${categoryLabelMap[deleteTarget.category] ?? deleteTarget.category}?`
+                        ? `Hapus tarif ${rateUnitDisplay(deleteTarget)} untuk ${deleteTarget.nama_gedung} (${deleteTarget.tipe_kamar}) kategori ${categoryLabelMap[deleteTarget.category] ?? deleteTarget.category}?`
                         : ''
                 }
                 confirmLabel="Ya, Hapus"

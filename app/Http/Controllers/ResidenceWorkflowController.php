@@ -16,6 +16,7 @@ use App\Models\Faculty;
 use App\Models\Gedung;
 use App\Models\InvoiceGroup;
 use App\Models\Kamar;
+use App\Models\KipkRecipient;
 use App\Models\MahasiswaProfil;
 use App\Models\PaymentBankAccount;
 use App\Models\Pembayaran;
@@ -148,6 +149,9 @@ class ResidenceWorkflowController extends Controller
                 return ResidencePolicy::orderBy('category')->orderByDesc('version')->get();
             })() : [],
             'activePeriod' => $manager ? Periode::where('status', 'aktif')->first(['id', 'nama_periode', 'angkatan_maba', 'tanggal_mulai', 'tanggal_selesai']) : null,
+            'kipkRecipients' => $manager && $section === 'opening'
+                ? KipkRecipient::orderByDesc('angkatan')->orderBy('nim')->get(['id', 'nim', 'nama', 'angkatan'])
+                : [],
             'pricingUrl' => $manager ? route('admin.pengaturan-harga') : null,
             'periodsUrl' => $user->hasAnyRole(['staff_admin', 'superadmin']) ? route('admin.master-data-section', ['section' => 'periode']) : null,
             'templates' => ResidenceDocumentTemplate::orderBy('category')->orderBy('kind')->get(['id', 'category', 'kind', 'original_name', 'updated_at']),
@@ -173,7 +177,16 @@ class ResidenceWorkflowController extends Controller
             'invoiceGroups' => $finance ? InvoiceGroup::latest()->limit(100)->get() : [],
             'reconciliations' => $finance ? ResidencePaymentReference::latest()->limit(100)->get() : [],
             'invoices' => $finance ? Tagihan::with(['mahasiswa.user', 'registration:id,tagihan_id,residence_application_id'])->where('status', '!=', 'batal')->where(fn ($q) => $q->whereColumn('total', '>', 'total_dibayar')->orWhereColumn('sponsor_total', '>', 'sponsor_paid'))->latest()->limit(200)->get() : [],
-            'publicStays' => $manager && $section === 'public' ? ResidenceRegistration::with(['studentProfile.user', 'reservedRoom.lantai.gedung', 'tagihan', 'placement'])->where('stay_kind', 'non_student')->latest()->limit(50)->get() : [],
+            'publicStays' => $manager && $section === 'public'
+                ? ResidenceRegistration::with(['studentProfile.user', 'reservedRoom.lantai.gedung', 'tagihan', 'placement.kamar.lantai.gedung', 'application'])
+                    ->whereIn('stay_kind', ['non_student', 'summer_course'])
+                    ->latest()
+                    ->limit(100)
+                    ->get()
+                : [],
+            'publicBookingCatalog' => $manager && $section === 'public'
+                ? PublicStayApplicationController::availableCatalog()
+                : [],
         ]);
     }
 
@@ -218,6 +231,8 @@ class ResidenceWorkflowController extends Controller
             'reconciliations' => [],
             'invoices' => [],
             'publicStays' => [],
+            'kipkRecipients' => [],
+            'publicBookingCatalog' => [],
         ]);
     }
 
@@ -401,7 +416,10 @@ class ResidenceWorkflowController extends Controller
             $settings = $request->validated('settings');
             $service = app(ResidencePolicyService::class);
             $category = $request->validated('category');
-            if (ResidencePolicyService::isAlwaysOpenCategory($category)) {
+            $effectiveAlwaysOpen = ResidencePolicyService::isAlwaysOpenCategory($category)
+                || (bool) ($settings['always_open'] ?? false);
+            $settings['always_open'] = $effectiveAlwaysOpen;
+            if ($effectiveAlwaysOpen) {
                 $settings['open'] = true;
                 $settings['registration_deadline'] = null;
             }
@@ -428,7 +446,13 @@ class ResidenceWorkflowController extends Controller
             if ($settings['open'] && $settings['building_ids'] === []) {
                 throw ValidationException::withMessages(['settings.building_ids' => 'Belum ada gedung dengan konfigurasi siap untuk kategori ini. Lengkapi Gedung & Kamar.']);
             }
-            if ($settings['open'] && ! Periode::where('status', 'aktif')->exists()) {
+            $activePeriod = Periode::where('status', 'aktif')->first();
+            if ($settings['open'] && ! $effectiveAlwaysOpen && $activePeriod !== null && $activePeriod->tanggal_selesai !== null && $activePeriod->tanggal_selesai->lt(today())) {
+                throw ValidationException::withMessages([
+                    'settings.open' => 'Periode aktif ("'.$activePeriod->nama_periode.'") sudah melewati batas tanggal berakhir ('.$activePeriod->tanggal_selesai->format('d/m/Y').'). Buat atau aktifkan periode baru di Data Master terlebih dahulu.',
+                ]);
+            }
+            if ($settings['open'] && $activePeriod === null) {
                 $year = (int) now()->format('Y');
                 $period = Periode::firstOrCreate(
                     ['nama_periode' => $year.'/'.($year + 1)],
@@ -443,7 +467,7 @@ class ResidenceWorkflowController extends Controller
                     $period->update(['status' => 'aktif']);
                 }
             }
-            $settings['registration_deadline'] = ! ResidencePolicyService::isAlwaysOpenCategory($category)
+            $settings['registration_deadline'] = ! $effectiveAlwaysOpen
                 && isset($settings['registration_deadline'])
                 && is_string($settings['registration_deadline'])
                 ? $service->parseDeadline($settings['registration_deadline'])?->timezone(config('residence.timezone', 'Asia/Jakarta'))->toIso8601String()
@@ -655,6 +679,94 @@ class ResidenceWorkflowController extends Controller
         return redirect()->route('mahasiswa.registration')->with('toast', [
             'type' => 'success',
             'message' => 'Pengajuan dibatalkan. Silakan pilih ulang gedung dan kamar sesuai kebutuhan Anda.',
+        ]);
+    }
+
+    public function updateStatus(Request $request, ResidenceRegistration $registration): RedirectResponse
+    {
+        abort_unless(ResidenceWorkflowAccess::manager($request->user()), 403);
+
+        $data = $request->validate([
+            'status' => ['required', 'in:submitted,accepted,rejected,cancelled'],
+            'notes' => ['required_if:status,rejected,cancelled', 'nullable', 'string', 'max:1000'],
+        ], [
+            'notes.required_if' => 'Alasan wajib diisi saat menolak atau membatalkan pengajuan.',
+        ]);
+
+        DB::transaction(function () use ($request, $registration, $data): void {
+            $r = ResidenceRegistration::whereKey($registration->id)->lockForUpdate()->firstOrFail();
+            if ($r->completed_at || $r->checked_in_at || $r->keys_returned_at || $r->penempatan_kamar_id !== null) {
+                throw ValidationException::withMessages([
+                    'status' => 'Pengajuan yang sudah check-in aktif atau selesai tidak dapat diubah statusnya secara manual.',
+                ]);
+            }
+
+            $fromStatus = $r->status->value;
+            $nextStatus = (string) $data['status'];
+            $notes = isset($data['notes']) && trim((string) $data['notes']) !== '' ? trim((string) $data['notes']) : null;
+
+            if (in_array($nextStatus, ['rejected', 'cancelled'], true)) {
+                $invoice = $r->tagihan_id ? Tagihan::whereKey($r->tagihan_id)->lockForUpdate()->first() : null;
+                if ($invoice && ((float) $invoice->total_dibayar > 0 || (float) $invoice->sponsor_paid > 0)) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Pengajuan sudah memiliki pembayaran terverifikasi. Proses penyelesaian/refund terlebih dahulu sebelum menolak atau membatalkan.',
+                    ]);
+                }
+
+                if ($r->room_contract_id) {
+                    $contract = RoomContract::whereKey($r->room_contract_id)->lockForUpdate()->first();
+                    if ($contract) {
+                        $remainingMembers = array_values(array_filter(
+                            $contract->members,
+                            fn (string $memberId): bool => $memberId !== $r->id,
+                        ));
+                        $contract->update([
+                            'members' => $remainingMembers,
+                            'occupants' => count($remainingMembers),
+                        ]);
+                    }
+                }
+
+                $r->update([
+                    'status' => $nextStatus,
+                    'allocation_status' => 'released',
+                    'reserved_room_id' => null,
+                    'room_contract_id' => null,
+                    'reservation_expires_at' => null,
+                    'reviewed_at' => now(),
+                    'reviewed_by' => $request->user()->id,
+                    'notes' => $notes ?? $r->notes,
+                ]);
+                $invoice?->update(['status' => TagihanStatus::Batal]);
+                RoomInvitation::where('residence_registration_id', $r->id)
+                    ->where('status', 'pending')
+                    ->update(['status' => 'cancelled', 'responded_at' => now()]);
+            } else {
+                $r->update([
+                    'status' => $nextStatus,
+                    'reviewed_at' => now(),
+                    'reviewed_by' => $request->user()->id,
+                    'notes' => $notes ?? $r->notes,
+                ]);
+                app(ResidenceWorkflow::class)->evaluate($r->fresh());
+            }
+
+            $r->statusHistories()->create([
+                'from_status' => $fromStatus,
+                'to_status' => $nextStatus,
+                'changed_by' => $request->user()->id,
+                'notes' => $notes,
+            ]);
+
+            AuditLogService::log($request->user(), 'residence_registration_status_updated', $r, ['status' => $fromStatus], [
+                'status' => $nextStatus,
+                'notes' => $notes,
+            ], $request);
+        });
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'message' => 'Status pengajuan berhasil diperbarui.',
         ]);
     }
 

@@ -19,7 +19,8 @@ it('nests master pages beneath one expandable Data Master parent and opens the a
     expect(html.indexOf('<summary')).toBeLessThan(
         html.indexOf('Submenu Data Master'),
     );
-    expect(html).toContain('Penugasan Fasilitator');
+    expect(html).toContain('Akun Internal');
+    expect(html).not.toContain('Penugasan Fasilitator');
 });
 
 it.each(['staff_admin', 'superadmin', 'admin_layanan', 'fasilitator'] as const)(
@@ -36,7 +37,7 @@ it.each(['staff_admin', 'superadmin', 'admin_layanan', 'fasilitator'] as const)(
                   : 'Dashboard';
         expect(html.indexOf(dashboard)).toBeGreaterThan(-1);
         expect(html.indexOf(dashboard)).toBeLessThan(
-            html.indexOf('Hunian Sementara'),
+            html.indexOf('Sewa Umum &amp; Summer Course'),
         );
     },
 );

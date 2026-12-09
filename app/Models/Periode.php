@@ -3,7 +3,12 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property Carbon|null $tanggal_mulai
+ * @property Carbon|null $tanggal_selesai
+ */
 class Periode extends BaseModel
 {
     protected $table = 'periode';

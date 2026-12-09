@@ -13,9 +13,11 @@ import {
     CreditCard,
     Download,
     Eye,
+    RefreshCw,
     ShieldAlert,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import ChangeRegistrationStatusModal from './ChangeRegistrationStatusModal';
 import {
     ActionForm,
     ConfirmCheckbox,
@@ -196,7 +198,13 @@ function DocumentReviewSection({
     };
 
     return (
-        <details className="border-base-300 rounded-lg border p-3" open>
+        <details
+            className="border-base-300 rounded-lg border p-3"
+            open={
+                requiredDocumentKinds.length > 0 ||
+                Boolean(r.can_review_documents)
+            }
+        >
             <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-medium">
                 <span>
                     Dokumen pendaftaran ({requiredDocumentKinds.length})
@@ -1593,6 +1601,16 @@ export default function RegistrationDetailCard({
     const [transferProofOpen, setTransferProofOpen] = useState(false);
     const [returnKeysOpen, setReturnKeysOpen] = useState(false);
     const [disburseOpen, setDisburseOpen] = useState(false);
+    const [statusModalOpen, setStatusModalOpen] = useState(false);
+
+    const canChangeStatus =
+        manager && !r.completed_at && !r.checked_in_at && !r.keys_returned_at;
+    const activeDecisions = r.decisions.filter(
+        (d) => d.status !== 'superseded',
+    );
+    const supersededDecisions = r.decisions.filter(
+        (d) => d.status === 'superseded',
+    );
 
     const latestDocuments = r.documents.filter(
         (d) =>
@@ -1672,30 +1690,49 @@ export default function RegistrationDetailCard({
         <WorkflowPanel
             title={`${r.student_profile.user.nama} · ${r.student_profile.user.nim_nip}`}
         >
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="badge badge-outline">
-                    {r.policy
-                        ? (CATEGORY_LABELS[r.policy.category] ??
-                          r.policy.category)
-                        : 'Pendaftaran historis'}
-                </span>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="badge badge-outline">
+                            {r.policy
+                                ? (CATEGORY_LABELS[r.policy.category] ??
+                                  r.policy.category)
+                                : 'Pendaftaran historis'}
+                        </span>
 
-                <StatusBadge status={statusBadgeValue} label={statusLabel} />
+                        <StatusBadge
+                            status={statusBadgeValue}
+                            label={statusLabel}
+                        />
 
-                {r.policy && (
-                    <span className="text-base-content/60 text-xs">
-                        Kebijakan v{r.policy.version}
-                    </span>
+                        {r.policy && (
+                            <span className="text-base-content/60 text-xs">
+                                Kebijakan v{r.policy.version}
+                            </span>
+                        )}
+                    </div>
+
+                    <p className="text-sm font-medium">
+                        {r.reserved_room
+                            ? `${r.reserved_room.lantai.gedung.nama_gedung} · Kamar ${r.reserved_room.nomor_kamar}`
+                            : r.is_kipk
+                              ? 'Menunggu alokasi kamar KIP-K'
+                              : 'Belum mendapat kamar'}
+                    </p>
+                </div>
+
+                {canChangeStatus && (
+                    <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setStatusModalOpen(true)}
+                    >
+                        <RefreshCw className="size-3.5" aria-hidden="true" />
+                        Ubah Status Pengajuan
+                    </Button>
                 )}
             </div>
-
-            <p className="text-sm font-medium">
-                {r.reserved_room
-                    ? `${r.reserved_room.lantai.gedung.nama_gedung} · Kamar ${r.reserved_room.nomor_kamar}`
-                    : r.is_kipk
-                      ? 'Menunggu alokasi kamar KIP-K'
-                      : 'Belum mendapat kamar'}
-            </p>
 
             {r.checkin_classification && (
                 <p className="text-base-content/75 text-sm">
@@ -1903,14 +1940,32 @@ export default function RegistrationDetailCard({
                 r.tagihan && (
                     <details
                         className="border-base-300 rounded-lg border p-3"
-                        open
+                        open={activeDecisions.some(
+                            (d) =>
+                                d.status === 'pending' ||
+                                Boolean(d.terms?.requires_configuration),
+                        )}
                     >
-                        <summary className="cursor-pointer font-medium">
-                            Keputusan pembiayaan ({r.decisions.length})
+                        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-medium">
+                            <span>
+                                Keputusan pembiayaan ({activeDecisions.length}{' '}
+                                aktif
+                                {supersededDecisions.length > 0
+                                    ? ` · ${supersededDecisions.length} riwayat`
+                                    : ''}
+                                )
+                            </span>
+                            {activeDecisions.some(
+                                (d) => d.status === 'pending',
+                            ) && (
+                                <span className="badge badge-warning badge-xs">
+                                    Perlu Tindakan
+                                </span>
+                            )}
                         </summary>
 
                         <div className="mt-3 space-y-4">
-                            {r.decisions.map((d) => (
+                            {activeDecisions.map((d) => (
                                 <div
                                     className="border-base-200 border-b pb-3 last:border-b-0"
                                     key={d.id}
@@ -1995,6 +2050,40 @@ export default function RegistrationDetailCard({
                                         )}
                                 </div>
                             ))}
+
+                            {supersededDecisions.length > 0 && (
+                                <details className="bg-base-200/40 border-base-300 rounded-lg border p-2.5 text-xs">
+                                    <summary className="text-base-content/70 cursor-pointer font-medium">
+                                        Lihat riwayat skema sebelumnya (
+                                        {supersededDecisions.length})
+                                    </summary>
+                                    <div className="mt-2 space-y-2">
+                                        {supersededDecisions.map((d) => (
+                                            <div
+                                                key={d.id}
+                                                className="border-base-300/70 flex flex-wrap items-center justify-between gap-2 border-b pb-1.5 last:border-b-0"
+                                            >
+                                                <div>
+                                                    <span className="font-medium">
+                                                        {DECISION_LABELS[
+                                                            d.kind
+                                                        ] ?? d.kind}
+                                                    </span>
+                                                    {d.reason && (
+                                                        <span className="text-base-content/65 ml-1.5">
+                                                            · {d.reason}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <StatusBadge
+                                                    status={d.status}
+                                                    label="Digantikan"
+                                                />
+                                            </div>
+                                        ))}
+                                    </div>
+                                </details>
+                            )}
                         </div>
                     </details>
                 )}
@@ -2283,6 +2372,12 @@ export default function RegistrationDetailCard({
                         <Field name="notes" label="Dasar konfirmasi" />
                     </ActionForm>
                 )}
+            {canChangeStatus && (
+                <ChangeRegistrationStatusModal
+                    registration={statusModalOpen ? r : null}
+                    onClose={() => setStatusModalOpen(false)}
+                />
+            )}
         </WorkflowPanel>
     );
 }

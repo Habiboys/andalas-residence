@@ -70,6 +70,8 @@ class PricingSettingsController extends Controller
                 'category' => $rate->category ?? ResidenceRate::DEFAULT_CATEGORY,
                 'tipe_kamar' => $rate->tipe_kamar,
                 'unit' => $rate->unit,
+                'unit_label' => $rate->unit_label,
+                'duration_days' => $rate->duration_days !== null ? (int) $rate->duration_days : null,
                 'amount' => (int) round((float) $rate->amount),
                 'room_amount' => $rate->room_amount !== null ? (int) round((float) $rate->room_amount) : null,
                 'student_amount' => $rate->student_amount !== null ? (int) round((float) $rate->student_amount) : null,
@@ -117,7 +119,9 @@ class PricingSettingsController extends Controller
             'gedung_id' => ['required', 'uuid', 'exists:gedung,id'],
             'category' => ['required', Rule::in([ResidenceRate::DEFAULT_CATEGORY, ...ResidencePolicyService::CATEGORIES])],
             'tipe_kamar' => ['required', Rule::exists('room_types', 'code')],
-            'unit' => ['required', Rule::in(ResidencePolicyService::RATE_UNITS)],
+            'unit' => ['required', 'string', 'regex:/^[a-z0-9_]{2,20}$/'],
+            'unit_label' => ['nullable', 'string', 'max:80'],
+            'duration_days' => ['nullable', 'integer', 'min:1', 'max:3650'],
             'amount' => ['required', 'integer', 'min:0'],
             'room_amount' => ['nullable', 'integer', 'min:0'],
             'student_amount' => ['nullable', 'integer', 'min:0'],
@@ -140,8 +144,15 @@ class PricingSettingsController extends Controller
         $facilities = $building->room_types !== null
             ? (collect($building->room_types)->firstWhere('type', $data['tipe_kamar'])['facilities'] ?? null)
             : null;
+        $isStandardUnit = in_array($data['unit'], ResidencePolicyService::RATE_UNITS, true);
+        $unitLabel = isset($data['unit_label']) && trim((string) $data['unit_label']) !== ''
+            ? trim((string) $data['unit_label'])
+            : ($isStandardUnit ? null : ucwords(str_replace('_', ' ', $data['unit'])));
+        $durationDays = isset($data['duration_days']) && $data['duration_days'] !== ''
+            ? (int) $data['duration_days']
+            : null;
 
-        DB::transaction(function () use ($request, $data, $facilities, $policyService): void {
+        DB::transaction(function () use ($request, $data, $facilities, $unitLabel, $durationDays, $policyService): void {
             $rate = ResidenceRate::updateOrCreate(
                 [
                     'gedung_id' => $data['gedung_id'],
@@ -150,6 +161,8 @@ class PricingSettingsController extends Controller
                     'unit' => $data['unit'],
                 ],
                 [
+                    'unit_label' => $unitLabel,
+                    'duration_days' => $durationDays,
                     'amount' => $data['amount'],
                     'room_amount' => $data['room_amount'] ?? null,
                     'student_amount' => $data['unit'] === 'day' ? ($data['student_amount'] ?? null) : null,

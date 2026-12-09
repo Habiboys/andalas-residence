@@ -8,12 +8,14 @@ import {
 } from 'lucide-react';
 import { useMemo } from 'react';
 import { formatRupiah } from '../lib/format';
+import { PublicStayRoomPicker } from './PublicStayRoomPicker';
 import { FormField, inputClass, selectClass } from './ui';
 
 export type PublicBookingRoom = {
     id: string;
     nomor_kamar: string;
     tipe_kamar: string;
+    type_name?: string;
     kapasitas: number;
     available_places: number;
     building_id: string;
@@ -22,6 +24,9 @@ export type PublicBookingRoom = {
     gender: string;
     capacity_unit?: string;
     floor_name: string;
+    foto?: string | null;
+    photos?: string[];
+    facilities?: string[];
     rates: Record<string, number>;
 };
 
@@ -39,12 +44,6 @@ const UNIT_LABELS: Record<string, string> = {
     month: 'Per Bulan',
     semester: 'Per 6 Bulan',
     year: 'Per Tahun',
-};
-
-const GENDER_LABELS: Record<string, string> = {
-    laki_laki: 'Putra',
-    perempuan: 'Putri',
-    campur: 'Campur',
 };
 
 function todayIso(): string {
@@ -66,6 +65,22 @@ function addDaysIso(days: number): string {
     return `${y}-${m}-${d}`;
 }
 
+export function estimateRoomCost(
+    room: PublicBookingRoom,
+    unit: string,
+    diffDays: number,
+    monthDays: number,
+): number {
+    const unitPrice = Number(room.rates[unit] ?? 0);
+    if (unitPrice <= 0) return 0;
+    if (unit === 'day') return unitPrice * diffDays;
+    if (unit === 'month') {
+        return unitPrice * Math.max(1, Math.ceil(diffDays / monthDays));
+    }
+
+    return unitPrice;
+}
+
 export function PublicStayBookingSection({
     catalog = {},
     supportPhone,
@@ -81,7 +96,7 @@ export function PublicStayBookingSection({
         no_hp: '',
         gender: 'laki_laki' as 'laki_laki' | 'perempuan',
         institution: '',
-        kamar_id: '',
+        kamar_ids: [] as string[],
         rate_unit: 'day',
         starts_at: todayIso(),
         ends_at: addDaysIso(1),
@@ -105,23 +120,28 @@ export function PublicStayBookingSection({
         [activeCatalog.rooms, form.data.gender],
     );
 
-    const selectedRoom = useMemo(
-        () => genderRooms.find((room) => room.id === form.data.kamar_id),
-        [genderRooms, form.data.kamar_id],
+    const selectedRooms = useMemo(
+        () =>
+            form.data.kamar_ids
+                .map((id) => genderRooms.find((room) => room.id === id))
+                .filter((room): room is PublicBookingRoom => Boolean(room)),
+        [genderRooms, form.data.kamar_ids],
     );
 
     const availableUnits = useMemo(() => {
-        if (!selectedRoom) {
-            return form.data.kind === 'summer_course'
+        const standard =
+            form.data.kind === 'summer_course'
                 ? ['day']
                 : ['day', 'month', 'semester', 'year'];
+        if (selectedRooms.length === 0) {
+            return standard;
         }
-        const units = ['day', 'month', 'semester', 'year'].filter(
-            (u) => Number(selectedRoom.rates[u] ?? 0) > 0,
+        const common = standard.filter((unit) =>
+            selectedRooms.every((room) => Number(room.rates[unit] ?? 0) > 0),
         );
 
-        return units.length > 0 ? units : ['day'];
-    }, [selectedRoom, form.data.kind]);
+        return common.length > 0 ? common : ['day'];
+    }, [selectedRooms, form.data.kind]);
 
     const effectiveUnit = availableUnits.includes(form.data.rate_unit)
         ? form.data.rate_unit
@@ -136,20 +156,34 @@ export function PublicStayBookingSection({
         return activeCatalog.day_basis === 'inclusive_days' ? raw + 1 : raw;
     }, [form.data.starts_at, form.data.ends_at, activeCatalog.day_basis]);
 
-    const estimatedTotal = useMemo(() => {
-        if (!selectedRoom) return 0;
-        const unitPrice = Number(selectedRoom.rates[effectiveUnit] ?? 0);
-        if (unitPrice <= 0) return 0;
-        if (effectiveUnit === 'day') return unitPrice * diffDays;
-        if (effectiveUnit === 'month') {
-            return (
-                unitPrice *
-                Math.max(1, Math.ceil(diffDays / activeCatalog.month_days))
-            );
-        }
+    const estimatedTotal = useMemo(
+        () =>
+            selectedRooms.reduce(
+                (sum, room) =>
+                    sum +
+                    estimateRoomCost(
+                        room,
+                        effectiveUnit,
+                        diffDays,
+                        activeCatalog.month_days,
+                    ),
+                0,
+            ),
+        [selectedRooms, effectiveUnit, diffDays, activeCatalog.month_days],
+    );
 
-        return unitPrice;
-    }, [selectedRoom, effectiveUnit, diffDays, activeCatalog.month_days]);
+    const toggleRoom = (roomId: string) => {
+        form.setData((prev) => {
+            const exists = prev.kamar_ids.includes(roomId);
+            const nextIds = exists
+                ? prev.kamar_ids.filter((id) => id !== roomId)
+                : [...prev.kamar_ids, roomId];
+            return {
+                ...prev,
+                kamar_ids: nextIds,
+            };
+        });
+    };
 
     const cleanPhone = (supportPhone || '0811-6699634').trim();
     const waDigits = cleanPhone.replace(/[^0-9]/g, '').replace(/^0/, '62');
@@ -161,6 +195,7 @@ export function PublicStayBookingSection({
         event.preventDefault();
         form.transform((data) => ({
             ...data,
+            kamar_id: data.kamar_ids[0] ?? '',
             rate_unit: effectiveUnit,
         }));
         form.post('/pengajuan-hunian', {
@@ -182,9 +217,10 @@ export function PublicStayBookingSection({
                         Pengajuan Sewa Umum &amp; Summer Course
                     </h2>
                     <p className="text-muted mt-3 text-sm leading-6 md:text-base">
-                        Pilih kategori hunian, tentukan tanggal menginap dan
-                        kamar yang tersedia. Sistem langsung menahan kamar Anda
-                        dan menerbitkan rincian tagihan secara otomatis.
+                        Pilih kategori hunian, tentukan tanggal menginap, lalu
+                        pilih satu atau beberapa kamar kosong yang tersedia.
+                        Sistem langsung menahan kamar Anda dan menerbitkan
+                        rincian tagihan secara otomatis.
                     </p>
                 </div>
 
@@ -195,7 +231,7 @@ export function PublicStayBookingSection({
                             form.setData((prev) => ({
                                 ...prev,
                                 kind: 'non_student',
-                                kamar_id: '',
+                                kamar_ids: [],
                                 rate_unit: 'day',
                             }))
                         }
@@ -213,7 +249,7 @@ export function PublicStayBookingSection({
                             form.setData((prev) => ({
                                 ...prev,
                                 kind: 'summer_course',
-                                kamar_id: '',
+                                kamar_ids: [],
                                 rate_unit: 'day',
                             }))
                         }
@@ -239,14 +275,12 @@ export function PublicStayBookingSection({
                                         {form.data.kind === 'summer_course'
                                             ? 'Summer Course'
                                             : 'Sewa Umum / Harian'}{' '}
-                                        sedang belum dibuka atau kamar penuh.
+                                        sedang belum dibuka atau belum ada kamar
+                                        kosong tersedia.
                                     </p>
                                     <p className="text-muted mt-1 leading-6">
-                                        Pengelola perlu membuka kebijakan jalur
-                                        ini beserta ketersediaan kamar pada
-                                        portal admin. Untuk kebutuhan mendesak
-                                        atau rombongan kegiatan, silakan hubungi
-                                        pengelola via{' '}
+                                        Untuk kebutuhan mendesak atau rombongan
+                                        kegiatan, silakan hubungi pengelola via{' '}
                                         <a
                                             href={`https://wa.me/${waDigits}`}
                                             target="_blank"
@@ -317,7 +351,7 @@ export function PublicStayBookingSection({
                                                 gender: e.target.value as
                                                     | 'laki_laki'
                                                     | 'perempuan',
-                                                kamar_id: '',
+                                                kamar_ids: [],
                                             }))
                                         }
                                     >
@@ -428,115 +462,91 @@ export function PublicStayBookingSection({
                                     />
                                 </FormField>
                                 <FormField
-                                    label="Pilih Kamar Tersedia"
-                                    error={form.errors.kamar_id}
+                                    label="Satuan Tarif"
+                                    error={form.errors.rate_unit}
                                 >
                                     <select
-                                        required
+                                        aria-label="Satuan tarif"
                                         className={selectClass}
-                                        value={form.data.kamar_id}
-                                        onChange={(e) => {
-                                            const nextId = e.target.value;
-                                            const chosen = genderRooms.find(
-                                                (r) => r.id === nextId,
-                                            );
-                                            const firstUnit = chosen
-                                                ? ([
-                                                      'day',
-                                                      'month',
-                                                      'semester',
-                                                      'year',
-                                                  ].find(
-                                                      (u) =>
-                                                          Number(
-                                                              chosen.rates[u] ??
-                                                                  0,
-                                                          ) > 0,
-                                                  ) ?? 'day')
-                                                : 'day';
-                                            form.setData((prev) => ({
-                                                ...prev,
-                                                kamar_id: nextId,
-                                                rate_unit: firstUnit,
-                                            }));
-                                        }}
+                                        value={effectiveUnit}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'rate_unit',
+                                                e.target.value,
+                                            )
+                                        }
                                     >
-                                        <option value="">
-                                            {genderRooms.length > 0
-                                                ? `Pilih kamar (${genderRooms.length} tersedia)`
-                                                : 'Tidak ada kamar sesuai gender'}
-                                        </option>
-                                        {genderRooms.map((room) => (
-                                            <option
-                                                key={room.id}
-                                                value={room.id}
-                                            >
-                                                {room.building_name} · Kamar{' '}
-                                                {room.nomor_kamar} (
-                                                {room.tipe_kamar.replace(
-                                                    /_/g,
-                                                    ' ',
-                                                )}{' '}
-                                                ·{' '}
-                                                {GENDER_LABELS[room.gender] ??
-                                                    room.gender}{' '}
-                                                ·{' '}
-                                                {room.capacity_unit ===
-                                                'keluarga'
-                                                    ? 'maks. 1 keluarga'
-                                                    : `sisa ${room.available_places} slot`}
-                                                )
+                                        {availableUnits.map((unit) => (
+                                            <option key={unit} value={unit}>
+                                                {UNIT_LABELS[unit] ?? unit}
                                             </option>
                                         ))}
                                     </select>
                                 </FormField>
                             </div>
 
-                            {selectedRoom && (
-                                <div className="border-primary/30 bg-primary/5 flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4">
-                                    <div className="space-y-1 text-sm">
+                            {/* Visual Multi-Room Picker */}
+                            <div className="border-base-200 border-t pt-5">
+                                <PublicStayRoomPicker
+                                    rooms={genderRooms}
+                                    selectedRoomIds={form.data.kamar_ids}
+                                    onToggleRoom={toggleRoom}
+                                    onClearAll={() =>
+                                        form.setData('kamar_ids', [])
+                                    }
+                                    rateUnit={effectiveUnit}
+                                    error={
+                                        form.errors.kamar_ids ||
+                                        (
+                                            form.errors as Record<
+                                                string,
+                                                string | undefined
+                                            >
+                                        ).kamar_id
+                                    }
+                                />
+                            </div>
+
+                            {selectedRooms.length > 0 && (
+                                <div className="border-primary/30 bg-primary/5 flex flex-wrap items-start justify-between gap-4 rounded-xl border p-4">
+                                    <div className="space-y-1.5 text-sm">
                                         <p className="flex items-center gap-2 font-semibold">
                                             <BedDouble className="text-primary size-4" />
-                                            {selectedRoom.building_name} · Kamar{' '}
-                                            {selectedRoom.nomor_kamar} (
-                                            {selectedRoom.floor_name})
+                                            Ringkasan {selectedRooms.length}{' '}
+                                            Kamar Dipilih
                                         </p>
-                                        <p className="text-muted flex items-center gap-2 text-xs">
+                                        <ul className="text-base-content/80 space-y-0.5 pl-6 text-xs">
+                                            {selectedRooms.map((room) => (
+                                                <li key={room.id}>
+                                                    <strong>
+                                                        {room.building_name} ·
+                                                        Kamar {room.nomor_kamar}
+                                                    </strong>{' '}
+                                                    ({room.floor_name}) —{' '}
+                                                    {formatRupiah(
+                                                        estimateRoomCost(
+                                                            room,
+                                                            effectiveUnit,
+                                                            diffDays,
+                                                            activeCatalog.month_days,
+                                                        ),
+                                                    )}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                        <p className="text-muted flex items-center gap-2 pt-1 text-xs">
                                             <CalendarDays className="size-3.5" />
                                             Durasi: {diffDays} hari · Satuan:{' '}
-                                            <select
-                                                aria-label="Satuan tarif"
-                                                className="select select-bordered select-xs ml-1 inline-block w-auto"
-                                                value={effectiveUnit}
-                                                onChange={(e) =>
-                                                    form.setData(
-                                                        'rate_unit',
-                                                        e.target.value,
-                                                    )
-                                                }
-                                            >
-                                                {availableUnits.map((unit) => (
-                                                    <option
-                                                        key={unit}
-                                                        value={unit}
-                                                    >
-                                                        {UNIT_LABELS[unit] ??
-                                                            unit}{' '}
-                                                        (
-                                                        {formatRupiah(
-                                                            selectedRoom.rates[
-                                                                unit
-                                                            ] ?? 0,
-                                                        )}
-                                                        )
-                                                    </option>
-                                                ))}
-                                            </select>
+                                            <strong>
+                                                {UNIT_LABELS[effectiveUnit] ??
+                                                    effectiveUnit}
+                                            </strong>
                                         </p>
                                     </div>
                                     <div className="text-right">
                                         <p className="text-muted text-xs">
-                                            Estimasi Total Tagihan
+                                            Estimasi Total Tagihan (
+                                            {selectedRooms.length} kamar)
                                         </p>
                                         <p className="text-primary text-2xl font-bold">
                                             {formatRupiah(estimatedTotal)}
@@ -548,19 +558,22 @@ export function PublicStayBookingSection({
                             <div className="flex flex-wrap items-center justify-between gap-4">
                                 <p className="text-muted flex items-center gap-1.5 text-xs">
                                     <CheckCircle2 className="text-primary size-4 shrink-0" />
-                                    Kamar langsung ditahan sementara dan tagihan
-                                    terbit otomatis setelah dikirim.
+                                    Semua kamar terpilih langsung ditahan
+                                    sementara dan tagihan terbit otomatis.
                                 </p>
                                 <button
                                     type="submit"
                                     disabled={
-                                        form.processing || !form.data.kamar_id
+                                        form.processing ||
+                                        selectedRooms.length === 0
                                     }
                                     className="btn btn-primary"
                                 >
                                     {form.processing
                                         ? 'Memproses pemesanan...'
-                                        : 'Pesan Kamar & Terbitkan Tagihan'}
+                                        : selectedRooms.length > 1
+                                          ? `Pesan ${selectedRooms.length} Kamar & Terbitkan Tagihan`
+                                          : 'Pesan Kamar & Terbitkan Tagihan'}
                                 </button>
                             </div>
                         </form>

@@ -22,9 +22,11 @@ class PublishResidencePolicyRequest extends FormRequest
                 ResidencePolicyService::isDocumentExemptCategory($category) => [],
                 default => ['ktp'],
             };
+            $defaultAlwaysOpen = ResidencePolicyService::isAlwaysOpenCategory($category);
             $this->merge([
                 'settings' => [
-                    'open' => ResidencePolicyService::isAlwaysOpenCategory($category) ? true : $this->boolean('open'),
+                    'open' => $defaultAlwaysOpen ? true : $this->boolean('open'),
+                    'always_open' => $defaultAlwaysOpen,
                     'documents' => $defaultDocs,
                     'agreement_clauses' => ResidencePolicyService::defaultAgreementClauses($category),
                     'month_days' => 30,
@@ -39,8 +41,14 @@ class PublishResidencePolicyRequest extends FormRequest
 
         if (is_array($this->input('settings'))) {
             $settings = $this->input('settings');
-            if (ResidencePolicyService::isAlwaysOpenCategory($category)) {
+            $effectiveAlwaysOpen = ResidencePolicyService::isAlwaysOpenCategory($category)
+                || filter_var($settings['always_open'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            if ($effectiveAlwaysOpen) {
+                $settings['always_open'] = true;
+                $settings['open'] = true;
                 $settings['registration_deadline'] = null;
+            } elseif (array_key_exists('always_open', $settings)) {
+                $settings['always_open'] = false;
             }
             if (ResidencePolicyService::isDocumentExemptCategory($category)) {
                 $settings['documents'] = [];
@@ -65,8 +73,9 @@ class PublishResidencePolicyRequest extends FormRequest
     {
         return [
             'category' => ['required', Rule::in(ResidencePolicyService::CATEGORIES)],
-            'settings' => ['required', 'array:open,documents,agreement_clauses,building_ids,month_days,day_basis,monthly_allowed,registration_deadline'],
+            'settings' => ['required', 'array:open,always_open,documents,agreement_clauses,building_ids,month_days,day_basis,monthly_allowed,registration_deadline'],
             'settings.open' => ['required', 'boolean'],
+            'settings.always_open' => ['sometimes', 'boolean'],
             'settings.documents' => ['present', 'array'],
             'settings.documents.*' => ['required', 'string', 'regex:/^[a-z0-9_]{1,80}$/', 'distinct'],
             'settings.agreement_clauses' => ['sometimes', 'array'],
@@ -85,6 +94,8 @@ class PublishResidencePolicyRequest extends FormRequest
     {
         return [function ($validator): void {
             $category = (string) $this->input('category');
+            $effectiveAlwaysOpen = ResidencePolicyService::isAlwaysOpenCategory($category)
+                || $this->boolean('settings.always_open');
             if ($validator->errors()->isEmpty()
                 && $category === 'local_kipk'
                 && $this->has('settings.agreement_clauses')
@@ -92,7 +103,7 @@ class PublishResidencePolicyRequest extends FormRequest
                 $validator->errors()->add('settings.agreement_clauses', 'KIP-K wajib memiliki minimal satu butir pernyataan perjanjian.');
             }
             $deadline = $this->input('settings.registration_deadline');
-            if ($validator->errors()->isEmpty() && ! ResidencePolicyService::isAlwaysOpenCategory($category) && $this->boolean('settings.open') && ! empty($deadline)
+            if ($validator->errors()->isEmpty() && ! $effectiveAlwaysOpen && $this->boolean('settings.open') && ! empty($deadline)
                 && app(ResidencePolicyService::class)->parseDeadline((string) $deadline)?->isPast()) {
                 $validator->errors()->add('settings.registration_deadline', 'Batas waktu pendaftaran jalur ini harus di masa mendatang.');
             }

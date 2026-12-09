@@ -1,11 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
-import { router, Link } from '@inertiajs/react';
-import { show as roomShow } from '@/routes/andalas/kamar';
+import { Link } from '@inertiajs/react';
+import {
+    Building2,
+    CheckCircle2,
+    DoorOpen,
+    Layers,
+    Search,
+    Users,
+    Wrench,
+} from 'lucide-react';
 import { show as buildingShow } from '@/routes/andalas/gedung';
 import { show as floorShow } from '@/routes/andalas/lantai';
 import { PageHeader, Card, inputClass } from '../../components/ui';
 import {
     RoomGridMap,
+    RoomQuickActionModal,
     type RoomGridItem,
 } from '../../components/organisms/RoomGridMap';
 
@@ -21,12 +30,29 @@ type Gedung = {
     }>;
 };
 
-export default function PemetaanKamar({ gedung = [] }: { gedung?: Gedung[] }) {
-    const [selectedGedung, setSelectedGedung] = useState('');
-    const [selectedLantai, setSelectedLantai] = useState('');
-    const [highlightFilter, setHighlightFilter] = useState<
-        'all' | 'checkout' | 'damage'
-    >('all');
+type QuickFilter =
+    | 'all'
+    | 'kosong'
+    | 'terisi_sebagian'
+    | 'penuh'
+    | 'maintenance'
+    | 'checkout'
+    | 'damage';
+
+export default function PemetaanKamar({
+    gedung = [],
+    can_update_room_status = false,
+}: {
+    gedung?: Gedung[];
+    can_update_room_status?: boolean;
+}) {
+    const [selectedGedung, setSelectedGedung] = useState(gedung[0]?.id ?? '');
+    const [selectedLantai, setSelectedLantai] = useState(
+        gedung[0]?.lantai?.[0]?.id ?? '',
+    );
+    const [quickFilter, setQuickFilter] = useState<QuickFilter>('all');
+    const [roomQuery, setRoomQuery] = useState('');
+    const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
 
     useEffect(() => {
         if (gedung?.length && !selectedGedung) {
@@ -35,46 +61,149 @@ export default function PemetaanKamar({ gedung = [] }: { gedung?: Gedung[] }) {
         }
     }, [gedung, selectedGedung]);
 
-    const lantaiForGedung = useMemo(
-        () => gedung?.find((g) => g.id === selectedGedung)?.lantai ?? [],
+    const activeBuilding = useMemo(
+        () => gedung.find((g) => g.id === selectedGedung) ?? gedung[0],
         [gedung, selectedGedung],
     );
 
+    const lantaiForGedung = useMemo(
+        () => activeBuilding?.lantai ?? [],
+        [activeBuilding],
+    );
+
     const floorRooms = useMemo(() => {
-        const lantai = lantaiForGedung.find((l) => l.id === selectedLantai);
+        const lantai =
+            lantaiForGedung.find((l) => l.id === selectedLantai) ??
+            lantaiForGedung[0];
         return (lantai?.kamar ?? []).map((k) => ({
             ...k,
             okupansi: k.penempatan_kamar?.length ?? 0,
         }));
     }, [lantaiForGedung, selectedLantai]);
 
+    const activeRoom = useMemo(
+        () => floorRooms.find((r) => r.id === selectedRoomId) ?? null,
+        [floorRooms, selectedRoomId],
+    );
+
+    const stats = useMemo(() => {
+        const kosong = floorRooms.filter((k) => k.status === 'kosong').length;
+        const sebagian = floorRooms.filter(
+            (k) => k.status === 'terisi_sebagian',
+        ).length;
+        const penuh = floorRooms.filter((k) => k.status === 'penuh').length;
+        const maintenance = floorRooms.filter(
+            (k) => k.status === 'maintenance',
+        ).length;
+        const checkout = floorRooms.filter(
+            (k) =>
+                k.needs_go_inspection || (k.pending_checkout_count ?? 0) > 0,
+        ).length;
+        const damage = floorRooms.filter(
+            (k) => (k.open_damage_count ?? 0) > 0,
+        ).length;
+        const totalBeds = floorRooms.reduce(
+            (sum, k) => sum + (k.kapasitas || 0),
+            0,
+        );
+        const occupiedBeds = floorRooms.reduce(
+            (sum, k) => sum + (k.okupansi ?? 0),
+            0,
+        );
+        const occupancyPct =
+            totalBeds > 0 ? Math.round((occupiedBeds / totalBeds) * 100) : 0;
+
+        return {
+            kosong,
+            sebagian,
+            penuh,
+            maintenance,
+            checkout,
+            damage,
+            totalBeds,
+            occupiedBeds,
+            occupancyPct,
+        };
+    }, [floorRooms]);
+
     const filteredKamar = useMemo(() => {
-        if (highlightFilter === 'checkout') {
-            return floorRooms.filter(
-                (k) =>
-                    k.needs_go_inspection ||
-                    (k.pending_checkout_count ?? 0) > 0,
-            );
-        }
-        if (highlightFilter === 'damage') {
-            return floorRooms.filter((k) => (k.open_damage_count ?? 0) > 0);
-        }
-        return floorRooms;
-    }, [floorRooms, highlightFilter]);
+        const query = roomQuery.trim().toLowerCase();
+        return floorRooms.filter((k) => {
+            if (
+                query !== '' &&
+                !k.nomor_kamar.toLowerCase().includes(query) &&
+                !(k.tipe_kamar ?? '').toLowerCase().includes(query)
+            ) {
+                return false;
+            }
+            if (quickFilter === 'checkout') {
+                return (
+                    Boolean(k.needs_go_inspection) ||
+                    (k.pending_checkout_count ?? 0) > 0
+                );
+            }
+            if (quickFilter === 'damage') {
+                return (k.open_damage_count ?? 0) > 0;
+            }
+            if (
+                quickFilter === 'kosong' ||
+                quickFilter === 'terisi_sebagian' ||
+                quickFilter === 'penuh' ||
+                quickFilter === 'maintenance'
+            ) {
+                return k.status === quickFilter;
+            }
+            return true;
+        });
+    }, [floorRooms, quickFilter, roomQuery]);
+
+    function toggleStatusFilter(target: QuickFilter) {
+        setQuickFilter((current) => (current === target ? 'all' : target));
+    }
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-5">
             <PageHeader
                 title="Pemetaan Kamar"
-                subtitle="Visualisasi status dan detail kamar per gedung dan lantai"
+                subtitle={
+                    can_update_room_status
+                        ? 'Pantau okupansi tiap kamar dan klik kartu kamar untuk melihat penghuni atau mengubah status perbaikan (maintenance).'
+                        : 'Visualisasi status dan okupansi kamar per gedung dan lantai.'
+                }
+                actions={
+                    <div className="flex flex-wrap items-center gap-2">
+                        {selectedGedung && (
+                            <Link
+                                className="btn btn-outline btn-sm gap-1.5"
+                                href={buildingShow.url(selectedGedung)}
+                            >
+                                <Building2 className="size-4" />
+                                Detail Gedung
+                            </Link>
+                        )}
+                        {selectedLantai && (
+                            <Link
+                                className="btn btn-outline btn-sm gap-1.5"
+                                href={floorShow.url(selectedLantai)}
+                            >
+                                <Layers className="size-4" />
+                                Detail Lantai
+                            </Link>
+                        )}
+                    </div>
+                }
             />
 
-            <Card className="p-4">
-                <div className="flex flex-wrap gap-4">
-                    <div className="flex items-center gap-2">
-                        <label className="text-sm font-medium">Gedung:</label>
+            {/* Building & Floor Selector Bar */}
+            <Card className="space-y-4 p-4 md:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex flex-wrap items-center gap-3">
+                        <label className="text-base-content/70 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide">
+                            <Building2 className="text-primary size-4" />
+                            Gedung
+                        </label>
                         <select
-                            className={inputClass}
+                            className={`${inputClass} w-auto min-w-[220px] font-medium`}
                             value={selectedGedung}
                             onChange={(e) => {
                                 setSelectedGedung(e.target.value);
@@ -82,6 +211,7 @@ export default function PemetaanKamar({ gedung = [] }: { gedung?: Gedung[] }) {
                                     (g) => g.id === e.target.value,
                                 )?.lantai?.[0];
                                 setSelectedLantai(first?.id ?? '');
+                                setQuickFilter('all');
                             }}
                         >
                             {(gedung ?? []).map((g) => (
@@ -91,132 +221,211 @@ export default function PemetaanKamar({ gedung = [] }: { gedung?: Gedung[] }) {
                             ))}
                         </select>
                     </div>
-                    <div className="flex items-center gap-2">
-                        <label className="text-sm font-medium">Lantai:</label>
-                        <select
-                            className={inputClass}
-                            value={selectedLantai}
-                            onChange={(e) => setSelectedLantai(e.target.value)}
-                        >
-                            {lantaiForGedung.map((l) => (
-                                <option key={l.id} value={l.id}>
-                                    {l.nama_lantai ??
-                                        `Lantai ${l.nomor_lantai}`}
-                                </option>
-                            ))}
-                        </select>
+
+                    <div className="flex items-center gap-3">
+                        <div className="text-right text-xs">
+                            <p className="text-base-content/60">
+                                Okupansi Lantai Ini
+                            </p>
+                            <p className="font-semibold">
+                                {stats.occupiedBeds}/{stats.totalBeds} tempat (
+                                {stats.occupancyPct}%)
+                            </p>
+                        </div>
+                        <div className="bg-base-300 h-2 w-24 overflow-hidden rounded-full">
+                            <div
+                                className="bg-primary h-full rounded-full transition-all"
+                                style={{ width: `${stats.occupancyPct}%` }}
+                            />
+                        </div>
                     </div>
                 </div>
+
+                {/* Floor Pills */}
+                {lantaiForGedung.length > 0 && (
+                    <div className="border-base-200 flex flex-wrap items-center gap-2 border-t pt-3">
+                        <span className="text-base-content/60 mr-1 text-xs font-medium">
+                            Lantai:
+                        </span>
+                        {lantaiForGedung.map((l) => {
+                            const active =
+                                (selectedLantai || lantaiForGedung[0]?.id) ===
+                                l.id;
+                            return (
+                                <button
+                                    key={l.id}
+                                    type="button"
+                                    onClick={() => {
+                                        setSelectedLantai(l.id);
+                                        setQuickFilter('all');
+                                    }}
+                                    className={`btn btn-xs rounded-full px-3 ${
+                                        active
+                                            ? 'btn-primary'
+                                            : 'btn-ghost border-base-300 border'
+                                    }`}
+                                >
+                                    {l.nama_lantai ?? `Lantai ${l.nomor_lantai}`}
+                                    <span className="opacity-70">
+                                        ({l.kamar?.length ?? 0})
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
             </Card>
 
-            <Card className="p-5">
-                <div className="mb-4 flex flex-wrap gap-4 text-sm">
-                    {selectedGedung && (
-                        <Link
-                            className="link link-primary"
-                            href={buildingShow.url(selectedGedung)}
-                        >
-                            Detail gedung
-                        </Link>
-                    )}
-                    {selectedLantai && (
-                        <Link
-                            className="link link-primary"
-                            href={floorShow.url(selectedLantai)}
-                        >
-                            Detail lantai
-                        </Link>
-                    )}
-                </div>
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <div className="flex flex-wrap items-center gap-3">
-                        <span className="inline-flex items-center gap-1.5">
-                            <span className="border-success bg-success/15 inline-block size-3 rounded border" />
-                            Kosong (
-                            {
-                                filteredKamar.filter(
-                                    (k) => k.status === 'kosong',
-                                ).length
-                            }
-                            )
-                        </span>
-                        <span className="inline-flex items-center gap-1.5">
-                            <span className="border-warning bg-warning/15 inline-block size-3 rounded border" />
-                            Terisi sebagian (
-                            {
-                                filteredKamar.filter(
-                                    (k) => k.status === 'terisi_sebagian',
-                                ).length
-                            }
-                            )
-                        </span>
-                        <span className="inline-flex items-center gap-1.5">
-                            <span className="border-error bg-error/15 inline-block size-3 rounded border" />
-                            Penuh (
-                            {
-                                filteredKamar.filter(
-                                    (k) => k.status === 'penuh',
-                                ).length
-                            }
-                            )
-                        </span>
-                        <span className="inline-flex items-center gap-1.5">
-                            <span className="border-base-300 bg-base-200 inline-block size-3 rounded border" />
-                            Maintenance (
-                            {
-                                filteredKamar.filter(
-                                    (k) => k.status === 'maintenance',
-                                ).length
-                            }
-                            )
-                        </span>
+            {/* Interactive KPI Status Strip */}
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <button
+                    type="button"
+                    onClick={() => toggleStatusFilter('kosong')}
+                    className={`bg-base-100 flex items-center gap-3.5 rounded-2xl border p-4 text-left shadow-xs transition-all hover:shadow-sm ${
+                        quickFilter === 'kosong'
+                            ? 'border-success ring-success/20 ring-2'
+                            : 'border-base-300'
+                    }`}
+                >
+                    <div className="bg-success/15 text-success flex size-11 shrink-0 items-center justify-center rounded-xl">
+                        <DoorOpen className="size-5" />
                     </div>
-                    <span className="text-muted">
-                        Total: {filteredKamar.length} kamar
-                    </span>
+                    <div>
+                        <p className="text-base-content/60 text-xs font-medium uppercase">
+                            Kosong
+                        </p>
+                        <p className="text-success text-2xl font-bold">
+                            {stats.kosong}
+                        </p>
+                    </div>
+                </button>
+                <button
+                    type="button"
+                    onClick={() => toggleStatusFilter('terisi_sebagian')}
+                    className={`bg-base-100 flex items-center gap-3.5 rounded-2xl border p-4 text-left shadow-xs transition-all hover:shadow-sm ${
+                        quickFilter === 'terisi_sebagian'
+                            ? 'border-warning ring-warning/20 ring-2'
+                            : 'border-base-300'
+                    }`}
+                >
+                    <div className="bg-warning/15 text-warning flex size-11 shrink-0 items-center justify-center rounded-xl">
+                        <Users className="size-5" />
+                    </div>
+                    <div>
+                        <p className="text-base-content/60 text-xs font-medium uppercase">
+                            Terisi Sebagian
+                        </p>
+                        <p className="text-warning text-2xl font-bold">
+                            {stats.sebagian}
+                        </p>
+                    </div>
+                </button>
+                <button
+                    type="button"
+                    onClick={() => toggleStatusFilter('penuh')}
+                    className={`bg-base-100 flex items-center gap-3.5 rounded-2xl border p-4 text-left shadow-xs transition-all hover:shadow-sm ${
+                        quickFilter === 'penuh'
+                            ? 'border-error ring-error/20 ring-2'
+                            : 'border-base-300'
+                    }`}
+                >
+                    <div className="bg-error/15 text-error flex size-11 shrink-0 items-center justify-center rounded-xl">
+                        <CheckCircle2 className="size-5" />
+                    </div>
+                    <div>
+                        <p className="text-base-content/60 text-xs font-medium uppercase">
+                            Penuh
+                        </p>
+                        <p className="text-error text-2xl font-bold">
+                            {stats.penuh}
+                        </p>
+                    </div>
+                </button>
+                <button
+                    type="button"
+                    onClick={() => toggleStatusFilter('maintenance')}
+                    className={`bg-base-100 flex items-center gap-3.5 rounded-2xl border p-4 text-left shadow-xs transition-all hover:shadow-sm ${
+                        quickFilter === 'maintenance'
+                            ? 'border-neutral ring-neutral/20 ring-2'
+                            : 'border-base-300'
+                    }`}
+                >
+                    <div className="bg-base-200 text-base-content/70 flex size-11 shrink-0 items-center justify-center rounded-xl">
+                        <Wrench className="size-5" />
+                    </div>
+                    <div>
+                        <p className="text-base-content/60 text-xs font-medium uppercase">
+                            Maintenance
+                        </p>
+                        <p className="text-base-content text-2xl font-bold">
+                            {stats.maintenance}
+                        </p>
+                    </div>
+                </button>
+            </div>
+
+            {/* Room Grid Card */}
+            <Card className="space-y-4 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <button
+                            type="button"
+                            onClick={() => setQuickFilter('all')}
+                            className={`btn btn-xs rounded-full ${
+                                quickFilter === 'all'
+                                    ? 'btn-primary'
+                                    : 'btn-outline'
+                            }`}
+                        >
+                            Semua ({floorRooms.length})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setQuickFilter('checkout')}
+                            className={`btn btn-xs rounded-full ${
+                                quickFilter === 'checkout'
+                                    ? 'btn-warning'
+                                    : 'btn-outline'
+                            }`}
+                        >
+                            Perlu Cek GO / Checkout ({stats.checkout})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setQuickFilter('damage')}
+                            className={`btn btn-xs rounded-full ${
+                                quickFilter === 'damage'
+                                    ? 'btn-error'
+                                    : 'btn-outline'
+                            }`}
+                        >
+                            Ada Kerusakan Aktif ({stats.damage})
+                        </button>
+                    </div>
+
+                    <div className="relative w-full sm:w-56">
+                        <Search className="text-base-content/45 pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2" />
+                        <input
+                            type="search"
+                            value={roomQuery}
+                            onChange={(e) => setRoomQuery(e.target.value)}
+                            placeholder="Cari nomor kamar..."
+                            className="input input-bordered input-sm w-full pl-8"
+                        />
+                    </div>
                 </div>
-                <div className="mb-4 flex flex-wrap gap-2 text-xs">
-                    <button
-                        type="button"
-                        onClick={() => setHighlightFilter('all')}
-                        className={`btn btn-xs ${highlightFilter === 'all' ? 'btn-primary' : 'btn-outline'}`}
-                    >
-                        Semua ({floorRooms.length})
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setHighlightFilter('checkout')}
-                        className={`btn btn-xs ${highlightFilter === 'checkout' ? 'btn-warning' : 'btn-outline'}`}
-                    >
-                        Perlu Cek GO / Checkout (
-                        {
-                            floorRooms.filter(
-                                (k) =>
-                                    k.needs_go_inspection ||
-                                    (k.pending_checkout_count ?? 0) > 0,
-                            ).length
-                        }
-                        )
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setHighlightFilter('damage')}
-                        className={`btn btn-xs ${highlightFilter === 'damage' ? 'btn-error' : 'btn-outline'}`}
-                    >
-                        Ada Kerusakan Aktif (
-                        {
-                            floorRooms.filter(
-                                (k) => (k.open_damage_count ?? 0) > 0,
-                            ).length
-                        }
-                        )
-                    </button>
-                </div>
+
                 <RoomGridMap
                     rooms={filteredKamar}
-                    onSelect={(room) => router.visit(roomShow.url(room.id))}
+                    onSelect={(room) => setSelectedRoomId(room.id)}
                 />
             </Card>
+
+            <RoomQuickActionModal
+                room={activeRoom}
+                canUpdateStatus={can_update_room_status}
+                onClose={() => setSelectedRoomId(null)}
+            />
         </div>
     );
 }

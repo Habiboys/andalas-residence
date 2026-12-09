@@ -37,6 +37,16 @@ type BookingData = {
         gedung: string;
         lantai: string;
     } | null;
+    rooms?: Array<{
+        id?: string;
+        nomor_kamar: string;
+        tipe_kamar: string;
+        gedung: string;
+        lantai: string;
+        allocation_status?: string;
+        invoice_nomor?: string | null;
+        invoice_total?: number;
+    }>;
     invoice: {
         id: string;
         nomor: string;
@@ -178,8 +188,38 @@ export default function PengajuanHunianStatus({
                             <div className="space-y-2 text-sm">
                                 <p className="text-muted text-xs font-semibold uppercase">
                                     Kamar Direservasi
+                                    {(booking.rooms?.length ?? 0) > 1
+                                        ? ` (${booking.rooms?.length} Kamar)`
+                                        : ''}
                                 </p>
-                                {booking.room ? (
+                                {booking.rooms && booking.rooms.length > 0 ? (
+                                    <div className="space-y-2">
+                                        {booking.rooms.map((rm, idx) => (
+                                            <div
+                                                key={rm.id ?? `${rm.nomor_kamar}-${idx}`}
+                                                className="border-base-200 rounded-lg border p-2.5"
+                                            >
+                                                <p className="flex items-center gap-2 font-bold">
+                                                    <BedDouble className="text-primary size-4 shrink-0" />
+                                                    <span>
+                                                        {rm.gedung} · Kamar{' '}
+                                                        {rm.nomor_kamar}
+                                                    </span>
+                                                </p>
+                                                <p className="text-muted text-xs">
+                                                    {rm.lantai} · Tipe{' '}
+                                                    {rm.tipe_kamar.replace(
+                                                        /_/g,
+                                                        ' ',
+                                                    )}
+                                                    {rm.invoice_total
+                                                        ? ` · ${formatRupiah(rm.invoice_total)}`
+                                                        : ''}
+                                                </p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                ) : booking.room ? (
                                     <>
                                         <p className="flex items-center gap-2 text-base font-bold">
                                             <BedDouble className="text-primary size-4" />

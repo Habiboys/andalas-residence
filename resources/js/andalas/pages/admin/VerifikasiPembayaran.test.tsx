@@ -37,18 +37,21 @@ it('shows payments in a table and opens verification only on demand', () => {
     expect(html).not.toContain('Simpan verifikasi');
 });
 
-it('displays DPUB bank statement archives without blocking verification', () => {
+it('removes the DPUB manual bank statement section and exposes Excel export with KPI cards', () => {
     const html = renderToStaticMarkup(
         <VerifikasiPembayaran
-            bank_statements={[
-                {
-                    id: 'stmt-1',
-                    reference: 'RK-BSI-2026-11',
-                    source: 'BSI RPL 014',
-                    evidence_path: 'documents/dpub/rk.pdf',
-                    paid_at: '2026-11-16',
-                },
-            ]}
+            summary={{
+                menunggu_verifikasi: 3,
+                lunas: 12,
+                ditolak: 1,
+                total_nominal_lunas: 15000000,
+            }}
+            table_state={{
+                search: 'TRX',
+                status: 'menunggu_verifikasi',
+                sort_by: 'created_at',
+                sort_direction: 'desc',
+            }}
             pembayaran={{
                 data: [],
                 current_page: 1,
@@ -59,9 +62,10 @@ it('displays DPUB bank statement archives without blocking verification', () => 
         />,
     );
 
-    expect(html).toContain('Arsip Rekening Koran DPUB untuk Pencocokan Manual');
-    expect(html).toContain('RK-BSI-2026-11');
-    expect(html).toContain('BSI RPL 014');
-    expect(html).toContain('Preview');
-    expect(html).toContain('Unduh');
+    expect(html).not.toContain('Arsip Rekening Koran DPUB');
+    expect(html).toContain('Export Excel');
+    expect(html).toContain('/andalas/pembayaran/export');
+    expect(html).toContain('Menunggu Verifikasi');
+    expect(html).toContain('Total Dana Lunas');
+    expect(html).toContain('15.000.000');
 });

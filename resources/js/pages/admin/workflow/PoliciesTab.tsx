@@ -1,8 +1,9 @@
 import * as workflow from '@/actions/App/Http/Controllers/ResidenceWorkflowController';
-import { ConfirmDialog } from '@/andalas/components/ui';
-import { formatRupiah } from '@/andalas/lib/format';
+import { ConfirmDialog, Modal } from '@/andalas/components/ui';
+import { formatDate, formatRupiah } from '@/andalas/lib/format';
 import { Link, router, useForm } from '@inertiajs/react';
 import {
+    AlertTriangle,
     ArrowDown,
     ArrowLeft,
     ArrowRight,
@@ -18,6 +19,7 @@ import {
     Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import KipkRecipientsSection from './KipkRecipientsSection';
 import { WorkflowPanel, fieldInputClass } from './shared';
 import {
     ALWAYS_OPEN_CATEGORIES,
@@ -26,6 +28,7 @@ import {
     STANDARD_DOC_KINDS,
     formatDocumentLabel,
     type Building,
+    type KipkRecipientItem,
     type Policy,
     type Rate,
     type Settings,
@@ -72,13 +75,27 @@ function toWibInputValue(raw?: string | null): string {
     return new Date(date.getTime() + WIB_OFFSET_MS).toISOString().slice(0, 16);
 }
 
-function isDeadlineExpired(category: string, raw?: string | null): boolean {
-    if (isAlwaysOpen(category)) {
+function isDeadlineExpired(
+    category: string,
+    raw?: string | null,
+    alwaysOpenOverride = false,
+): boolean {
+    if (isAlwaysOpen(category) || alwaysOpenOverride) {
         return false;
     }
     const date = toWibDate(raw);
 
     return date !== null && date.getTime() <= Date.now();
+}
+
+function isPeriodExpired(endDateRaw?: string | null): boolean {
+    if (!endDateRaw) {
+        return false;
+    }
+    const iso = `${String(endDateRaw).slice(0, 10)}T23:59:59+07:00`;
+    const parsed = new Date(iso);
+
+    return !Number.isNaN(parsed.getTime()) && parsed.getTime() < Date.now();
 }
 
 export default function PoliciesTab({
@@ -91,6 +108,7 @@ export default function PoliciesTab({
     periodsUrl = null,
     activePeriod = null,
     templates = [],
+    kipkRecipients = [],
 }: {
     buildings: Building[];
     policyCatalog: Record<
@@ -110,6 +128,7 @@ export default function PoliciesTab({
         tanggal_selesai?: string | null;
     } | null;
     templates?: TemplateItem[];
+    kipkRecipients?: KipkRecipientItem[];
 }) {
     function initialSettingsFor(category: string): Settings {
         const existing = policies.find(
@@ -127,11 +146,14 @@ export default function PoliciesTab({
         const existingClauses = Array.isArray(existing?.agreement_clauses)
             ? existing.agreement_clauses
             : (defaultAgreementClauses[category] ?? []);
+        const effectiveAlwaysOpen =
+            isAlwaysOpen(category) || Boolean(existing?.always_open ?? false);
 
         return {
-            open: isAlwaysOpen(category)
+            open: effectiveAlwaysOpen
                 ? true
                 : Boolean(existing?.open ?? false),
+            always_open: effectiveAlwaysOpen,
             documents: isDocumentExempt(category) ? [] : existingDocs,
             agreement_clauses: [...existingClauses],
             building_ids:
@@ -142,7 +164,7 @@ export default function PoliciesTab({
             monthly_allowed:
                 existing?.monthly_allowed ??
                 (category === 'asn' || category === 'international'),
-            registration_deadline: isAlwaysOpen(category)
+            registration_deadline: effectiveAlwaysOpen
                 ? ''
                 : (existing?.registration_deadline ?? ''),
         };
@@ -159,9 +181,12 @@ export default function PoliciesTab({
         useState<TemplateItem | null>(null);
     const [templateBusy, setTemplateBusy] = useState<string | null>(null);
     const [templateError, setTemplateError] = useState<string | null>(null);
+    const [periodWarningDismissed, setPeriodWarningDismissed] = useState(false);
 
     const category = form.data.category;
-    const alwaysOpen = isAlwaysOpen(category);
+    const canonicalAlwaysOpen = isAlwaysOpen(category);
+    const alwaysOpen =
+        canonicalAlwaysOpen || Boolean(form.data.settings.always_open);
     const docExempt = isDocumentExempt(category);
     const active = policies.find((policy) => policy.category === category);
     const activePolicyVersionKey = `${active?.id ?? 'none'}:${active?.version ?? 0}`;
@@ -170,10 +195,22 @@ export default function PoliciesTab({
         // Sync local form settings immediately when server publishes a new policy version.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activePolicyVersionKey]);
+    const activePeriodExpired = isPeriodExpired(activePeriod?.tanggal_selesai);
+    const periodNeedsAttention = !activePeriod || activePeriodExpired;
+    const showPeriodWarningModal =
+        !alwaysOpen &&
+        (activePeriodExpired || (!activePeriod && Boolean(periodsUrl))) &&
+        !periodWarningDismissed;
     const hasOpenFlag = Boolean(active?.published_at && active.settings.open);
+    const activeAlwaysOpen =
+        canonicalAlwaysOpen || Boolean(active?.settings.always_open);
     const activeExpired =
         hasOpenFlag &&
-        isDeadlineExpired(category, active?.settings.registration_deadline);
+        isDeadlineExpired(
+            category,
+            active?.settings.registration_deadline,
+            activeAlwaysOpen,
+        );
     const isOpen = (hasOpenFlag || alwaysOpen) && !activeExpired;
 
     const catalog = policyCatalog[category] ?? [];
@@ -232,12 +269,16 @@ export default function PoliciesTab({
     ];
 
     function selectCategory(nextCategory: string) {
+        const nextSettings = initialSettingsFor(nextCategory);
         form.setData({
             category: nextCategory,
-            settings: initialSettingsFor(nextCategory),
+            settings: nextSettings,
         });
         form.clearErrors();
         setTemplateError(null);
+        if (!nextSettings.always_open && periodNeedsAttention) {
+            setPeriodWarningDismissed(false);
+        }
     }
 
     function updateClauses(nextClauses: string[]) {
@@ -305,31 +346,42 @@ export default function PoliciesTab({
     }
 
     function changeStatus(open: boolean) {
-        const effectiveOpen = alwaysOpen ? true : open;
-        form.transform(({ category: cat, settings }) => ({
-            category: cat,
-            settings: {
-                open: effectiveOpen,
-                documents: isDocumentExempt(cat)
-                    ? []
-                    : settings.documents.filter(
-                          (doc) => Boolean(doc) && doc !== 'perjanjian',
-                      ),
-                agreement_clauses: (settings.agreement_clauses ?? [])
-                    .map((clause) => clause.trim())
-                    .filter(Boolean),
-                building_ids:
-                    selectedBuildingIds.length > 0
-                        ? selectedBuildingIds
-                        : ready.map((b) => b.id),
-                month_days: settings.month_days,
-                day_basis: settings.day_basis,
-                monthly_allowed: settings.monthly_allowed,
-                registration_deadline: isAlwaysOpen(cat)
-                    ? null
-                    : settings.registration_deadline?.trim() || null,
-            },
-        }));
+        const effectiveAlwaysOpen =
+            isAlwaysOpen(category) || Boolean(form.data.settings.always_open);
+        const effectiveOpen = effectiveAlwaysOpen ? true : open;
+        if (effectiveOpen && !effectiveAlwaysOpen && activePeriodExpired) {
+            setPeriodWarningDismissed(false);
+            return;
+        }
+        form.transform(({ category: cat, settings }) => {
+            const catAlwaysOpen =
+                isAlwaysOpen(cat) || Boolean(settings.always_open);
+            return {
+                category: cat,
+                settings: {
+                    open: catAlwaysOpen ? true : effectiveOpen,
+                    always_open: catAlwaysOpen,
+                    documents: isDocumentExempt(cat)
+                        ? []
+                        : settings.documents.filter(
+                              (doc) => Boolean(doc) && doc !== 'perjanjian',
+                          ),
+                    agreement_clauses: (settings.agreement_clauses ?? [])
+                        .map((clause) => clause.trim())
+                        .filter(Boolean),
+                    building_ids:
+                        selectedBuildingIds.length > 0
+                            ? selectedBuildingIds
+                            : ready.map((b) => b.id),
+                    month_days: settings.month_days,
+                    day_basis: settings.day_basis,
+                    monthly_allowed: settings.monthly_allowed,
+                    registration_deadline: catAlwaysOpen
+                        ? null
+                        : settings.registration_deadline?.trim() || null,
+                },
+            };
+        });
         form.post(workflow.policy.url(), {
             preserveScroll: true,
             onSuccess: () => setConfirmCloseOpen(false),
@@ -464,24 +516,48 @@ export default function PoliciesTab({
             {wizardStep === 1 && (
                 <WorkflowPanel
                     title="Tahap 1 — Pilih Kategori & Jadwal Pendaftaran"
-                    subtitle="Pilih kategori hunian yang ingin dikonfigurasi. Untuk Internasional, Summer Course, dan Penyewa Umum pendaftaran selalu terbuka setiap hari tanpa batas waktu."
+                    subtitle="Pilih kategori hunian yang ingin dikonfigurasi. ASN, Internasional, Summer Course, dan Penyewa Umum selalu terbuka tanpa terikat periode tahun ajaran."
                 >
-                    <div className="bg-base-200/50 border-base-300 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 text-sm">
-                        <div>
-                            <p className="font-semibold">
-                                Periode Tahun Ajaran Aktif:{' '}
-                                {activePeriod
-                                    ? `${activePeriod.nama_periode}${activePeriod.angkatan_maba ? ` (Angkatan Maba ${activePeriod.angkatan_maba})` : ''}`
-                                    : 'Belum diaktifkan (akan dibuat otomatis saat buka pendaftaran)'}
+                    <div
+                        className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 text-sm ${
+                            activePeriodExpired && !alwaysOpen
+                                ? 'border-warning bg-warning/10'
+                                : 'bg-base-200/50 border-base-300'
+                        }`}
+                    >
+                        <div className="space-y-0.5">
+                            <p className="flex flex-wrap items-center gap-2 font-semibold">
+                                <span>
+                                    Periode Tahun Ajaran Aktif:{' '}
+                                    {activePeriod
+                                        ? `${activePeriod.nama_periode}${activePeriod.angkatan_maba ? ` (Angkatan Maba ${activePeriod.angkatan_maba})` : ''}`
+                                        : 'Belum ada periode aktif di Data Master'}
+                                </span>
+                                {activePeriodExpired && (
+                                    <span className="badge badge-warning badge-xs">
+                                        Periode Berakhir
+                                    </span>
+                                )}
                             </p>
                             {activePeriod?.tanggal_mulai &&
                                 activePeriod?.tanggal_selesai && (
                                     <p className="text-base-content/70 text-xs">
                                         Rentang periode:{' '}
-                                        {activePeriod.tanggal_mulai} s.d.{' '}
-                                        {activePeriod.tanggal_selesai}
+                                        {formatDate(activePeriod.tanggal_mulai)}{' '}
+                                        s.d.{' '}
+                                        {formatDate(
+                                            activePeriod.tanggal_selesai,
+                                        )}
                                     </p>
                                 )}
+                            {activePeriodExpired && !alwaysOpen && (
+                                <p className="text-warning-content text-xs font-medium">
+                                    Periode aktif sudah melewati batas akhir.
+                                    Buat atau aktifkan periode baru di Data
+                                    Master sebelum membuka pendaftaran kategori
+                                    ini.
+                                </p>
+                            )}
                         </div>
                         {periodsUrl && (
                             <Link
@@ -493,130 +569,224 @@ export default function PoliciesTab({
                         )}
                     </div>
 
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                        {policyCategories.map(([catKey, catLabel]) => {
-                            const catPolicy = policies.find(
-                                (p) => p.category === catKey,
-                            );
-                            const catAlwaysOpen = isAlwaysOpen(catKey);
-                            const catHasOpenFlag = Boolean(
-                                catPolicy?.published_at &&
-                                catPolicy.settings.open,
-                            );
-                            const catExpired =
-                                catHasOpenFlag &&
-                                isDeadlineExpired(
-                                    catKey,
+                    <div className="space-y-2">
+                        <p className="text-base-content/65 text-xs">
+                            Pilih kartu kategori untuk mengatur jadwal dan batas
+                            waktunya di bawah, atau{' '}
+                            <strong>klik 2× pada kartu kategori</strong> untuk
+                            langsung lanjut ke Tahap 2 (Gedung &amp; Tarif).
+                        </p>
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                            {policyCategories.map(([catKey, catLabel]) => {
+                                const catPolicy = policies.find(
+                                    (p) => p.category === catKey,
+                                );
+                                const catAlwaysOpen =
+                                    isAlwaysOpen(catKey) ||
+                                    Boolean(catPolicy?.settings.always_open);
+                                const catHasOpenFlag = Boolean(
+                                    catPolicy?.published_at &&
+                                    catPolicy.settings.open,
+                                );
+                                const catExpired =
+                                    catHasOpenFlag &&
+                                    isDeadlineExpired(
+                                        catKey,
+                                        catPolicy?.settings
+                                            .registration_deadline,
+                                        catAlwaysOpen,
+                                    );
+                                const catOpen =
+                                    (catHasOpenFlag || catAlwaysOpen) &&
+                                    !catExpired;
+                                const catReadyCount = (
+                                    policyCatalog[catKey] ?? []
+                                ).filter((b) => !b.issue).length;
+                                const selected = category === catKey;
+                                const catDeadlineInput = toWibInputValue(
                                     catPolicy?.settings.registration_deadline,
                                 );
-                            const catOpen =
-                                (catHasOpenFlag || catAlwaysOpen) &&
-                                !catExpired;
-                            const catReadyCount = (
-                                policyCatalog[catKey] ?? []
-                            ).filter((b) => !b.issue).length;
-                            const selected = category === catKey;
 
-                            return (
-                                <button
-                                    key={catKey}
-                                    type="button"
-                                    onClick={() => selectCategory(catKey)}
-                                    className={`rounded-xl border p-4 text-left transition ${
-                                        selected
-                                            ? 'border-primary bg-primary/5 ring-primary/20 ring-2'
-                                            : 'border-base-300 bg-base-100 hover:border-primary/50'
-                                    }`}
-                                >
-                                    <div className="flex items-center justify-between gap-2">
-                                        <span
-                                            className={`badge badge-xs ${
-                                                catAlwaysOpen
-                                                    ? 'badge-info'
+                                return (
+                                    <button
+                                        key={catKey}
+                                        type="button"
+                                        title="Klik untuk pilih · Klik 2× untuk langsung lanjut ke Tahap 2"
+                                        onClick={() => selectCategory(catKey)}
+                                        onDoubleClick={() => {
+                                            selectCategory(catKey);
+                                            setWizardStep(2);
+                                        }}
+                                        className={`rounded-xl border p-4 text-left transition ${
+                                            selected
+                                                ? 'border-primary bg-primary/5 ring-primary/20 ring-2'
+                                                : 'border-base-300 bg-base-100 hover:border-primary/50'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span
+                                                className={`badge badge-xs ${
+                                                    catAlwaysOpen
+                                                        ? 'badge-info'
+                                                        : catOpen
+                                                          ? 'badge-success'
+                                                          : catExpired
+                                                            ? 'badge-warning'
+                                                            : 'badge-ghost'
+                                                }`}
+                                            >
+                                                {catAlwaysOpen
+                                                    ? 'Selalu Dibuka'
                                                     : catOpen
-                                                      ? 'badge-success'
+                                                      ? 'Dibuka'
                                                       : catExpired
-                                                        ? 'badge-warning'
-                                                        : 'badge-ghost'
-                                            }`}
-                                        >
-                                            {catAlwaysOpen
-                                                ? 'Selalu Dibuka'
-                                                : catOpen
-                                                  ? 'Dibuka'
-                                                  : catExpired
-                                                    ? 'Kedaluwarsa'
-                                                    : 'Ditutup'}
-                                        </span>
-                                        {catPolicy?.version ? (
-                                            <span className="text-base-content/50 text-xs">
-                                                v{catPolicy.version}
+                                                        ? 'Kedaluwarsa'
+                                                        : 'Ditutup'}
                                             </span>
-                                        ) : null}
-                                    </div>
-                                    <p className="mt-2 font-semibold">
-                                        {catLabel}
-                                    </p>
-                                    <p className="text-base-content/60 mt-1 text-xs">
-                                        {catReadyCount} gedung siap dibuka
-                                    </p>
-                                </button>
-                            );
-                        })}
+                                            {catPolicy?.version ? (
+                                                <span className="text-base-content/50 text-xs">
+                                                    v{catPolicy.version}
+                                                </span>
+                                            ) : null}
+                                        </div>
+                                        <p className="mt-2 font-semibold">
+                                            {catLabel}
+                                        </p>
+                                        <p className="text-base-content/60 mt-1 text-xs">
+                                            {catReadyCount} gedung siap dibuka
+                                        </p>
+                                        <p className="text-base-content/65 border-base-200 mt-2 border-t pt-2 text-[11px]">
+                                            {catAlwaysOpen
+                                                ? 'Jadwal: Terbuka sepanjang tahun'
+                                                : catDeadlineInput
+                                                  ? `Batas: ${catDeadlineInput.replace('T', ' ')} WIB`
+                                                  : 'Batas waktu: Belum dibatasi'}
+                                        </p>
+                                    </button>
+                                );
+                            })}
+                        </div>
                     </div>
 
-                    {alwaysOpen ? (
-                        <div className="alert alert-info text-sm">
-                            <CheckCircle2 className="size-4 shrink-0" />
-                            <span>
-                                Kategori{' '}
-                                <strong>
-                                    {CATEGORY_LABELS[category] ?? category}
-                                </strong>{' '}
-                                selalu dibuka setiap hari tanpa batas waktu
-                                pendaftaran karena jadwal kedatangan penghuni
-                                bersifat fleksibel.
-                            </span>
-                        </div>
-                    ) : (
-                        <div className="space-y-3">
-                            {activeExpired && (
-                                <p
-                                    role="alert"
-                                    className="alert alert-warning py-2 text-sm"
-                                >
-                                    Batas waktu pendaftaran jalur ini sudah
-                                    berakhir sehingga mahasiswa tidak dapat
-                                    mendaftar. Perbarui tanggal batas waktu di
-                                    bawah lalu lanjutkan hingga Tahap 4.
+                    <div className="border-primary/25 bg-base-200/30 space-y-4 rounded-xl border p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h3 className="text-sm font-semibold">
+                                    Pengaturan Jadwal &amp; Batas Waktu —{' '}
+                                    <span className="text-primary">
+                                        {CATEGORY_LABELS[category] ?? category}
+                                    </span>
+                                </h3>
+                                <p className="text-base-content/65 text-xs">
+                                    Konfigurasi di bawah hanya berlaku untuk
+                                    kategori yang sedang dipilih.
                                 </p>
-                            )}
-                            <label className="block max-w-md space-y-1 text-sm font-medium">
-                                <span>
-                                    Batas Waktu Pendaftaran &amp; Penyelesaian
-                                    Pembayaran (WIB)
-                                </span>
+                            </div>
+                            <button
+                                type="button"
+                                className="btn btn-xs btn-primary btn-outline gap-1"
+                                onClick={() => setWizardStep(2)}
+                            >
+                                <span>Lanjut ke Gedung &amp; Tarif</span>
+                                <ArrowRight className="size-3.5" />
+                            </button>
+                        </div>
+
+                        {!canonicalAlwaysOpen && (
+                            <label className="bg-base-100 border-base-300 flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-sm">
                                 <input
-                                    type="datetime-local"
-                                    className={fieldInputClass}
-                                    value={toWibInputValue(
-                                        form.data.settings
-                                            .registration_deadline,
+                                    type="checkbox"
+                                    className="toggle toggle-primary toggle-sm mt-0.5 shrink-0"
+                                    checked={Boolean(
+                                        form.data.settings.always_open,
                                     )}
-                                    onChange={(event) =>
+                                    onChange={(event) => {
+                                        const checked = event.target.checked;
                                         form.setData('settings', {
                                             ...form.data.settings,
-                                            registration_deadline:
-                                                event.target.value,
-                                        })
-                                    }
+                                            always_open: checked,
+                                            open: checked
+                                                ? true
+                                                : form.data.settings.open,
+                                            registration_deadline: checked
+                                                ? ''
+                                                : form.data.settings
+                                                      .registration_deadline,
+                                        });
+                                    }}
                                 />
-                                <span className="text-base-content/65 block text-xs font-normal">
-                                    Kosongkan jika pendaftaran dibuka tanpa
-                                    batas waktu otomatis.
+                                <span className="space-y-0.5">
+                                    <span className="block font-semibold">
+                                        Selalu Dibuka (Tanpa Batas Periode Tahun
+                                        Ajaran)
+                                    </span>
+                                    <span className="text-base-content/70 block text-xs">
+                                        Aktifkan bila kategori ini ingin selalu
+                                        terbuka sepanjang tahun tanpa terikat
+                                        jadwal batas pendaftaran atau periode
+                                        tahun ajaran.
+                                    </span>
                                 </span>
                             </label>
-                        </div>
+                        )}
+
+                        {alwaysOpen ? (
+                            <div className="alert alert-info text-sm">
+                                <CheckCircle2 className="size-4 shrink-0" />
+                                <span>
+                                    Kategori{' '}
+                                    <strong>
+                                        {CATEGORY_LABELS[category] ?? category}
+                                    </strong>{' '}
+                                    selalu dibuka setiap hari tanpa batas waktu
+                                    pendaftaran dan tidak terikat periode tahun
+                                    ajaran.
+                                </span>
+                            </div>
+                        ) : (
+                            <div className="space-y-3">
+                                {activeExpired && (
+                                    <p
+                                        role="alert"
+                                        className="alert alert-warning py-2 text-sm"
+                                    >
+                                        Batas waktu pendaftaran jalur ini sudah
+                                        berakhir sehingga mahasiswa tidak dapat
+                                        mendaftar. Perbarui tanggal batas waktu
+                                        di bawah lalu lanjutkan hingga Tahap 4.
+                                    </p>
+                                )}
+                                <label className="block max-w-md space-y-1 text-sm font-medium">
+                                    <span>
+                                        Batas Waktu Pendaftaran &amp;
+                                        Penyelesaian Pembayaran (WIB)
+                                    </span>
+                                    <input
+                                        type="datetime-local"
+                                        className={fieldInputClass}
+                                        value={toWibInputValue(
+                                            form.data.settings
+                                                .registration_deadline,
+                                        )}
+                                        onChange={(event) =>
+                                            form.setData('settings', {
+                                                ...form.data.settings,
+                                                registration_deadline:
+                                                    event.target.value,
+                                            })
+                                        }
+                                    />
+                                    <span className="text-base-content/65 block text-xs font-normal">
+                                        Kosongkan jika kategori ini dibuka tanpa
+                                        batas waktu otomatis.
+                                    </span>
+                                </label>
+                            </div>
+                        )}
+                    </div>
+
+                    {category === 'local_kipk' && (
+                        <KipkRecipientsSection recipients={kipkRecipients} />
                     )}
 
                     <div className="border-base-300 flex flex-wrap items-center justify-end gap-2 border-t pt-4">
@@ -724,9 +894,11 @@ export default function PoliciesTab({
                                                                 )}
                                                             </strong>{' '}
                                                             (
-                                                            {RATE_UNIT_LABELS[
-                                                                r.unit
-                                                            ] ?? r.unit}
+                                                            {r.unit_label ||
+                                                                RATE_UNIT_LABELS[
+                                                                    r.unit
+                                                                ] ||
+                                                                r.unit}
                                                             ):{' '}
                                                             {formatRupiah(
                                                                 Number(
@@ -1307,6 +1479,60 @@ export default function PoliciesTab({
                     confirmLabel="Hapus Template"
                 />
             )}
+
+            <Modal
+                open={showPeriodWarningModal}
+                onClose={() => setPeriodWarningDismissed(true)}
+                title="Perhatian: Periode Tahun Ajaran"
+            >
+                <div className="space-y-4 text-sm">
+                    <div className="alert alert-warning items-start">
+                        <AlertTriangle
+                            className="mt-0.5 size-5 shrink-0"
+                            aria-hidden="true"
+                        />
+                        <div className="space-y-1">
+                            <p className="font-semibold">
+                                {activePeriodExpired
+                                    ? `Periode aktif "${activePeriod?.nama_periode}" sudah melewati tanggal berakhir (${formatDate(activePeriod?.tanggal_selesai)}).`
+                                    : 'Belum ada periode tahun ajaran yang aktif di Data Master.'}
+                            </p>
+                            <p className="text-xs opacity-90">
+                                Untuk membuka pendaftaran kategori berbasis
+                                periode (seperti Lokal non-KIP-K atau Lokal
+                                KIP-K), pastikan periode tahun ajaran baru sudah
+                                dibuat dan diaktifkan terlebih dahulu di menu
+                                Data Master → Periode.
+                            </p>
+                        </div>
+                    </div>
+                    <p className="text-base-content/70 text-xs">
+                        Catatan: Untuk kategori yang tidak terikat tahun ajaran
+                        (seperti <strong>ASN / Dosen</strong>,{' '}
+                        <strong>Internasional</strong>,{' '}
+                        <strong>Summer Course</strong>, atau{' '}
+                        <strong>Penyewa Umum</strong>), pendaftaran otomatis
+                        selalu terbuka sepanjang tahun.
+                    </p>
+                    <div className="flex flex-wrap justify-end gap-2 pt-1">
+                        <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => setPeriodWarningDismissed(true)}
+                        >
+                            Mengerti, Tutup
+                        </button>
+                        {periodsUrl && (
+                            <Link
+                                href={periodsUrl}
+                                className="btn btn-primary btn-sm"
+                            >
+                                Buat / Kelola Periode Baru
+                            </Link>
+                        )}
+                    </div>
+                </div>
+            </Modal>
         </div>
     );
 }

@@ -18,6 +18,7 @@ use App\Services\ResidencePolicyService;
 use App\Services\ResidenceWorkflow;
 use App\Services\ResidenceWorkflowAccess;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +28,13 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PembayaranController extends Controller
@@ -308,5 +316,184 @@ class PembayaranController extends Controller
         abort_unless(Storage::disk('local')->exists($pembayaran->bukti_transfer_path), 404);
 
         return Storage::disk('local')->response($pembayaran->bukti_transfer_path);
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        $this->authorizePermission($request, 'pembayaran.verify');
+
+        $search = trim((string) $request->query('search', ''));
+        $status = (string) $request->query('status', '');
+        $validStatuses = ['menunggu_verifikasi', 'lunas', 'ditolak', 'kadaluarsa'];
+        if (! in_array($status, $validStatuses, true)) {
+            $status = '';
+        }
+
+        $payments = Pembayaran::query()
+            ->with(['mahasiswa.user:id,nama,nim_nip', 'tagihan:id,nomor', 'verifikator:id,nama'])
+            ->when($search !== '', function (EloquentBuilder $query) use ($search): void {
+                $query->where(function (EloquentBuilder $inner) use ($search): void {
+                    $inner->where('kode_transaksi', 'like', "%{$search}%")
+                        ->orWhereHas('mahasiswa.user', function (EloquentBuilder $userQuery) use ($search): void {
+                            $userQuery->where('nama', 'like', "%{$search}%")
+                                ->orWhere('nim_nip', 'like', "%{$search}%");
+                        })
+                        ->orWhereHas('tagihan', fn (EloquentBuilder $invoiceQuery) => $invoiceQuery->where('nomor', 'like', "%{$search}%"));
+                });
+            })
+            ->when($status !== '', fn (EloquentBuilder $query) => $query->where('status', $status))
+            ->latest('created_at')
+            ->get();
+
+        $spreadsheet = new Spreadsheet;
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Verifikasi Pembayaran');
+
+        $statusLabels = [
+            'menunggu_verifikasi' => 'Menunggu Verifikasi',
+            'lunas' => 'Lunas',
+            'ditolak' => 'Ditolak',
+            'kadaluarsa' => 'Kedaluwarsa',
+        ];
+
+        $sheet->setCellValue('A1', 'DATA VERIFIKASI PEMBAYARAN — ANDALAS RESIDENCE');
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13);
+        $filterNote = 'Diekspor: '.now()->format('d/m/Y H:i').' WIB';
+        if ($status !== '') {
+            $filterNote .= ' · Status: '.$statusLabels[$status];
+        }
+        if ($search !== '') {
+            $filterNote .= ' · Pencarian: '.$search;
+        }
+        $sheet->setCellValue('A2', $filterNote);
+        $sheet->getStyle('A2')->getFont()->setItalic(true)->setSize(10)->getColor()->setARGB('FF4B5563');
+
+        $headers = [
+            'No',
+            'Kode Transaksi',
+            'No. Tagihan',
+            'Nama Penghuni',
+            'NIM / Identitas',
+            'Nominal (Rp)',
+            'Status',
+            'Rekening Tujuan',
+            'Bank Pengirim',
+            'No. Rekening Pengirim',
+            'Atas Nama Pengirim',
+            'Waktu Transfer',
+            'Verifikator',
+            'Catatan Verifikasi',
+        ];
+
+        $headerRow = 4;
+        foreach ($headers as $idx => $label) {
+            $col = Coordinate::stringFromColumnIndex($idx + 1);
+            $sheet->setCellValue("{$col}{$headerRow}", $label);
+        }
+        $lastCol = Coordinate::stringFromColumnIndex(count($headers));
+        $headerStyle = $sheet->getStyle("A{$headerRow}:{$lastCol}{$headerRow}");
+        $headerStyle->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
+        $headerStyle->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FF15803D');
+        $headerStyle->getAlignment()
+            ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+            ->setVertical(Alignment::VERTICAL_CENTER)
+            ->setWrapText(true);
+        $sheet->getRowDimension($headerRow)->setRowHeight(24);
+
+        $row = $headerRow + 1;
+        $totalLunas = 0.0;
+        $totalSemua = 0.0;
+
+        foreach ($payments as $index => $payment) {
+            $nominal = (float) $payment->nominal;
+            $totalSemua += $nominal;
+            if ($payment->status === 'lunas') {
+                $totalLunas += $nominal;
+            }
+
+            $tagihanNomor = $payment->tagihan !== null ? $payment->tagihan->nomor : '-';
+            $residentUser = $payment->mahasiswa !== null ? $payment->mahasiswa->user : null;
+            $verifikatorNama = $payment->verifikator !== null ? $payment->verifikator->nama : '-';
+            $statusKey = (string) $payment->status;
+            $statusLabel = array_key_exists($statusKey, $statusLabels) ? $statusLabels[$statusKey] : $statusKey;
+
+            $sheet->setCellValue("A{$row}", $index + 1);
+            $sheet->setCellValueExplicit("B{$row}", (string) ($payment->kode_transaksi ?? '-'), DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit("C{$row}", $tagihanNomor, DataType::TYPE_STRING);
+            $sheet->setCellValue("D{$row}", $residentUser !== null ? $residentUser->nama : '-');
+            $sheet->setCellValueExplicit("E{$row}", $residentUser !== null ? (string) ($residentUser->nim_nip ?? '-') : '-', DataType::TYPE_STRING);
+            $sheet->setCellValue("F{$row}", $nominal);
+            $sheet->getStyle("F{$row}")->getNumberFormat()->setFormatCode('#,##0');
+            $sheet->setCellValue("G{$row}", $statusLabel);
+            $sheet->setCellValue("H{$row}", (string) ($payment->rekening_tujuan ?? '-'));
+            $sheet->setCellValue("I{$row}", (string) ($payment->nama_bank ?? '-'));
+            $sheet->setCellValueExplicit("J{$row}", (string) ($payment->nomor_rekening_pengirim ?? '-'), DataType::TYPE_STRING);
+            $sheet->setCellValue("K{$row}", (string) ($payment->atas_nama_pengirim ?? '-'));
+            $sheet->setCellValue("L{$row}", $payment->tanggal_bayar ? Carbon::parse($payment->tanggal_bayar)->format('d/m/Y H:i') : '-');
+            $sheet->setCellValue("M{$row}", $verifikatorNama);
+            $sheet->setCellValue("N{$row}", (string) ($payment->catatan_verifikasi ?? '-'));
+
+            $statusStyle = $sheet->getStyle("G{$row}");
+            $statusStyle->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $statusStyle->getFont()->setBold(true);
+            if ($payment->status === 'lunas') {
+                $statusStyle->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFDCFCE7');
+                $statusStyle->getFont()->getColor()->setARGB('FF166534');
+            } elseif ($payment->status === 'menunggu_verifikasi') {
+                $statusStyle->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFFEF3C7');
+                $statusStyle->getFont()->getColor()->setARGB('FF92400E');
+            } elseif ($payment->status === 'ditolak') {
+                $statusStyle->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFFEE2E2');
+                $statusStyle->getFont()->getColor()->setARGB('FF991B1B');
+            }
+
+            $row++;
+        }
+
+        // Summary footer row
+        $sheet->setCellValue("A{$row}", 'Total Nominal (Semua Baris)');
+        $sheet->mergeCells("A{$row}:E{$row}");
+        $sheet->setCellValue("F{$row}", $totalSemua);
+        $sheet->getStyle("F{$row}")->getNumberFormat()->setFormatCode('#,##0');
+        $sheet->setCellValue("G{$row}", 'Total Lunas: Rp '.number_format($totalLunas, 0, ',', '.'));
+        $sheet->mergeCells("G{$row}:{$lastCol}{$row}");
+        $sheet->getStyle("A{$row}:{$lastCol}{$row}")->getFont()->setBold(true);
+        $sheet->getStyle("A{$row}:{$lastCol}{$row}")->getFill()
+            ->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFF3F4F6');
+
+        $sheet->getStyle("A{$headerRow}:{$lastCol}{$row}")->getBorders()->getAllBorders()
+            ->setBorderStyle(Border::BORDER_THIN)
+            ->getColor()->setARGB('FFD1D5DB');
+
+        $widths = [
+            'A' => 6,
+            'B' => 24,
+            'C' => 20,
+            'D' => 28,
+            'E' => 18,
+            'F' => 16,
+            'G' => 20,
+            'H' => 34,
+            'I' => 16,
+            'J' => 20,
+            'K' => 24,
+            'L' => 18,
+            'M' => 22,
+            'N' => 32,
+        ];
+        foreach ($widths as $col => $width) {
+            $sheet->getColumnDimension($col)->setWidth($width);
+        }
+
+        $filename = 'verifikasi-pembayaran-'.now()->format('Ymd-Hi').'.xlsx';
+
+        return new StreamedResponse(function () use ($spreadsheet): void {
+            $writer = new Xlsx($spreadsheet);
+            $writer->save('php://output');
+        }, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 }

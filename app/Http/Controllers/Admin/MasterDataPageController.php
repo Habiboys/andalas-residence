@@ -7,6 +7,7 @@ use App\Http\Controllers\RolePageController;
 use App\Models\FasilitatorWilayah;
 use App\Models\Gedung;
 use App\Models\JenisKegiatan;
+use App\Models\PaymentBankAccount;
 use App\Models\User;
 use App\Services\MasterDataService;
 use Illuminate\Database\Eloquent\Builder;
@@ -61,6 +62,7 @@ class MasterDataPageController extends Controller
             'provinsi' => MasterDataService::provinsiList(),
             'kota' => MasterDataService::kotaList(),
             'kategori_transaksi' => MasterDataService::kategoriList(),
+            'payment_accounts' => PaymentBankAccount::orderBy('bank_name')->orderBy('account_number')->get(),
         ]);
     }
 }

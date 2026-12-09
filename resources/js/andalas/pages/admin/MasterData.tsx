@@ -3,6 +3,11 @@ import { useState, type ReactNode } from 'react';
 import { useForm } from '@inertiajs/react';
 import { RefreshCw } from 'lucide-react';
 import { sync as syncWilayah } from '@/routes/admin/master-data/wilayah';
+import { formatDate } from '../../lib/format';
+import {
+    save as saveManagement,
+    destroy as destroyManagement,
+} from '@/routes/andalas/residence-management';
 import {
     PageHeader,
     Button,
@@ -149,7 +154,9 @@ function MasterCrudSection({
                     | undefined;
                 v = rel?.id;
             }
-            d[f.key] = valueToString(v);
+            const str = valueToString(v);
+            d[f.key] =
+                f.type === 'date' && str.length >= 10 ? str.slice(0, 10) : str;
         });
         setData(d);
         setOpen(true);
@@ -374,6 +381,246 @@ type KategoriRow = {
     tipe?: string;
     kode_rekening?: string;
 };
+type PaymentAccountRow = {
+    id: string;
+    bank_name: string;
+    account_number: string;
+    account_name: string;
+    instructions?: string | null;
+    is_active?: boolean;
+};
+
+function PaymentAccountsMasterSection({
+    accounts = [],
+}: {
+    accounts?: PaymentAccountRow[];
+}) {
+    const [open, setOpen] = useState(false);
+    const [editing, setEditing] = useState<PaymentAccountRow | null>(null);
+    const [deleting, setDeleting] = useState<PaymentAccountRow | null>(null);
+    const form = useForm({
+        id: '',
+        bank_name: '',
+        account_number: '',
+        account_name: '',
+        instructions: '',
+        is_active: '1',
+    });
+    const deleteForm = useForm({ id: '' });
+
+    function openCreate() {
+        form.clearErrors();
+        setEditing(null);
+        form.setData({
+            id: '',
+            bank_name: '',
+            account_number: '',
+            account_name: '',
+            instructions: '',
+            is_active: '1',
+        });
+        setOpen(true);
+    }
+
+    function openEdit(row: PaymentAccountRow) {
+        form.clearErrors();
+        setEditing(row);
+        form.setData({
+            id: row.id,
+            bank_name: row.bank_name,
+            account_number: row.account_number,
+            account_name: row.account_name,
+            instructions: row.instructions ?? '',
+            is_active: row.is_active === false ? '0' : '1',
+        });
+        setOpen(true);
+    }
+
+    function submit(e: React.FormEvent) {
+        e.preventDefault();
+        form.transform((data) => ({
+            ...(data.id ? { id: data.id } : {}),
+            bank_name: data.bank_name,
+            account_number: data.account_number,
+            account_name: data.account_name,
+            instructions: data.instructions,
+            is_active: data.is_active === '1',
+        }));
+        form.post(saveManagement.url('payment-account'), {
+            preserveScroll: true,
+            onSuccess: () => setOpen(false),
+        });
+    }
+
+    function confirmDelete() {
+        if (!deleting) return;
+        deleteForm.transform(() => ({ id: deleting.id }));
+        deleteForm.delete(destroyManagement.url('payment-account'), {
+            preserveScroll: true,
+            onSuccess: () => setDeleting(null),
+        });
+    }
+
+    const columns: DataColumn<PaymentAccountRow>[] = [
+        { key: 'bank_name', label: 'Nama Bank', sortable: true },
+        { key: 'account_number', label: 'Nomor Rekening', sortable: true },
+        { key: 'account_name', label: 'Atas Nama', sortable: true },
+        {
+            key: 'instructions',
+            label: 'Instruksi',
+            render: (r) => r.instructions || '—',
+        },
+        {
+            key: 'is_active',
+            label: 'Status',
+            render: (r) => (
+                <Badge color={r.is_active !== false ? 'green' : 'gray'}>
+                    {r.is_active !== false ? 'Aktif' : 'Nonaktif'}
+                </Badge>
+            ),
+        },
+        {
+            key: 'aksi',
+            label: '',
+            render: (r) => (
+                <RowActions
+                    onEdit={() => openEdit(r)}
+                    onDelete={() => setDeleting(r)}
+                />
+            ),
+        },
+    ];
+
+    return (
+        <section className="space-y-4">
+            <PageHeader
+                title="Rekening Pembayaran"
+                subtitle="Daftar rekening resmi tujuan transfer asrama yang tampil di halaman pembayaran penghuni."
+                actions={
+                    <Button onClick={openCreate}>
+                        Tambah Rekening Pembayaran
+                    </Button>
+                }
+            />
+
+            <DataTable
+                columns={columns}
+                data={accounts}
+                searchKeys={['bank_name', 'account_number', 'account_name']}
+                emptyMessage="Belum ada rekening pembayaran resmi."
+            />
+
+            <Drawer
+                open={open}
+                onClose={() => setOpen(false)}
+                title={
+                    editing
+                        ? 'Edit Rekening Pembayaran'
+                        : 'Tambah Rekening Pembayaran'
+                }
+                width="w-full max-w-xl"
+                footer={
+                    <div className="flex justify-end gap-2">
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => setOpen(false)}
+                        >
+                            Batal
+                        </Button>
+                        <Button
+                            type="submit"
+                            form="payment-account-form"
+                            disabled={form.processing}
+                        >
+                            Simpan
+                        </Button>
+                    </div>
+                }
+            >
+                <form
+                    id="payment-account-form"
+                    onSubmit={submit}
+                    className="space-y-3"
+                >
+                    <FormField
+                        label="Nama Bank"
+                        error={form.errors.bank_name}
+                    >
+                        <input
+                            className={`${inputClass} w-full`}
+                            value={form.data.bank_name}
+                            onChange={(e) =>
+                                form.setData('bank_name', e.target.value)
+                            }
+                            required
+                        />
+                    </FormField>
+                    <FormField
+                        label="Nomor Rekening"
+                        error={form.errors.account_number}
+                    >
+                        <input
+                            className={`${inputClass} w-full`}
+                            value={form.data.account_number}
+                            onChange={(e) =>
+                                form.setData('account_number', e.target.value)
+                            }
+                            required
+                        />
+                    </FormField>
+                    <FormField
+                        label="Atas Nama"
+                        error={form.errors.account_name}
+                    >
+                        <input
+                            className={`${inputClass} w-full`}
+                            value={form.data.account_name}
+                            onChange={(e) =>
+                                form.setData('account_name', e.target.value)
+                            }
+                            required
+                        />
+                    </FormField>
+                    <FormField
+                        label="Instruksi Transfer (Opsional)"
+                        error={form.errors.instructions}
+                    >
+                        <textarea
+                            rows={3}
+                            className={`${inputClass} w-full`}
+                            value={form.data.instructions}
+                            onChange={(e) =>
+                                form.setData('instructions', e.target.value)
+                            }
+                        />
+                    </FormField>
+                    <FormField label="Status" error={form.errors.is_active}>
+                        <select
+                            className={`${inputClass} w-full`}
+                            value={form.data.is_active}
+                            onChange={(e) =>
+                                form.setData('is_active', e.target.value)
+                            }
+                        >
+                            <option value="1">Aktif</option>
+                            <option value="0">Nonaktif</option>
+                        </select>
+                    </FormField>
+                </form>
+            </Drawer>
+
+            <ConfirmDialog
+                open={!!deleting}
+                onClose={() => setDeleting(null)}
+                onConfirm={confirmDelete}
+                loading={deleteForm.processing}
+                title="Hapus Rekening Pembayaran"
+                message={`Hapus rekening "${deleting?.bank_name ?? ''} - ${deleting?.account_number ?? ''}"? Tindakan ini tidak dapat dibatalkan.`}
+            />
+        </section>
+    );
+}
 
 export default function MasterData({
     section = 'jenis-kegiatan',
@@ -388,6 +635,7 @@ export default function MasterData({
     penugasan = [],
     fasilitator = [],
     gedung = [],
+    payment_accounts = [],
 }: {
     section?: string;
     fakultas?: FakultasRow[];
@@ -407,6 +655,7 @@ export default function MasterData({
     }[];
     fasilitator?: { id: string; nama: string; email: string; role?: string }[];
     gedung?: { id: string; nama_gedung: string }[];
+    payment_accounts?: PaymentAccountRow[];
 }) {
     const sectionKeys = [
         'jenis-kegiatan',
@@ -707,8 +956,18 @@ export default function MasterData({
                                 </Badge>
                             ),
                         },
-                        { key: 'tanggal_mulai', label: 'Mulai' },
-                        { key: 'tanggal_selesai', label: 'Selesai' },
+                        {
+                            key: 'tanggal_mulai',
+                            label: 'Mulai Hunian',
+                            render: (r) =>
+                                formatDate(valueToString(r.tanggal_mulai)),
+                        },
+                        {
+                            key: 'tanggal_selesai',
+                            label: 'Akhir Hunian',
+                            render: (r) =>
+                                formatDate(valueToString(r.tanggal_selesai)),
+                        },
                     ]}
                 />
             ),
@@ -854,6 +1113,10 @@ export default function MasterData({
                 <div key={section}>
                     {section === 'tipe-kamar' ? (
                         <RoomTypeMaster />
+                    ) : section === 'rekening-pembayaran' ? (
+                        <PaymentAccountsMasterSection
+                            accounts={payment_accounts}
+                        />
                     ) : (
                         tabs[tab]?.section
                     )}

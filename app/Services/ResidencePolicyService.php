@@ -23,7 +23,7 @@ class ResidencePolicyService
      *
      * @var list<string>
      */
-    public const ALWAYS_OPEN_CATEGORIES = ['international', 'summer_course', 'non_student'];
+    public const ALWAYS_OPEN_CATEGORIES = ['international', 'summer_course', 'non_student', 'asn'];
 
     /**
      * Categories that do not require uploading a residence agreement document.
@@ -37,6 +37,15 @@ class ResidencePolicyService
     public static function isAlwaysOpenCategory(string $category): bool
     {
         return in_array($category, self::ALWAYS_OPEN_CATEGORIES, true);
+    }
+
+    public static function isAlwaysOpenPolicy(?ResidencePolicy $policy, string $category): bool
+    {
+        if (self::isAlwaysOpenCategory($category)) {
+            return true;
+        }
+
+        return (bool) ($policy?->settings['always_open'] ?? false);
     }
 
     public static function isDocumentExemptCategory(string $category): bool
@@ -306,6 +315,38 @@ class ResidencePolicyService
                     $resolved->push($byUnit[$unit]);
                 }
             }
+
+            $customUnits = $typeRates
+                ->pluck('unit')
+                ->unique()
+                ->reject(fn (string $unit): bool => in_array($unit, self::RATE_UNITS, true))
+                ->values();
+
+            foreach ($customUnits as $customUnit) {
+                /** @var ResidenceRate|null $specific */
+                $specific = $typeRates->first(fn (ResidenceRate $r): bool => $r->unit === $customUnit && $r->category === $category);
+                /** @var ResidenceRate|null $default */
+                $default = $typeRates->first(fn (ResidenceRate $r): bool => $r->unit === $customUnit && $r->category === ResidenceRate::DEFAULT_CATEGORY);
+                $chosen = $specific ?? $default;
+                if (! $chosen) {
+                    continue;
+                }
+                $amount = (float) $chosen->amount;
+                $roomAmount = $chosen->room_amount !== null ? (float) $chosen->room_amount : null;
+                if ($amount <= 0 && ($roomAmount === null || $roomAmount <= 0)) {
+                    continue;
+                }
+                $resolved->push([
+                    'gedung_id' => $buildingId,
+                    'type' => $type,
+                    'type_name' => $typeNames[$type] ?? $type,
+                    'unit' => $customUnit,
+                    'unit_label' => $chosen->unit_label,
+                    'duration_days' => $chosen->duration_days !== null ? (int) $chosen->duration_days : null,
+                    'amount' => $amount,
+                    'room_amount' => $roomAmount,
+                ]);
+            }
         }
 
         return $resolved->values();
@@ -421,7 +462,7 @@ class ResidencePolicyService
 
     public function registrationDeadline(ResidencePolicy $policy): ?Carbon
     {
-        if (self::isAlwaysOpenCategory($policy->category)) {
+        if (self::isAlwaysOpenPolicy($policy, $policy->category)) {
             return null;
         }
 
@@ -431,7 +472,7 @@ class ResidencePolicyService
     }
 
     /**
-     * Ensure an always-open category ('international', 'summer_course', 'non_student') has a published,
+     * Ensure an always-open category ('international', 'summer_course', 'non_student', 'asn') has a published,
      * deadline-free open policy whenever at least one ready building exists in the master catalog.
      */
     public function ensureAlwaysOpenPolicy(string $category): ?ResidencePolicy
@@ -469,6 +510,7 @@ class ResidencePolicyService
 
         $settings = [
             'open' => true,
+            'always_open' => true,
             'documents' => self::isDocumentExemptCategory($category)
                 ? []
                 : $existingDocs,

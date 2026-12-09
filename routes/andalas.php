@@ -204,6 +204,7 @@ Route::middleware(['auth', 'verified', EnsureResidenceAccountAccess::class])->gr
         Route::delete('/transaksi-keuangan/{transaksi}', [KeuanganController::class, 'destroy'])->name('keuangan.destroy');
 
         // Mahasiswa CRUD
+        Route::get('/mahasiswa/export', [MahasiswaController::class, 'export'])->name('mahasiswa.export');
         Route::post('/mahasiswa', [MahasiswaController::class, 'store'])->name('mahasiswa.store');
         Route::put('/mahasiswa/{mahasiswa}', [MahasiswaController::class, 'update'])->name('mahasiswa.update');
         Route::delete('/mahasiswa/{mahasiswa}', [MahasiswaController::class, 'destroy'])->name('mahasiswa.destroy');
@@ -224,6 +225,7 @@ Route::middleware(['auth', 'verified', EnsureResidenceAccountAccess::class])->gr
         Route::delete('/lantai/{lantai}', [KamarController::class, 'destroyLantai'])->name('lantai.destroy');
         Route::post('/kamar', [KamarController::class, 'store'])->name('kamar.store');
         Route::put('/kamar/{kamar}', [KamarController::class, 'update'])->name('kamar.update');
+        Route::patch('/kamar/{kamar}/status', [KamarController::class, 'updateStatus'])->name('kamar.status');
         Route::delete('/kamar/{kamar}', [KamarController::class, 'destroy'])->name('kamar.destroy');
 
         // Aset
@@ -258,6 +260,7 @@ Route::middleware(['auth', 'verified', EnsureResidenceAccountAccess::class])->gr
         Route::post('/checkout/{checkoutRequest}/complete', [CheckoutController::class, 'complete'])->name('checkout.complete');
         Route::get('/dokumen-tagihan/{document}', [PembayaranController::class, 'document'])->name('tagihan.document');
         Route::post('/pembayaran', [PembayaranController::class, 'store'])->name('pembayaran.store');
+        Route::get('/pembayaran/export', [PembayaranController::class, 'export'])->name('pembayaran.export');
         Route::post('/pembayaran/{pembayaran}/verify', [PembayaranController::class, 'verify'])->name('pembayaran.verify');
         Route::get('/pembayaran/{pembayaran}/bukti', [PembayaranController::class, 'downloadBukti'])->name('pembayaran.bukti');
         Route::post('/laporan-kerusakan', [TiketController::class, 'store'])->name('laporan.store');

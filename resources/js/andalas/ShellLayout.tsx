@@ -180,6 +180,14 @@ function ShellInner({
                           : pimpinanRoutes;
 
     const nav = (slug: string) => {
+        if (slug === 'kelola-kamar') {
+            router.visit(
+                role === 'admin_aset'
+                    ? '/admin_aset/kelola-kamar'
+                    : '/admin/kelola-kamar',
+            );
+            return;
+        }
         if (slug === 'pengaturan-harga') {
             router.visit('/admin/pengaturan-harga');
             return;

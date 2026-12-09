@@ -1,13 +1,16 @@
 import { Link, usePoll } from '@inertiajs/react';
 import { workflow } from '@/routes/residence';
 import { show as showRegistration } from '@/routes/residence/registrations';
+import { OfficerPublicStayForm } from '../../components/OfficerPublicStayForm';
+import type { PublicBookingCatalog } from '../../components/PublicStayBookingSection';
 import {
+    Badge,
     Card,
-    PageHeader,
     DataTable,
+    PageHeader,
     StatusBadge,
 } from '../../components/ui';
-import { formatRupiah } from '../../lib/format';
+import { formatDate, formatRupiah } from '../../lib/format';
 
 type Room = {
     id: string;
@@ -22,6 +25,7 @@ type Stay = {
     ends_at: string;
     ended_at?: string;
     student_profile?: { user?: { nama: string; nim_nip: string } };
+    application?: { institution?: string | null } | null;
     reserved_room?: Room;
     placement?: { status: string; kamar?: Room };
     tagihan?: { nomor: string; total: string; total_dibayar: string };
@@ -29,45 +33,52 @@ type Stay = {
 
 export default function TemporaryStays({
     facilitator = false,
+    publicBookingCatalog = {},
     stays = [],
     notifications = [],
 }: {
     facilitator?: boolean;
     rooms?: Room[];
+    publicBookingCatalog?: PublicBookingCatalog;
     stays?: Stay[];
     notifications?: { id: string; data: { message: string } }[];
 }) {
-    usePoll(5000, { only: ['stays', 'notifications'] });
+    usePoll(10000, { only: ['stays', 'notifications'] });
+
     return (
         <div className="space-y-5">
             <PageHeader
-                title="Hunian Sementara"
+                title="Sewa Umum & Summer Course"
                 subtitle={
                     facilitator
-                        ? 'Pendataan nonmahasiswa di gedung penugasan Anda.'
-                        : 'Pendataan Summer Course dan penghuni nonmahasiswa.'
+                        ? 'Catat penyewaan umum kamar kosong pada gedung penugasan Anda serta pantau daftar penghuni.'
+                        : 'Catat penyewaan umum maupun kegiatan Summer Course dengan pemilihan satu atau banyak kamar kosong.'
                 }
                 actions={
-                    <Link className="btn btn-primary" href={workflow.url()}>
-                        Buka proses pendaftaran
+                    <Link className="btn btn-outline btn-sm" href={workflow.url()}>
+                        Buka Daftar Pengajuan
                     </Link>
                 }
             />
+
             <Card className="space-y-4 p-5">
-                <h2 className="font-semibold">Pencatatan hunian sementara</h2>
-                <p className="text-sm">
-                    Summer Course dicatat melalui permohonan kegiatan dan daftar
-                    peserta. Penyewa umum didaftarkan oleh pengelola. Petugas
-                    gedung mencatat check-in dan pengembalian kunci pada halaman
-                    Proses Pendaftaran.
-                </p>
-                <p className="text-sm">
-                    Alokasi dan pembayaran belum berarti penghuni hadir. Masa
-                    sewa berakhir memicu pemeriksaan kamar; tempat baru tersedia
-                    setelah kunci kembali, dengan mempertimbangkan kondisi
-                    kamar.
-                </p>
+                <div>
+                    <h2 className="text-base font-semibold">
+                        Input Pendaftaran Sewa Umum
+                        {!facilitator ? ' & Summer Course' : ''}
+                    </h2>
+                    <p className="text-muted text-xs">
+                        Hanya menampilkan kamar kosong tanpa penghuni. Anda
+                        dapat menambahkan lebih dari satu kamar dalam satu kali
+                        pendaftaran.
+                    </p>
+                </div>
+                <OfficerPublicStayForm
+                    catalog={publicBookingCatalog}
+                    allowSummerCourse={!facilitator}
+                />
             </Card>
+
             {!!notifications.length && (
                 <Card className="space-y-2 p-5">
                     <h2 className="font-semibold">
@@ -80,18 +91,31 @@ export default function TemporaryStays({
                     ))}
                 </Card>
             )}
+
             <DataTable
                 data={stays}
                 columns={[
                     {
                         key: 'nama',
                         label: 'Penghuni',
-                        value: (row) => row.student_profile?.user?.nama ?? '',
-                        render: (row) => row.student_profile?.user?.nama,
+                        value: (row) =>
+                            `${row.student_profile?.user?.nama ?? ''} ${row.application?.institution ?? ''}`,
+                        render: (row) => (
+                            <div>
+                                <p className="font-medium">
+                                    {row.student_profile?.user?.nama ?? '-'}
+                                </p>
+                                {row.application?.institution && (
+                                    <p className="text-muted text-xs">
+                                        {row.application.institution}
+                                    </p>
+                                )}
+                            </div>
+                        ),
                     },
                     {
                         key: 'identity',
-                        label: 'NIM / identitas',
+                        label: 'NIM / Identitas',
                         value: (row) =>
                             row.student_profile?.user?.nim_nip ?? '',
                         render: (row) => row.student_profile?.user?.nim_nip,
@@ -99,26 +123,35 @@ export default function TemporaryStays({
                     {
                         key: 'stay_kind',
                         label: 'Jenis',
-                        render: (row) =>
-                            row.stay_kind === 'summer_course'
-                                ? 'Summer Course'
-                                : 'Nonmahasiswa',
+                        render: (row) => (
+                            <Badge
+                                color={
+                                    row.stay_kind === 'summer_course'
+                                        ? 'blue'
+                                        : 'green'
+                                }
+                            >
+                                {row.stay_kind === 'summer_course'
+                                    ? 'Summer Course'
+                                    : 'Sewa Umum'}
+                            </Badge>
+                        ),
                     },
                     {
                         key: 'room',
                         label: 'Kamar',
                         render: (row) =>
-                            `${(row.placement?.kamar ?? row.reserved_room)?.lantai?.gedung?.nama_gedung ?? '-'} / ${(row.placement?.kamar ?? row.reserved_room)?.nomor_kamar ?? '-'}`,
+                            `${(row.placement?.kamar ?? row.reserved_room)?.lantai?.gedung?.nama_gedung ?? '-'} · Kamar ${(row.placement?.kamar ?? row.reserved_room)?.nomor_kamar ?? '-'}`,
                     },
                     {
                         key: 'starts_at',
                         label: 'Masuk',
-                        render: (row) => row.starts_at?.slice(0, 10) ?? '-',
+                        render: (row) => formatDate(row.starts_at),
                     },
                     {
                         key: 'ends_at',
                         label: 'Keluar',
-                        render: (row) => row.ends_at?.slice(0, 10) ?? '-',
+                        render: (row) => formatDate(row.ends_at),
                     },
                     {
                         key: 'status',
@@ -149,11 +182,14 @@ export default function TemporaryStays({
                     },
                     {
                         key: 'balance',
-                        label: 'Sisa tagihan',
+                        label: 'Sisa Tagihan',
                         render: (row) =>
                             formatRupiah(
-                                Number(row.tagihan?.total ?? 0) -
-                                    Number(row.tagihan?.total_dibayar ?? 0),
+                                Math.max(
+                                    0,
+                                    Number(row.tagihan?.total ?? 0) -
+                                        Number(row.tagihan?.total_dibayar ?? 0),
+                                ),
                             ),
                     },
                     {

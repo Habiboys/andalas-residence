@@ -10,14 +10,17 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 
 class AdminUserController extends Controller
 {
     public function store(Request $request): RedirectResponse
     {
         $canManageAll = $this->canManageAllUsers($request);
-        $canManageFacilitator = $request->user()?->hasRole('staff_admin') ?? false;
-        abort_unless($canManageAll || $canManageFacilitator, 403);
+        $canManageFieldOfficers = $request->user()?->hasRole('staff_admin') ?? false;
+        abort_unless($canManageAll || $canManageFieldOfficers, 403);
+
+        $requiresBuilding = in_array((string) $request->input('role'), ['fasilitator', 'go'], true);
 
         $validated = $request->validate([
             'nim_nip' => 'required|string|max:50|unique:users,nim_nip',
@@ -27,8 +30,10 @@ class AdminUserController extends Controller
             'no_hp' => 'nullable|string|max:20',
             'role' => $canManageAll
                 ? 'required|string|in:superadmin,pimpinan,admin_layanan,admin_aset,staff_admin,fasilitator,teknisi,go'
-                : 'required|string|in:fasilitator',
-            'gedung_id' => 'nullable|uuid|exists:gedung,id',
+                : 'required|string|in:fasilitator,go',
+            'gedung_id' => [Rule::requiredIf($requiresBuilding), 'nullable', 'uuid', 'exists:gedung,id'],
+        ], [
+            'gedung_id.required' => 'Gedung penugasan wajib dipilih untuk akun Fasilitator atau GO.',
         ]);
 
         $user = DB::transaction(function () use ($validated, $request): User {
@@ -63,8 +68,12 @@ class AdminUserController extends Controller
     public function update(Request $request, User $user): RedirectResponse
     {
         $canManageAll = $this->canManageAllUsers($request);
-        $canManageFacilitator = ($request->user()?->hasRole('staff_admin') ?? false) && $user->hasRole('fasilitator');
-        abort_unless($canManageAll || $canManageFacilitator, 403);
+        $canManageFieldOfficers = ($request->user()?->hasRole('staff_admin') ?? false) && $user->hasAnyRole(['fasilitator', 'go']);
+        abort_unless($canManageAll || $canManageFieldOfficers, 403);
+
+        $targetRole = (string) ($request->input('role') ?: $user->roles()->value('name'));
+        $requiresBuilding = in_array($targetRole, ['fasilitator', 'go'], true)
+            && ($request->has('gedung_id') || ! FasilitatorWilayah::where('user_id', $user->id)->exists());
 
         $validated = $request->validate([
             'nim_nip' => 'sometimes|string|max:50|unique:users,nim_nip,'.$user->id,
@@ -75,8 +84,10 @@ class AdminUserController extends Controller
             'status' => 'sometimes|in:aktif,nonaktif',
             'role' => $canManageAll
                 ? 'sometimes|string|in:superadmin,pimpinan,admin_layanan,admin_aset,staff_admin,fasilitator,teknisi,go'
-                : 'sometimes|string|in:fasilitator',
-            'gedung_id' => 'nullable|uuid|exists:gedung,id',
+                : 'sometimes|string|in:fasilitator,go',
+            'gedung_id' => [Rule::requiredIf($requiresBuilding), 'nullable', 'uuid', 'exists:gedung,id'],
+        ], [
+            'gedung_id.required' => 'Gedung penugasan wajib dipilih untuk akun Fasilitator atau GO.',
         ]);
 
         DB::transaction(function () use ($validated, $user): void {
@@ -128,8 +139,8 @@ class AdminUserController extends Controller
     public function destroy(Request $request, User $user): RedirectResponse
     {
         $canManageAll = $this->canManageAllUsers($request);
-        $canManageFacilitator = ($request->user()?->hasRole('staff_admin') ?? false) && $user->hasRole('fasilitator');
-        abort_unless($canManageAll || $canManageFacilitator, 403);
+        $canManageFieldOfficers = ($request->user()?->hasRole('staff_admin') ?? false) && $user->hasAnyRole(['fasilitator', 'go']);
+        abort_unless($canManageAll || $canManageFieldOfficers, 403);
         abort_if($user->id === $request->user()->id, 422, 'Tidak dapat menghapus akun sendiri');
 
         $user->delete();

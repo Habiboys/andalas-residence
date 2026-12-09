@@ -1,5 +1,15 @@
 import { Link, router, useForm, usePoll } from '@inertiajs/react';
-import { Download, Eye, Landmark } from 'lucide-react';
+import {
+    CheckCircle2,
+    Clock,
+    Download,
+    ExternalLink,
+    FileSpreadsheet,
+    FileText,
+    ImageOff,
+    Wallet,
+    XCircle,
+} from 'lucide-react';
 import { useState } from 'react';
 import {
     ConfirmDialog,
@@ -11,24 +21,17 @@ import {
     type DataTableQuery,
 } from '../../components/ui';
 import { Modal } from '../../components/atoms/Modal';
-import { verify, bukti } from '@/routes/andalas/pembayaran';
+import {
+    verify,
+    bukti,
+    exportMethod as exportPayments,
+} from '@/routes/andalas/pembayaran';
 import { show as showWorkflowRegistration } from '@/routes/residence/registrations';
-import { workflow as workflowPage } from '@/routes/residence';
-import { evidence as paymentEvidence } from '@/routes/residence/payments';
 import { verifikasiPembayaran as adminPage } from '@/routes/admin';
 import { verifikasiPembayaran as adminLayananPage } from '@/routes/admin_layanan';
 import { formatDateTime, formatRupiah } from '../../lib/format';
 
-type BankStatement = {
-    id: string;
-    reference: string;
-    source: string;
-    evidence_path: string;
-    paid_at?: string | null;
-    created_at?: string | null;
-};
-
-function statementFileKind(path?: string): 'image' | 'pdf' | 'other' {
+function evidenceFileKind(path?: string | null): 'image' | 'pdf' | 'other' {
     const ext = (path?.split('.').pop() ?? '').toLowerCase();
     if (['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(ext)) {
         return 'image';
@@ -51,12 +54,14 @@ type Payment = {
     tanggal_bayar?: string | null;
     catatan_verifikasi?: string;
     bukti_transfer_path?: string;
+    verifikator?: { nama?: string } | null;
     mahasiswa?: { user?: { nama: string; nim_nip: string } };
     tagihan?: {
         nomor: string;
         registration?: { id: string; workflow_version?: number | null } | null;
     };
 };
+
 type PaginatedPayments = {
     data: Payment[];
     current_page: number;
@@ -64,6 +69,14 @@ type PaginatedPayments = {
     last_page: number;
     total: number;
 };
+
+type PaymentSummary = {
+    menunggu_verifikasi: number;
+    lunas: number;
+    ditolak: number;
+    total_nominal_lunas: number;
+};
+
 type TableState = {
     search: string;
     status: string;
@@ -74,30 +87,29 @@ type TableState = {
 
 export default function VerifikasiPembayaran({
     pembayaran,
+    summary,
     table_state = {
         search: '',
         status: '',
         sort_by: 'created_at',
         sort_direction: 'desc',
     },
-    bank_statements = [],
     role = 'staff_admin',
 }: {
     pembayaran?: PaginatedPayments;
+    summary?: PaymentSummary;
     table_state?: TableState;
-    bank_statements?: BankStatement[];
     role?: string;
 }) {
-    usePoll(5000, { only: ['pembayaran', 'table_state', 'bank_statements'] });
+    usePoll(5000, { only: ['pembayaran', 'summary', 'table_state'] });
     const [selectedId, setSelectedId] = useState<string | null>(null);
-    const [previewStatement, setPreviewStatement] =
-        useState<BankStatement | null>(null);
     const [confirmVerify, setConfirmVerify] = useState(false);
     const [loading, setLoading] = useState(false);
     const [requestError, setRequestError] = useState<string | null>(null);
     const rows = pembayaran?.data ?? [];
     const selected = rows.find((item) => item.id === selectedId) ?? null;
     const form = useForm({ status: 'lunas', catatan_verifikasi: '' });
+
     const tableQuery = {
         search: table_state.search,
         page: pembayaran?.current_page ?? 1,
@@ -106,6 +118,30 @@ export default function VerifikasiPembayaran({
         sortDirection: table_state.sort_direction,
         filters: { status: table_state.status ?? '' },
     } satisfies DataTableQuery;
+
+    const exportQuery: Record<string, string> = {};
+    if (table_state.search) {
+        exportQuery.search = table_state.search;
+    }
+    if (table_state.status) {
+        exportQuery.status = table_state.status;
+    }
+    const exportUrl = exportPayments.url(
+        Object.keys(exportQuery).length > 0
+            ? { query: exportQuery }
+            : undefined,
+    );
+
+    const kpi = summary ?? {
+        menunggu_verifikasi: rows.filter(
+            (r) => r.status === 'menunggu_verifikasi',
+        ).length,
+        lunas: rows.filter((r) => r.status === 'lunas').length,
+        ditolak: rows.filter((r) => r.status === 'ditolak').length,
+        total_nominal_lunas: rows
+            .filter((r) => r.status === 'lunas')
+            .reduce((acc, r) => acc + Number(r.nominal ?? 0), 0),
+    };
 
     function openReview(payment: Payment) {
         form.reset();
@@ -128,9 +164,15 @@ export default function VerifikasiPembayaran({
             per_page: query.perPage,
             sort_direction: query.sortDirection,
         };
-        if (query.search) parameters.search = query.search;
-        if (query.sortBy) parameters.sort_by = query.sortBy;
-        if (query.filters.status) parameters.status = query.filters.status;
+        if (query.search) {
+            parameters.search = query.search;
+        }
+        if (query.sortBy) {
+            parameters.sort_by = query.sortBy;
+        }
+        if (query.filters.status) {
+            parameters.status = query.filters.status;
+        }
         const routeOptions = { query: parameters };
         const url =
             role === 'admin_layanan'
@@ -163,11 +205,11 @@ export default function VerifikasiPembayaran({
             value: (row) =>
                 `${row.kode_transaksi ?? ''} ${row.tagihan?.nomor ?? ''}`,
             render: (row) => (
-                <div>
-                    <p className="font-medium">
+                <div className="space-y-0.5">
+                    <p className="text-identifier font-semibold">
                         {row.kode_transaksi ?? 'Transaksi'}
                     </p>
-                    <p className="text-muted text-xs">
+                    <p className="text-base-content/60 text-xs">
                         {row.tagihan?.nomor ?? 'Tanpa nomor tagihan'}
                     </p>
                 </div>
@@ -175,16 +217,16 @@ export default function VerifikasiPembayaran({
         },
         {
             key: 'mahasiswa',
-            label: 'Mahasiswa',
+            label: 'Penghuni',
             sortable: false,
             value: (row) =>
                 `${row.mahasiswa?.user?.nama ?? ''} ${row.mahasiswa?.user?.nim_nip ?? ''}`,
             render: (row) => (
-                <div>
+                <div className="space-y-0.5">
                     <p className="font-medium">
-                        {row.mahasiswa?.user?.nama ?? 'Mahasiswa'}
+                        {row.mahasiswa?.user?.nama ?? 'Penghuni'}
                     </p>
-                    <p className="text-muted text-xs">
+                    <p className="text-identifier text-base-content/60 text-xs">
                         {row.mahasiswa?.user?.nim_nip ?? '-'}
                     </p>
                 </div>
@@ -193,7 +235,18 @@ export default function VerifikasiPembayaran({
         {
             key: 'nominal',
             label: 'Nominal',
-            render: (row) => formatRupiah(row.nominal),
+            render: (row) => (
+                <div className="space-y-0.5">
+                    <p className="font-semibold">
+                        {formatRupiah(row.nominal)}
+                    </p>
+                    {row.tanggal_bayar && (
+                        <p className="text-base-content/55 text-[11px]">
+                            {formatDateTime(row.tanggal_bayar)}
+                        </p>
+                    )}
+                </div>
+            ),
         },
         {
             key: 'status',
@@ -219,7 +272,11 @@ export default function VerifikasiPembayaran({
             render: (row) => (
                 <button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    className={`btn btn-sm ${
+                        row.status === 'menunggu_verifikasi'
+                            ? 'btn-primary'
+                            : 'btn-outline btn-neutral'
+                    }`}
                     onClick={() => openReview(row)}
                 >
                     {row.status === 'menunggu_verifikasi'
@@ -230,100 +287,94 @@ export default function VerifikasiPembayaran({
         },
     ];
 
+    const selectedProofUrl = selected?.bukti_transfer_path
+        ? bukti.url({ pembayaran: selected.id })
+        : null;
+    const selectedProofKind = evidenceFileKind(selected?.bukti_transfer_path);
+
     return (
         <div className="space-y-5">
             <PageHeader
                 title="Verifikasi Pembayaran"
-                subtitle="Pembayaran valid memperbarui tagihan dan menyelesaikan pendaftaran atau penerbitan surat yang memenuhi syarat."
+                subtitle="Periksa bukti transfer penghuni secara langsung, sahkan pembayaran, dan ekspor data ke Excel."
+                actions={
+                    <a
+                        href={exportUrl}
+                        className="btn btn-outline btn-success btn-sm gap-2"
+                    >
+                        <FileSpreadsheet className="size-4" />
+                        Export Excel
+                    </a>
+                }
             />
+
             {(requestError || table_state.error) && (
                 <p className="alert alert-error text-sm" role="alert">
                     {requestError ?? table_state.error}
                 </p>
             )}
-            <details className="bg-base-100 border-base-300 rounded-xl border p-3.5 text-sm shadow-xs">
-                <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-medium">
-                    <span className="flex items-center gap-2">
-                        <Landmark className="text-primary size-4" />
-                        Arsip Rekening Koran DPUB untuk Pencocokan Manual (
-                        {bank_statements.length})
-                    </span>
-                    <Link
-                        href={workflowPage.url({ query: { section: 'finance' } })}
-                        className="link link-primary text-xs font-normal"
-                    >
-                        Kelola / Upload Rekening Koran →
-                    </Link>
-                </summary>
-                {bank_statements.length === 0 ? (
-                    <p className="text-base-content/70 mt-2.5 text-xs">
-                        Belum ada file rekening koran DPUB yang diunggah. Anda
-                        tetap dapat memverifikasi bukti pembayaran langsung
-                        setelah memeriksa mutasi bank.
-                    </p>
-                ) : (
-                    <div className="mt-3 overflow-x-auto">
-                        <table className="table-xs table">
-                            <thead>
-                                <tr>
-                                    <th>Referensi / Judul</th>
-                                    <th>Bank / Sumber</th>
-                                    <th>Tanggal</th>
-                                    <th className="text-right">Berkas</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {bank_statements.map((stmt) => (
-                                    <tr key={stmt.id}>
-                                        <td className="font-medium">
-                                            {stmt.reference}
-                                        </td>
-                                        <td>{stmt.source}</td>
-                                        <td>
-                                            {stmt.paid_at?.slice(0, 10) ?? '-'}
-                                        </td>
-                                        <td className="flex justify-end gap-1.5">
-                                            {statementFileKind(
-                                                stmt.evidence_path,
-                                            ) !== 'other' && (
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-xs btn-outline btn-primary gap-1"
-                                                    onClick={() =>
-                                                        setPreviewStatement(
-                                                            stmt,
-                                                        )
-                                                    }
-                                                >
-                                                    <Eye className="size-3" />
-                                                    Preview
-                                                </button>
-                                            )}
-                                            <a
-                                                href={paymentEvidence.url(
-                                                    stmt.id,
-                                                )}
-                                                className="btn btn-xs btn-outline gap-1"
-                                                target="_blank"
-                                                rel="noreferrer"
-                                            >
-                                                <Download className="size-3" />
-                                                Unduh
-                                            </a>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
+
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="border-base-300 bg-base-100 flex items-center gap-3.5 rounded-2xl border p-4 shadow-xs">
+                    <div className="bg-warning/15 text-warning flex size-11 shrink-0 items-center justify-center rounded-xl">
+                        <Clock className="size-5" />
                     </div>
-                )}
-            </details>
+                    <div className="min-w-0">
+                        <p className="text-base-content/60 text-xs font-medium uppercase">
+                            Menunggu Verifikasi
+                        </p>
+                        <p className="text-warning text-2xl font-bold">
+                            {kpi.menunggu_verifikasi}
+                        </p>
+                    </div>
+                </div>
+                <div className="border-base-300 bg-base-100 flex items-center gap-3.5 rounded-2xl border p-4 shadow-xs">
+                    <div className="bg-success/15 text-success flex size-11 shrink-0 items-center justify-center rounded-xl">
+                        <CheckCircle2 className="size-5" />
+                    </div>
+                    <div className="min-w-0">
+                        <p className="text-base-content/60 text-xs font-medium uppercase">
+                            Terverifikasi Lunas
+                        </p>
+                        <p className="text-success text-2xl font-bold">
+                            {kpi.lunas}
+                        </p>
+                    </div>
+                </div>
+                <div className="border-base-300 bg-base-100 flex items-center gap-3.5 rounded-2xl border p-4 shadow-xs">
+                    <div className="bg-error/15 text-error flex size-11 shrink-0 items-center justify-center rounded-xl">
+                        <XCircle className="size-5" />
+                    </div>
+                    <div className="min-w-0">
+                        <p className="text-base-content/60 text-xs font-medium uppercase">
+                            Ditolak
+                        </p>
+                        <p className="text-error text-2xl font-bold">
+                            {kpi.ditolak}
+                        </p>
+                    </div>
+                </div>
+                <div className="border-base-300 bg-base-100 flex items-center gap-3.5 rounded-2xl border p-4 shadow-xs">
+                    <div className="bg-primary/15 text-primary flex size-11 shrink-0 items-center justify-center rounded-xl">
+                        <Wallet className="size-5" />
+                    </div>
+                    <div className="min-w-0">
+                        <p className="text-base-content/60 text-xs font-medium uppercase">
+                            Total Dana Lunas
+                        </p>
+                        <p className="text-base-content truncate text-xl font-bold">
+                            {formatRupiah(kpi.total_nominal_lunas)}
+                        </p>
+                    </div>
+                </div>
+            </div>
+
             <DataTable
                 columns={columns}
                 data={rows}
                 searchKeys={['kode_transaksi', 'mahasiswa']}
-                searchPlaceholder="Cari transaksi, tagihan, mahasiswa, atau NIM"
-                emptyMessage="Belum ada pembayaran."
+                searchPlaceholder="Cari kode transaksi, tagihan, penghuni, atau NIM..."
+                emptyMessage="Belum ada data pembayaran."
                 server={{
                     ...tableQuery,
                     total: pembayaran?.total ?? 0,
@@ -337,271 +388,393 @@ export default function VerifikasiPembayaran({
             <Modal
                 open={!!selected}
                 onClose={closeReview}
-                title="Detail dan verifikasi pembayaran"
-                width="max-w-xl"
+                title={
+                    selected
+                        ? `Verifikasi Pembayaran · ${selected.kode_transaksi ?? ''}`
+                        : 'Detail dan verifikasi pembayaran'
+                }
+                width="w-11/12 max-w-5xl"
             >
                 {selected && (
-                    <div className="space-y-5">
-                        <div className="border-base-200 space-y-2 border-b pb-4 text-sm">
-                            <p>
-                                <span className="font-medium">Mahasiswa:</span>{' '}
-                                {selected.mahasiswa?.user?.nama ?? 'Mahasiswa'}{' '}
-                                / {selected.mahasiswa?.user?.nim_nip ?? '-'}
-                            </p>
-                            <p>
-                                <span className="font-medium">Transaksi:</span>{' '}
-                                {selected.kode_transaksi ?? '-'} /{' '}
-                                {selected.tagihan?.nomor ?? '-'}
-                            </p>
-                            <p>
-                                <span className="font-medium">Nominal:</span>{' '}
-                                {formatRupiah(selected.nominal)}
-                            </p>
-                            {selected.rekening_tujuan && (
-                                <p>
-                                    <span className="font-medium">
-                                        Rekening Tujuan:
-                                    </span>{' '}
-                                    {selected.rekening_tujuan}
-                                </p>
-                            )}
-                            {(selected.nama_bank ||
-                                selected.nomor_rekening_pengirim ||
-                                selected.atas_nama_pengirim) && (
-                                <p>
-                                    <span className="font-medium">
-                                        Rekening Pengirim:
-                                    </span>{' '}
-                                    {selected.nama_bank || '-'}{' '}
-                                    {selected.nomor_rekening_pengirim
-                                        ? `· ${selected.nomor_rekening_pengirim}`
-                                        : ''}
-                                    {selected.atas_nama_pengirim
-                                        ? ` a.n. ${selected.atas_nama_pengirim}`
-                                        : ''}
-                                </p>
-                            )}
-                            {selected.tanggal_bayar && (
-                                <p>
-                                    <span className="font-medium">
-                                        Waktu Transfer:
-                                    </span>{' '}
-                                    {formatDateTime(selected.tanggal_bayar)}
-                                </p>
-                            )}
-                            <p>
-                                <span className="font-medium">Status:</span>{' '}
-                                <StatusBadge status={selected.status} />
-                            </p>
-                            {selected.catatan_verifikasi && (
-                                <p>
-                                    <span className="font-medium">
-                                        Catatan verifikasi:
-                                    </span>{' '}
-                                    {selected.catatan_verifikasi}
-                                </p>
-                            )}
-                            {selected.bukti_transfer_path && (
-                                <a
-                                    className="link link-primary"
-                                    href={bukti.url({
-                                        pembayaran: selected.id,
-                                    })}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                >
-                                    Lihat bukti pembayaran
-                                </a>
-                            )}
-                        </div>
-                        {selected.status === 'menunggu_verifikasi' && (
-                            <form
-                                className="space-y-4"
-                                onSubmit={(event) => {
-                                    event.preventDefault();
-                                    setConfirmVerify(true);
-                                }}
-                            >
-                                {selected.tagihan?.registration
-                                    ?.workflow_version === 2 && (
-                                    <div className="border-base-300 bg-base-200/40 rounded-lg border p-3 text-xs">
-                                        <p className="text-base-content/80">
-                                            Pastikan dana transfer telah cocok
-                                            dengan mutasi / rekening koran DPUB
-                                            sebelum mengesahkan{' '}
-                                            <strong>Pembayaran valid</strong>{' '}
-                                            (status mahasiswa akan otomatis aktif).
-                                            Buka{' '}
-                                            <Link
-                                                href={showWorkflowRegistration.url(
-                                                    selected.tagihan
-                                                        .registration.id,
-                                                )}
-                                                className="link link-primary font-medium"
-                                            >
-                                                detail pendaftaran
-                                            </Link>{' '}
-                                            atau cek arsip rekening koran DPUB di
-                                            atas bila diperlukan.
-                                        </p>
+                    <div className="grid gap-5 lg:grid-cols-12">
+                        {/* Left pane: Direct inline payment proof preview */}
+                        <div className="border-base-300 bg-base-200/35 flex flex-col overflow-hidden rounded-2xl border lg:col-span-7">
+                            <div className="border-base-300 bg-base-100 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
+                                <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide">
+                                    <FileText className="text-primary size-4" />
+                                    Bukti Pembayaran
+                                </span>
+                                {selectedProofUrl && (
+                                    <div className="flex items-center gap-1.5">
+                                        <a
+                                            href={selectedProofUrl}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="btn btn-ghost btn-xs gap-1"
+                                        >
+                                            <ExternalLink className="size-3.5" />
+                                            Tab Baru
+                                        </a>
+                                        <a
+                                            href={selectedProofUrl}
+                                            download
+                                            className="btn btn-outline btn-xs gap-1"
+                                        >
+                                            <Download className="size-3.5" />
+                                            Unduh
+                                        </a>
                                     </div>
                                 )}
-                                <label className="block space-y-1 text-sm">
-                                    <span>Keputusan</span>
-                                    <select
-                                        className={inputClass}
-                                        value={form.data.status}
-                                        onChange={(event) =>
-                                            form.setData(
-                                                'status',
-                                                event.target.value,
-                                            )
-                                        }
+                            </div>
+                            <div className="flex min-h-[340px] flex-1 items-center justify-center p-3 lg:min-h-[480px]">
+                                {!selectedProofUrl ? (
+                                    <div className="text-base-content/55 flex flex-col items-center gap-2 text-center text-sm">
+                                        <ImageOff className="size-10 opacity-40" />
+                                        <p className="font-medium">
+                                            Bukti transfer belum dilampirkan
+                                        </p>
+                                    </div>
+                                ) : selectedProofKind === 'image' ? (
+                                    <a
+                                        href={selectedProofUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        title="Klik untuk membuka ukuran penuh"
+                                        className="block w-full"
                                     >
-                                        <option value="lunas">
-                                            Pembayaran valid
-                                        </option>
-                                        <option value="ditolak">
-                                            Tolak bukti
-                                        </option>
-                                    </select>
-                                    {form.errors.status && (
-                                        <span className="text-error text-xs">
-                                            {form.errors.status}
-                                        </span>
-                                    )}
-                                </label>
-                                <label className="block space-y-1 text-sm">
-                                    <span>
-                                        {form.data.status === 'ditolak'
-                                            ? 'Catatan penolakan'
-                                            : 'Catatan (opsional)'}
-                                    </span>
-                                    <textarea
-                                        className={inputClass}
-                                        rows={3}
-                                        required={form.data.status === 'ditolak'}
-                                        value={form.data.catatan_verifikasi}
-                                        onChange={(event) =>
-                                            form.setData(
-                                                'catatan_verifikasi',
-                                                event.target.value,
-                                            )
-                                        }
+                                        <img
+                                            src={selectedProofUrl}
+                                            alt={`Bukti pembayaran ${selected.kode_transaksi ?? ''}`}
+                                            className="mx-auto max-h-[64vh] w-auto rounded-xl object-contain shadow-xs transition-transform hover:scale-[1.01]"
+                                        />
+                                    </a>
+                                ) : selectedProofKind === 'pdf' ? (
+                                    <iframe
+                                        src={selectedProofUrl}
+                                        title={`Bukti pembayaran ${selected.kode_transaksi ?? ''}`}
+                                        className="border-base-300 h-[64vh] w-full rounded-xl border bg-white"
                                     />
-                                    {form.errors.catatan_verifikasi && (
-                                        <span className="text-error text-xs">
-                                            {form.errors.catatan_verifikasi}
-                                        </span>
+                                ) : (
+                                    <div className="space-y-3 text-center">
+                                        <FileText className="text-base-content/40 mx-auto size-10" />
+                                        <p className="text-base-content/75 text-sm">
+                                            Pratinjau tidak tersedia untuk format
+                                            berkas ini.
+                                        </p>
+                                        <a
+                                            href={selectedProofUrl}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="btn btn-primary btn-sm gap-1.5"
+                                        >
+                                            <Download className="size-4" />
+                                            Unduh Bukti Pembayaran
+                                        </a>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Right pane: Payment summary & verification form */}
+                        <div className="flex flex-col justify-between space-y-4 lg:col-span-5">
+                            <div className="space-y-4">
+                                <div className="border-base-300 bg-base-100 rounded-2xl border p-4 shadow-xs">
+                                    <div className="flex items-start justify-between gap-3">
+                                        <div>
+                                            <p className="text-base-content/60 text-xs font-medium uppercase">
+                                                Nominal Transfer
+                                            </p>
+                                            <p className="text-primary mt-0.5 text-2xl font-bold tracking-tight">
+                                                {formatRupiah(selected.nominal)}
+                                            </p>
+                                        </div>
+                                        <StatusBadge status={selected.status} />
+                                    </div>
+                                    {selected.tanggal_bayar && (
+                                        <p className="text-base-content/60 mt-2 text-xs">
+                                            Waktu transfer:{' '}
+                                            <span className="text-base-content font-medium">
+                                                {formatDateTime(
+                                                    selected.tanggal_bayar,
+                                                )}
+                                            </span>
+                                        </p>
                                     )}
-                                </label>
-                                <div className="flex justify-end gap-2">
+                                </div>
+
+                                <dl className="border-base-300 bg-base-100 divide-base-200 divide-y rounded-2xl border text-xs">
+                                    <div className="flex items-start justify-between gap-3 px-4 py-2.5">
+                                        <dt className="text-base-content/60 shrink-0">
+                                            Penghuni
+                                        </dt>
+                                        <dd className="text-right font-medium">
+                                            <div>
+                                                {selected.mahasiswa?.user
+                                                    ?.nama ?? 'Penghuni'}
+                                            </div>
+                                            <div className="text-identifier text-base-content/60 font-normal">
+                                                {selected.mahasiswa?.user
+                                                    ?.nim_nip ?? '-'}
+                                            </div>
+                                        </dd>
+                                    </div>
+                                    <div className="flex items-start justify-between gap-3 px-4 py-2.5">
+                                        <dt className="text-base-content/60 shrink-0">
+                                            Transaksi / Tagihan
+                                        </dt>
+                                        <dd className="text-identifier text-right font-medium">
+                                            <div>
+                                                {selected.kode_transaksi ?? '-'}
+                                            </div>
+                                            <div className="text-base-content/60 font-normal">
+                                                {selected.tagihan?.nomor ?? '-'}
+                                            </div>
+                                        </dd>
+                                    </div>
+                                    {selected.rekening_tujuan && (
+                                        <div className="flex items-start justify-between gap-3 px-4 py-2.5">
+                                            <dt className="text-base-content/60 shrink-0">
+                                                Rekening Tujuan
+                                            </dt>
+                                            <dd className="text-right font-medium">
+                                                {selected.rekening_tujuan}
+                                            </dd>
+                                        </div>
+                                    )}
+                                    {(selected.nama_bank ||
+                                        selected.nomor_rekening_pengirim ||
+                                        selected.atas_nama_pengirim) && (
+                                        <div className="flex items-start justify-between gap-3 px-4 py-2.5">
+                                            <dt className="text-base-content/60 shrink-0">
+                                                Rekening Pengirim
+                                            </dt>
+                                            <dd className="text-right font-medium">
+                                                {selected.nama_bank || '-'}
+                                                {selected.nomor_rekening_pengirim
+                                                    ? ` · ${selected.nomor_rekening_pengirim}`
+                                                    : ''}
+                                                {selected.atas_nama_pengirim
+                                                    ? ` a.n. ${selected.atas_nama_pengirim}`
+                                                    : ''}
+                                            </dd>
+                                        </div>
+                                    )}
+                                    {selected.verifikator?.nama && (
+                                        <div className="flex items-start justify-between gap-3 px-4 py-2.5">
+                                            <dt className="text-base-content/60 shrink-0">
+                                                Verifikator
+                                            </dt>
+                                            <dd className="text-right font-medium">
+                                                {selected.verifikator.nama}
+                                            </dd>
+                                        </div>
+                                    )}
+                                    {selected.catatan_verifikasi && (
+                                        <div className="flex items-start justify-between gap-3 px-4 py-2.5">
+                                            <dt className="text-base-content/60 shrink-0">
+                                                Catatan
+                                            </dt>
+                                            <dd className="text-right">
+                                                {selected.catatan_verifikasi}
+                                            </dd>
+                                        </div>
+                                    )}
+                                </dl>
+
+                                {selected.tagihan?.registration
+                                    ?.workflow_version === 2 && (
+                                    <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
+                                        <span>
+                                            Terkait pengajuan pendaftaran aktif.
+                                        </span>
+                                        <Link
+                                            href={showWorkflowRegistration.url(
+                                                selected.tagihan.registration
+                                                    .id,
+                                            )}
+                                            className="link link-primary shrink-0 font-semibold"
+                                        >
+                                            Detail Pengajuan →
+                                        </Link>
+                                    </div>
+                                )}
+                            </div>
+
+                            {selected.status === 'menunggu_verifikasi' ? (
+                                <form
+                                    className="border-base-300 bg-base-100 space-y-4 rounded-2xl border p-4 shadow-xs"
+                                    onSubmit={(event) => {
+                                        event.preventDefault();
+                                        setConfirmVerify(true);
+                                    }}
+                                >
+                                    <div className="space-y-2">
+                                        <span className="text-xs font-semibold uppercase tracking-wide">
+                                            Keputusan Verifikasi
+                                        </span>
+                                        <div className="grid grid-cols-2 gap-2.5">
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    form.setData(
+                                                        'status',
+                                                        'lunas',
+                                                    )
+                                                }
+                                                className={`flex items-center gap-2 rounded-xl border p-3 text-left text-xs font-semibold transition-all ${
+                                                    form.data.status === 'lunas'
+                                                        ? 'border-success bg-success/10 text-success ring-success/20 ring-2'
+                                                        : 'border-base-300 hover:border-success/50'
+                                                }`}
+                                            >
+                                                <CheckCircle2 className="size-4 shrink-0" />
+                                                <div>
+                                                    <div>Pembayaran Valid</div>
+                                                    <div className="text-base-content/60 font-normal">
+                                                        Sahkan lunas
+                                                    </div>
+                                                </div>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    form.setData(
+                                                        'status',
+                                                        'ditolak',
+                                                    )
+                                                }
+                                                className={`flex items-center gap-2 rounded-xl border p-3 text-left text-xs font-semibold transition-all ${
+                                                    form.data.status ===
+                                                    'ditolak'
+                                                        ? 'border-error bg-error/10 text-error ring-error/20 ring-2'
+                                                        : 'border-base-300 hover:border-error/50'
+                                                }`}
+                                            >
+                                                <XCircle className="size-4 shrink-0" />
+                                                <div>
+                                                    <div>Tolak Bukti</div>
+                                                    <div className="text-base-content/60 font-normal">
+                                                        Minta unggah ulang
+                                                    </div>
+                                                </div>
+                                            </button>
+                                        </div>
+                                        {form.errors.status && (
+                                            <span className="text-error text-xs">
+                                                {form.errors.status}
+                                            </span>
+                                        )}
+                                    </div>
+
+                                    <label className="block space-y-1 text-xs">
+                                        <span className="font-medium">
+                                            {form.data.status === 'ditolak'
+                                                ? 'Catatan penolakan (wajib)'
+                                                : 'Catatan verifikasi (opsional)'}
+                                        </span>
+                                        <textarea
+                                            className={inputClass}
+                                            rows={3}
+                                            required={
+                                                form.data.status === 'ditolak'
+                                            }
+                                            placeholder={
+                                                form.data.status === 'ditolak'
+                                                    ? 'Jelaskan alasan penolakan (mis. nominal kurang, bukti buram)...'
+                                                    : 'Catatan tambahan jika diperlukan...'
+                                            }
+                                            value={form.data.catatan_verifikasi}
+                                            onChange={(event) =>
+                                                form.setData(
+                                                    'catatan_verifikasi',
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                        {form.errors.catatan_verifikasi && (
+                                            <span className="text-error text-xs">
+                                                {form.errors.catatan_verifikasi}
+                                            </span>
+                                        )}
+                                    </label>
+
+                                    <div className="flex justify-end gap-2 pt-1">
+                                        <button
+                                            type="button"
+                                            className="btn btn-ghost btn-sm"
+                                            onClick={closeReview}
+                                            disabled={form.processing}
+                                        >
+                                            Batal
+                                        </button>
+                                        <button
+                                            className={`btn btn-sm ${
+                                                form.data.status === 'ditolak'
+                                                    ? 'btn-error'
+                                                    : 'btn-primary'
+                                            }`}
+                                            disabled={form.processing}
+                                        >
+                                            {form.processing
+                                                ? 'Menyimpan...'
+                                                : form.data.status === 'ditolak'
+                                                  ? 'Tolak Pembayaran'
+                                                  : 'Sahkan Pembayaran'}
+                                        </button>
+                                    </div>
+
+                                    {confirmVerify && (
+                                        <ConfirmDialog
+                                            open
+                                            onClose={() =>
+                                                setConfirmVerify(false)
+                                            }
+                                            loading={form.processing}
+                                            title={
+                                                form.data.status === 'ditolak'
+                                                    ? 'Tolak Bukti Pembayaran?'
+                                                    : 'Sahkan Pembayaran?'
+                                            }
+                                            message={
+                                                form.data.status === 'ditolak'
+                                                    ? `Tolak bukti pembayaran ${formatRupiah(Number(selected.nominal ?? 0))} milik ${selected.mahasiswa?.user?.nama ?? 'penghuni'}?`
+                                                    : `Konfirmasi pembayaran sebesar ${formatRupiah(Number(selected.nominal ?? 0))} untuk ${selected.mahasiswa?.user?.nama ?? 'penghuni'} telah valid?`
+                                            }
+                                            confirmLabel={
+                                                form.data.status === 'ditolak'
+                                                    ? 'Ya, tolak bukti'
+                                                    : 'Ya, sahkan pembayaran'
+                                            }
+                                            onConfirm={() =>
+                                                form.post(
+                                                    verify.url({
+                                                        pembayaran: selected.id,
+                                                    }),
+                                                    {
+                                                        preserveScroll: true,
+                                                        onSuccess: closeReview,
+                                                        onFinish: () =>
+                                                            setConfirmVerify(
+                                                                false,
+                                                            ),
+                                                    },
+                                                )
+                                            }
+                                        />
+                                    )}
+                                </form>
+                            ) : (
+                                <div className="flex justify-end pt-1">
                                     <button
                                         type="button"
-                                        className="btn btn-ghost"
+                                        className="btn btn-ghost btn-sm"
                                         onClick={closeReview}
-                                        disabled={form.processing}
                                     >
-                                        Batal
-                                    </button>
-                                    <button
-                                        className="btn btn-primary"
-                                        disabled={form.processing}
-                                    >
-                                        {form.processing
-                                            ? 'Menyimpan...'
-                                            : 'Simpan verifikasi'}
+                                        Tutup
                                     </button>
                                 </div>
-                                {confirmVerify && (
-                                    <ConfirmDialog
-                                        open
-                                        onClose={() => setConfirmVerify(false)}
-                                        loading={form.processing}
-                                        title={
-                                            form.data.status === 'ditolak'
-                                                ? 'Tolak Bukti Pembayaran?'
-                                                : 'Sahkan Pembayaran?'
-                                        }
-                                        message={
-                                            form.data.status === 'ditolak'
-                                                ? `Tolak bukti pembayaran ${formatRupiah(Number(selected.nominal ?? 0))} milik ${selected.mahasiswa?.user?.nama ?? 'penghuni'}?`
-                                                : `Konfirmasi pembayaran sebesar ${formatRupiah(Number(selected.nominal ?? 0))} untuk ${selected.mahasiswa?.user?.nama ?? 'penghuni'} telah masuk ke rekening?`
-                                        }
-                                        confirmLabel={
-                                            form.data.status === 'ditolak'
-                                                ? 'Ya, tolak bukti'
-                                                : 'Ya, sahkan pembayaran'
-                                        }
-                                        onConfirm={() =>
-                                            form.post(
-                                                verify.url({
-                                                    pembayaran: selected.id,
-                                                }),
-                                                {
-                                                    preserveScroll: true,
-                                                    onSuccess: closeReview,
-                                                    onFinish: () =>
-                                                        setConfirmVerify(false),
-                                                },
-                                            )
-                                        }
-                                    />
-                                )}
-                            </form>
-                        )}
-                    </div>
-                )}
-            </Modal>
-
-            <Modal
-                open={Boolean(previewStatement)}
-                onClose={() => setPreviewStatement(null)}
-                title={
-                    previewStatement
-                        ? `Preview Rekening Koran: ${previewStatement.reference}`
-                        : 'Preview Rekening Koran DPUB'
-                }
-                width="max-w-4xl"
-            >
-                {previewStatement && (
-                    <div className="space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <span className="text-base-content/75">
-                                {previewStatement.source} ·{' '}
-                                {previewStatement.paid_at?.slice(0, 10) ?? '-'}
-                            </span>
-                            <a
-                                href={paymentEvidence.url(previewStatement.id)}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="btn btn-outline btn-xs gap-1"
-                            >
-                                <Download className="size-3.5" />
-                                Unduh File Asli
-                            </a>
+                            )}
                         </div>
-                        {statementFileKind(previewStatement.evidence_path) ===
-                        'image' ? (
-                            <div className="border-base-300 bg-base-200/40 flex max-h-[70vh] justify-center overflow-auto rounded-lg border p-2">
-                                <img
-                                    src={paymentEvidence.url(
-                                        previewStatement.id,
-                                        { query: { inline: 1 } },
-                                    )}
-                                    alt={previewStatement.reference}
-                                    className="max-h-[66vh] w-auto rounded object-contain"
-                                />
-                            </div>
-                        ) : (
-                            <iframe
-                                src={paymentEvidence.url(previewStatement.id, {
-                                    query: { inline: 1 },
-                                })}
-                                title={previewStatement.reference}
-                                className="border-base-300 h-[70vh] w-full rounded-lg border"
-                            />
-                        )}
                     </div>
                 )}
             </Modal>

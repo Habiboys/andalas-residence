@@ -52,10 +52,25 @@ it.each(['staff_admin', 'admin_layanan', 'superadmin'] as UserRole[])(
         );
         expect(html).toContain('Submenu Pengelolaan Pendaftaran');
         expect(html).toMatch(
-            /aria-current="page"[^>]*>[\s\S]*?Buka \/ Tutup Pendaftaran/,
+            /aria-current="page"[^>]*>[\s\S]*?Kelola Pendaftaran/,
         );
+        expect(html).toContain('Sewa Umum &amp; Summer Course');
+        expect(html).not.toContain('Pengaturan Layanan');
+        expect(html).not.toContain('Rekening Koran &amp; Invoice');
+        expect(html).not.toContain('Permohonan Institusi');
     },
 );
+
+it('groups Kelola Gedung, Kelola Kamar, and Harga Gedung under Gedung & Kamar and places Rekening Pembayaran in Data Master', () => {
+    const html = renderToStaticMarkup(
+        <Sidebar role="superadmin" currentPage="kelola-kamar" setPage={() => {}} />,
+    );
+    expect(html).toContain('Submenu Gedung &amp; Kamar');
+    expect(html).toContain('Kelola Gedung');
+    expect(html).toMatch(/aria-current="page"[^>]*>[\s\S]*?Kelola Kamar/);
+    expect(html).toContain('Harga Gedung');
+    expect(html).toContain('Rekening Pembayaran');
+});
 
 it('always displays Tagihan & Pembayaran in mahasiswa sidebar even while initial onboarding or waiting verification', () => {
     const html = renderToStaticMarkup(
@@ -96,4 +111,17 @@ it('places Akun Internal under Data Master for both superadmin and staff_admin w
     );
     expect(staffHtml).toContain('Akun Internal');
     expect(staffHtml).not.toContain('Audit Log');
+});
+
+it('removes obsolete admin menus and renames Data Mahasiswa to Data Penghuni', () => {
+    const html = renderToStaticMarkup(
+        <Sidebar role="superadmin" currentPage="dashboard" setPage={() => {}} />,
+    );
+    expect(html).toContain('Data Penghuni');
+    expect(html).not.toContain('Data Mahasiswa');
+    expect(html).not.toContain('Hunian Sementara');
+    expect(html).not.toContain('Penugasan Fasilitator');
+    expect(html).not.toContain('Penempatan Kamar');
+    expect(html).not.toContain('Penandatangan Surat');
+    expect(html).not.toContain('>Invoice<');
 });

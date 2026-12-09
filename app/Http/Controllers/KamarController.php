@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Kamar;
 use App\Models\Lantai;
+use App\Services\AuditLogService;
 use App\Services\ResidenceBuildingAccess;
 use App\Services\ResidencePhotoGallery;
 use App\Services\RoomEligibility;
@@ -163,6 +164,81 @@ class KamarController extends Controller
         return redirect()->route('andalas.lantai.show', $floorId)->with('toast', [
             'type' => 'success',
             'message' => 'Kamar dihapus.',
+        ]);
+    }
+
+    public function updateStatus(Request $request, Kamar $kamar): RedirectResponse
+    {
+        $user = $request->user();
+        $canManageAll = $user->can('gedung.manage') || $user->can('room-availability.manage');
+        $isFacilitator = $user->hasRole('fasilitator');
+
+        abort_unless($canManageAll || $isFacilitator, 403);
+        if ($isFacilitator && ! $user->hasRole('superadmin') && ! $user->can('gedung.manage')) {
+            abort_unless(ResidenceBuildingAccess::allows($user, $kamar->lantai->gedung_id), 403);
+        }
+
+        $validated = $request->validate([
+            'status' => ['required', Rule::in(['normal', 'maintenance', 'kosong', 'terisi_sebagian', 'penuh'])],
+            'catatan' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $oldStatus = $kamar->status;
+        $targetStatus = $oldStatus;
+
+        DB::transaction(function () use ($kamar, $validated, &$targetStatus): void {
+            $lockedRoom = Kamar::query()->lockForUpdate()->findOrFail($kamar->id);
+            $activeCount = $lockedRoom->penempatanKamar()->where('status', 'aktif')->count();
+            $normalStatus = $activeCount === 0
+                ? 'kosong'
+                : ($activeCount >= $lockedRoom->kapasitas ? 'penuh' : 'terisi_sebagian');
+
+            $requested = $validated['status'];
+            if ($requested === 'maintenance') {
+                $targetStatus = 'maintenance';
+            } elseif ($requested === 'normal') {
+                $targetStatus = $normalStatus;
+            } else {
+                if ($requested === 'kosong' && $activeCount > 0) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Status kamar tidak dapat diubah ke Kosong karena masih terdapat penghuni aktif.',
+                    ]);
+                }
+                if ($requested === 'terisi_sebagian' && ($activeCount === 0 || $activeCount >= $lockedRoom->kapasitas)) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Status Terisi Sebagian hanya berlaku jika penghuni aktif berada di antara 1 hingga kurang dari kapasitas.',
+                    ]);
+                }
+                if ($requested === 'penuh' && $activeCount < $lockedRoom->kapasitas) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Status Penuh hanya berlaku jika jumlah penghuni aktif telah mencapai kapasitas kamar.',
+                    ]);
+                }
+                $targetStatus = $requested;
+            }
+
+            $lockedRoom->update(['status' => $targetStatus]);
+        });
+
+        AuditLogService::log(
+            $user,
+            'update_status_kamar',
+            $kamar,
+            ['status' => $oldStatus],
+            ['status' => $targetStatus, 'catatan' => $validated['catatan'] ?? null],
+            $request,
+        );
+
+        $labels = [
+            'kosong' => 'Kosong (Tersedia)',
+            'terisi_sebagian' => 'Terisi Sebagian',
+            'penuh' => 'Penuh',
+            'maintenance' => 'Dalam Perawatan / Maintenance',
+        ];
+
+        return redirect()->back()->with('toast', [
+            'type' => 'success',
+            'message' => "Status kamar {$kamar->nomor_kamar} diperbarui menjadi ".($labels[$targetStatus] ?? $targetStatus).'.',
         ]);
     }
 }

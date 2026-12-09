@@ -293,11 +293,35 @@ class RolePageController extends Controller
                 ];
             })(),
             'data-mahasiswa' => [
-                'mahasiswa' => $this->residents()->with(['user.roles', 'prodi.departemen.faculty', 'city.province', 'periode', 'penempatanKamar.kamar.lantai.gedung'])->get()->map(function (MahasiswaProfil $student) {
+                'mahasiswa' => $this->residents()->with([
+                    'user.roles',
+                    'prodi.departemen.faculty',
+                    'city.province',
+                    'periode',
+                    'penempatanKamar' => fn ($query) => $query->with('kamar.lantai.gedung')->latest('tanggal_mulai'),
+                    'residenceRegistrations' => fn ($query) => $query
+                        ->whereIn('status', ['submitted', 'verified', 'accepted'])
+                        ->with('reservedRoom.lantai.gedung')
+                        ->latest(),
+                ])->get()->map(function (MahasiswaProfil $student) {
                     $student->user->setRelation('mahasiswaProfil', $student);
+                    $activePlacement = $student->penempatanKamar->firstWhere('status', 'aktif');
+                    $openRegistration = $student->residenceRegistrations->first(fn ($reg) => $reg->reservedRoom !== null);
+                    $room = $activePlacement !== null ? $activePlacement->kamar : $openRegistration?->reservedRoom;
+                    $building = $room?->lantai?->gedung;
 
-                    return [...$student->attributesToArray(), 'user' => $student->user->attributesToArray(), 'prodi' => $student->prodi, 'periode' => $student->periode, 'profile_summary' => app(UserProfileSummary::class)->forUser($student->user)];
+                    return [
+                        ...$student->attributesToArray(),
+                        'user' => $student->user->attributesToArray(),
+                        'prodi' => $student->prodi,
+                        'periode' => $student->periode,
+                        'active_gedung_id' => $building?->id,
+                        'active_gedung_nama' => $building?->nama_gedung,
+                        'active_kamar_nomor' => $room?->nomor_kamar,
+                        'profile_summary' => app(UserProfileSummary::class)->forUser($student->user),
+                    ];
                 }),
+                'gedung' => Gedung::orderBy('kode_gedung')->get(['id', 'kode_gedung', 'nama_gedung']),
                 'fakultas' => Faculty::orderBy('name')->get(['id', 'name']),
                 'departemen' => Departemen::orderBy('name')->get(['id', 'name', 'faculty_id']),
                 'prodi' => Prodi::orderBy('name')->get(['id', 'name', 'jenjang', 'departemen_id']),
@@ -356,20 +380,45 @@ class RolePageController extends Controller
                     )
                     : null,
             ],
-            'monitoring-kamar' => ['gedung' => $this->gedungTree($request->user())],
-            'penempatan-kamar' => [
-                'mahasiswa' => $this->residents()->with(['user', 'prodi', 'periode', 'penempatanKamar.kamar.lantai.gedung'])->get(),
-                'penempatan' => PenempatanKamar::with([
-                    'mahasiswa.user',
-                    'mahasiswa.prodi',
-                    'mahasiswa.pembayaran' => fn ($query) => $query->latest('tanggal_bayar'),
-                    'kamar.lantai.gedung',
-                    'registration.tagihan',
-                ])->latest()->get(),
+            'monitoring-kamar' => [
                 'gedung' => $this->gedungTree($request->user()),
+                'can_update_room_status' => $request->user()->can('gedung.manage') || $request->user()->can('room-availability.manage') || $request->user()->hasRole('fasilitator'),
             ],
-            'pemetaan-kamar' => ['gedung' => $this->gedungTree($request->user())],
-            'kelola-bangunan' => ['gedung' => $this->buildingManagementTree()],
+            'penempatan-kamar' => [
+                'penempatan' => PenempatanKamar::query()
+                    ->select([
+                        'id',
+                        'mahasiswa_id',
+                        'kamar_id',
+                        'periode_id',
+                        'status',
+                        'tanggal_mulai',
+                        'tanggal_selesai',
+                        'import_payment_confirmation',
+                        'created_at',
+                    ])
+                    ->with([
+                        'mahasiswa:id,user_id,prodi_id,angkatan,status_huni,tanggal_masuk',
+                        'mahasiswa.user:id,nama,nim_nip,email,no_hp',
+                        'mahasiswa.prodi:id,name',
+                        'mahasiswa.pembayaran' => fn ($query) => $query
+                            ->select(['id', 'mahasiswa_id', 'status', 'nominal', 'tanggal_bayar'])
+                            ->latest('tanggal_bayar'),
+                        'kamar:id,lantai_id,nomor_kamar,kapasitas,status',
+                        'kamar.lantai:id,gedung_id,nama_lantai',
+                        'kamar.lantai.gedung:id,kode_gedung,nama_gedung',
+                        'registration:id,penempatan_kamar_id,tagihan_id',
+                        'registration.tagihan:id,nomor,total,total_dibayar,status',
+                    ])
+                    ->latest()
+                    ->limit(300)
+                    ->get(),
+            ],
+            'pemetaan-kamar' => [
+                'gedung' => $this->gedungTree($request->user()),
+                'can_update_room_status' => $request->user()->can('gedung.manage') || $request->user()->can('room-availability.manage') || $request->user()->hasRole('fasilitator'),
+            ],
+            'kelola-bangunan', 'kelola-kamar' => ['gedung' => $this->buildingManagementTree()],
             'kelola-aset' => $this->assetPayload($request),
             'stok-aset' => $this->stockPayload($request),
             'jadwal' => ['kegiatan' => $this->activityQuery($request)->with('gedung')->latest('tanggal_mulai')->get()],
@@ -495,6 +544,12 @@ class RolePageController extends Controller
                 ->orderBy($sortBy, $sortDirection)
                 ->paginate((int) ($filters['per_page'] ?? 10))
                 ->withQueryString(),
+            'summary' => [
+                'menunggu_verifikasi' => Pembayaran::where('status', 'menunggu_verifikasi')->count(),
+                'lunas' => Pembayaran::where('status', 'lunas')->count(),
+                'ditolak' => Pembayaran::where('status', 'ditolak')->count(),
+                'total_nominal_lunas' => (float) Pembayaran::where('status', 'lunas')->sum('nominal'),
+            ],
             'table_state' => [
                 'search' => $search,
                 'status' => $status,
@@ -502,9 +557,6 @@ class RolePageController extends Controller
                 'sort_direction' => $sortDirection,
                 'error' => $validator->errors()->first() ?: null,
             ],
-            'bank_statements' => ResidencePaymentReference::latest()
-                ->limit(30)
-                ->get(['id', 'reference', 'source', 'evidence_path', 'paid_at', 'created_at']),
         ];
     }
 
@@ -966,7 +1018,7 @@ class RolePageController extends Controller
 
         $allowedRoles = $this->isSuperadmin($request)
             ? ['superadmin', 'pimpinan', 'admin_layanan', 'admin_aset', 'staff_admin', 'fasilitator', 'teknisi', 'go']
-            : ['fasilitator'];
+            : ['fasilitator', 'go'];
 
         return User::whereHas('roles', fn ($q) => $q->whereIn('name', $allowedRoles)->where('guard_name', 'web'))
             ->with(['roles', 'fasilitatorWilayah.gedung'])

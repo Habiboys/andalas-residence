@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
-import { router } from '@inertiajs/react';
-import { show as roomShow } from '@/routes/andalas/kamar';
-import { RoomGridMap } from '../../components/organisms/RoomGridMap';
+import {
+    RoomGridMap,
+    RoomQuickActionModal,
+    type RoomGridItem,
+} from '../../components/organisms/RoomGridMap';
 import { Card, PageHeader, StatCard, inputClass } from '../../components/ui';
 
 type GedungRow = {
@@ -11,24 +13,23 @@ type GedungRow = {
         id?: string;
         nomor_lantai?: number;
         nama_lantai?: string;
-        kamar?: Array<{
-            id: string;
-            nomor_kamar: string;
-            kapasitas: number;
-            status: string;
-            penempatan_kamar?: unknown[];
-        }>;
+        kamar?: RoomGridItem[];
     }>;
 };
 
 type Props = {
     gedung: GedungRow[];
+    can_update_room_status?: boolean;
 };
 
-export default function MonitoringKamar({ gedung = [] }: Props) {
+export default function MonitoringKamar({
+    gedung = [],
+    can_update_room_status = true,
+}: Props) {
     const [selectedGedung, setSelectedGedung] = useState(gedung[0]?.id ?? '');
     const [selectedLantai, setSelectedLantai] = useState('');
     const [selectedStatus, setSelectedStatus] = useState('');
+    const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
 
     const activeGedung = useMemo(
         () => gedung.find((g) => g.id === selectedGedung) ?? gedung[0],
@@ -60,6 +61,11 @@ export default function MonitoringKamar({ gedung = [] }: Props) {
         [allRooms, selectedStatus],
     );
 
+    const activeRoom = useMemo(
+        () => allRooms.find((r) => r.id === selectedRoomId) ?? null,
+        [allRooms, selectedRoomId],
+    );
+
     const counts = useMemo(
         () => ({
             total: allRooms.length,
@@ -77,7 +83,7 @@ export default function MonitoringKamar({ gedung = [] }: Props) {
         <div className="space-y-4">
             <PageHeader
                 title="Monitoring Kamar"
-                subtitle="Status kamar wilayah fasilitator dan koordinasi operasional"
+                subtitle="Pantau kondisi kamar wilayah penugasan Anda dan ubah status kamar saat rusak atau dalam perbaikan."
             />
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                 <StatCard label="Total Kamar" value={counts.total} />
@@ -120,7 +126,7 @@ export default function MonitoringKamar({ gedung = [] }: Props) {
                             <option key={f.id ?? i} value={f.id ?? ''}>
                                 {f.nomor_lantai != null
                                     ? `Lantai ${f.nomor_lantai}`
-                                    : f.nama_lantai ?? `Lantai ${i + 1}`}
+                                    : (f.nama_lantai ?? `Lantai ${i + 1}`)}
                             </option>
                         ))}
                     </select>
@@ -137,29 +143,16 @@ export default function MonitoringKamar({ gedung = [] }: Props) {
                         <option value="maintenance">Maintenance</option>
                     </select>
                 </div>
-                <div className="flex flex-wrap items-center gap-3 text-xs">
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="border-success bg-success/15 inline-block size-3 rounded border" />
-                        Kosong
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="border-warning bg-warning/15 inline-block size-3 rounded border" />
-                        Terisi sebagian
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="border-error bg-error/15 inline-block size-3 rounded border" />
-                        Penuh
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="border-base-300 bg-base-200 inline-block size-3 rounded border" />
-                        Maintenance
-                    </span>
-                </div>
                 <RoomGridMap
-                    rooms={filteredRooms as never}
-                    onSelect={(room) => router.visit(roomShow.url(room.id))}
+                    rooms={filteredRooms}
+                    onSelect={(room) => setSelectedRoomId(room.id)}
                 />
             </Card>
+            <RoomQuickActionModal
+                room={activeRoom}
+                canUpdateStatus={can_update_room_status}
+                onClose={() => setSelectedRoomId(null)}
+            />
         </div>
     );
 }

@@ -88,7 +88,7 @@ it.each(['grid', 'table'] as const)(
     },
 );
 
-it('links room assets occupants and parent locations to separate detail pages', () => {
+it('links active room occupants and parent locations while hiding room inventory and placement history', () => {
     const html = renderToStaticMarkup(
         <ResidenceDetail
             kind="room"
@@ -120,6 +120,15 @@ it('links room assets occupants and parent locations to separate detail pages', 
                             user: { nama: 'Penghuni Kamar', nim_nip: '261234' },
                         },
                     },
+                    {
+                        id: 'placement-old',
+                        status: 'berakhir',
+                        tanggal_mulai: '2025-08-01',
+                        mahasiswa: {
+                            id: 'student-old',
+                            user: { nama: 'Penghuni Lama', nim_nip: '251234' },
+                        },
+                    },
                 ],
             }}
         />,
@@ -127,7 +136,6 @@ it('links room assets occupants and parent locations to separate detail pages', 
     for (const destination of [
         buildingShow.url('building-1'),
         floorShow.url('floor-1'),
-        assetShow.url('asset-1'),
         residentShow.url('student-1'),
     ]) {
         expect(html).toContain(`href="${destination}"`);
@@ -137,12 +145,16 @@ it('links room assets occupants and parent locations to separate detail pages', 
     expect(html).toContain('Fasilitas menurut master');
     expect(html).toContain('Dipan, Lemari');
     expect(html).toContain('Penghuni Kamar');
-    expect(html).toContain('INV-1');
+    expect(html).toContain('Penghuni aktif');
+    expect(html).not.toContain('Inventaris kamar');
+    expect(html).not.toContain('Riwayat penempatan');
+    expect(html).not.toContain('Penghuni Lama');
+    expect(html).not.toContain('INV-1');
     expect(html).not.toContain('Kelola lantai dan kamar');
     expect(html).not.toContain('Tambah Kamar');
 });
 
-it('shows empty inventory and placement states instead of claiming master facilities are installed', () => {
+it('shows empty active occupant state without room inventory table', () => {
     const html = renderToStaticMarkup(
         <ResidenceDetail
             kind="room"
@@ -152,7 +164,8 @@ it('shows empty inventory and placement states instead of claiming master facili
             type_definition={building.room_types[0]}
         />,
     );
-    expect(html).toContain('Belum ada aset yang didata');
+    expect(html).not.toContain('Inventaris kamar');
+    expect(html).not.toContain('Aset tercatat');
     expect(html).toContain('Belum ada penempatan penghuni');
     expect(html).not.toContain('Kelola lantai dan kamar');
 });
@@ -224,7 +237,7 @@ it('shows room pricing beside the room information without a separate pricing ta
     expect(pricing).not.toContain('<table');
     expect(html).not.toContain('Tarif tercatat');
     expect(html.indexOf('aria-label="Tarif kamar"')).toBeLessThan(
-        html.indexOf('Inventaris kamar'),
+        html.lastIndexOf('Penghuni aktif'),
     );
 });
 it('shows the room annual fallback or an explicit missing tariff', () => {

@@ -3,10 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Actions\Fortify\CreateNewUser;
+use App\Actions\Registration\CreateTemporaryStay;
+use App\Models\Gedung;
 use App\Models\MahasiswaProfil;
 use App\Models\Tagihan;
 use App\Services\AuditLogService;
 use App\Services\StudentCohort;
+use App\Services\UserProfileSummary;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -14,6 +17,14 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MahasiswaController extends Controller
 {
@@ -54,7 +65,7 @@ class MahasiswaController extends Controller
             'departemen_id' => [Rule::excludeIf($isNonStudent), Rule::requiredIf($academicChanged && ! $isNonStudent), 'uuid', Rule::exists('departemen', 'id')->where('faculty_id', $request->input('faculty_id'))],
             'prodi_id' => [Rule::excludeIf($isNonStudent), Rule::requiredIf($academicChanged && ! $isNonStudent), 'uuid', Rule::exists('prodi', 'id')->where('departemen_id', $request->input('departemen_id'))],
             'periode_id' => 'prohibited',
-            'client_profile_category' => ['sometimes', Rule::in(['student', 'local_kipk', 'local_non_kipk', 'international_student', 'international_free_facility', 'non_student'])],
+            'client_profile_category' => ['sometimes', Rule::in(['student', 'local_kipk', 'local_non_kipk', 'international_student', 'international_free_facility', 'non_student', 'asn'])],
             'gender' => 'sometimes|in:laki_laki,perempuan',
             'agama' => ['sometimes', 'nullable', Rule::in(array_keys(MahasiswaProfil::RELIGIONS))],
 
@@ -113,7 +124,218 @@ class MahasiswaController extends Controller
 
         return redirect()->back()->with('toast', [
             'type' => 'success',
-            'message' => 'Mahasiswa dihapus.',
+            'message' => 'Data penghuni dihapus.',
+        ]);
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        $this->authorizeAnyPermission($request, ['mahasiswa.view', 'registration.review']);
+
+        $search = mb_strtolower(trim((string) $request->query('search', '')));
+        $gedungId = trim((string) $request->query('gedung_id', ''));
+        $categoryFilter = trim((string) $request->query('category', ''));
+        $residenceFilter = trim((string) $request->query('residence', ''));
+        $prodiFilter = trim((string) $request->query('prodi', ''));
+        $angkatanFilter = trim((string) $request->query('angkatan', ''));
+        $statusHuniFilter = trim((string) $request->query('status_huni', ''));
+
+        $profileSummary = app(UserProfileSummary::class);
+
+        $residents = MahasiswaProfil::query()
+            ->whereDoesntHave('user.roles', fn ($query) => $query->where('name', CreateTemporaryStay::OCCUPANT_ROLE))
+            ->with([
+                'user.roles',
+                'prodi.departemen.faculty',
+                'city.province',
+                'periode',
+                'penempatanKamar' => fn ($query) => $query->with('kamar.lantai.gedung')->latest('tanggal_mulai'),
+                'residenceRegistrations' => fn ($query) => $query
+                    ->whereIn('status', ['submitted', 'verified', 'accepted'])
+                    ->with('reservedRoom.lantai.gedung')
+                    ->latest(),
+            ])
+            ->get()
+            ->map(function (MahasiswaProfil $student) use ($profileSummary): array {
+                $student->user->setRelation('mahasiswaProfil', $student);
+                $summary = $profileSummary->forUser($student->user);
+                $activePlacement = $student->penempatanKamar->firstWhere('status', 'aktif');
+                $openRegistration = $student->residenceRegistrations->first(fn ($reg) => $reg->reservedRoom !== null);
+                $room = $activePlacement !== null ? $activePlacement->kamar : $openRegistration?->reservedRoom;
+                $building = $room?->lantai?->gedung;
+
+                return [
+                    'student' => $student,
+                    'summary' => $summary,
+                    'gedung_id' => $building?->id,
+                    'gedung_nama' => $building !== null ? $building->nama_gedung : '',
+                    'kamar_nomor' => $room !== null ? $room->nomor_kamar : '',
+                ];
+            })
+            ->filter(function (array $row) use ($search, $gedungId, $categoryFilter, $residenceFilter, $prodiFilter, $angkatanFilter, $statusHuniFilter): bool {
+                /** @var MahasiswaProfil $student */
+                $student = $row['student'];
+                $summary = $row['summary'];
+
+                if ($gedungId === '__unassigned__') {
+                    if ($row['gedung_id'] !== null) {
+                        return false;
+                    }
+                } elseif ($gedungId !== '' && $row['gedung_id'] !== $gedungId) {
+                    return false;
+                }
+                if ($categoryFilter !== '' && $summary['category'] !== $categoryFilter) {
+                    return false;
+                }
+                if ($residenceFilter !== '' && $summary['residence'] !== $residenceFilter) {
+                    return false;
+                }
+                $prodiName = $student->prodi !== null ? $student->prodi->name : '';
+                if ($prodiFilter !== '' && $prodiName !== $prodiFilter) {
+                    return false;
+                }
+                if ($angkatanFilter !== '' && (string) ($student->angkatan ?? '') !== $angkatanFilter) {
+                    return false;
+                }
+                if ($statusHuniFilter !== '' && (string) ($student->status_huni ?? '') !== $statusHuniFilter) {
+                    return false;
+                }
+                if ($search !== '') {
+                    $haystack = mb_strtolower(implode(' ', [
+                        $student->user->nim_nip ?? '',
+                        $student->user->nama,
+                        $student->user->email,
+                        $prodiName,
+                        (string) ($student->angkatan ?? ''),
+                        $row['gedung_nama'],
+                        $row['kamar_nomor'],
+                    ]));
+                    if (! str_contains($haystack, $search)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            })
+            ->values();
+
+        $spreadsheet = new Spreadsheet;
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Data Penghuni');
+
+        $selectedGedung = ($gedungId !== '' && $gedungId !== '__unassigned__')
+            ? Gedung::query()->whereKey($gedungId)->first()
+            : null;
+        $buildingLabel = $gedungId === '__unassigned__'
+            ? 'Belum Ditempatkan'
+            : ($selectedGedung !== null ? $selectedGedung->nama_gedung : ($gedungId !== '' ? 'Asrama Terpilih' : 'Semua Asrama'));
+
+        $sheet->setCellValue('A1', 'DATA PENGHUNI ASRAMA — ANDALAS RESIDENCE');
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13);
+        $sheet->setCellValue('A2', 'Diekspor: '.now()->format('d/m/Y H:i')." WIB · Asrama: {$buildingLabel} · Total: {$residents->count()} penghuni");
+        $sheet->getStyle('A2')->getFont()->setItalic(true)->setSize(10)->getColor()->setARGB('FF4B5563');
+
+        $headers = [
+            'No',
+            'NIM / Identitas',
+            'Nama Lengkap',
+            'Email',
+            'No. HP',
+            'Jenis Kelamin',
+            'Kategori Penghuni',
+            'Asrama / Gedung',
+            'Kamar',
+            'Program Studi',
+            'Angkatan',
+            'Status Hunian',
+            'Status Administrasi',
+        ];
+
+        $headerRow = 4;
+        foreach ($headers as $idx => $label) {
+            $col = Coordinate::stringFromColumnIndex($idx + 1);
+            $sheet->setCellValue("{$col}{$headerRow}", $label);
+        }
+        $lastCol = Coordinate::stringFromColumnIndex(count($headers));
+        $headerStyle = $sheet->getStyle("A{$headerRow}:{$lastCol}{$headerRow}");
+        $headerStyle->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
+        $headerStyle->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FF15803D');
+        $headerStyle->getAlignment()
+            ->setHorizontal(Alignment::HORIZONTAL_CENTER)
+            ->setVertical(Alignment::VERTICAL_CENTER)
+            ->setWrapText(true);
+        $sheet->getRowDimension($headerRow)->setRowHeight(24);
+
+        $genderLabels = [
+            'laki_laki' => 'Laki-laki',
+            'perempuan' => 'Perempuan',
+        ];
+        $statusLabels = [
+            'aktif' => 'Aktif',
+            'calon' => 'Calon Penghuni',
+            'keluar' => 'Sudah Keluar',
+            'nonaktif' => 'Nonaktif',
+        ];
+
+        $rowNum = $headerRow + 1;
+        foreach ($residents as $index => $item) {
+            /** @var MahasiswaProfil $student */
+            $student = $item['student'];
+            $summary = $item['summary'];
+            $gender = $student->user->gender ?? '';
+            $statusHuni = (string) ($student->status_huni ?? 'calon');
+            $prodiName = $student->prodi !== null ? $student->prodi->name : '-';
+
+            $sheet->setCellValue("A{$rowNum}", $index + 1);
+            $sheet->setCellValueExplicit("B{$rowNum}", (string) ($student->user->nim_nip ?? '-'), DataType::TYPE_STRING);
+            $sheet->setCellValue("C{$rowNum}", $student->user->nama);
+            $sheet->setCellValue("D{$rowNum}", $student->user->email);
+            $sheet->setCellValueExplicit("E{$rowNum}", (string) ($student->user->no_hp ?? '-'), DataType::TYPE_STRING);
+            $sheet->setCellValue("F{$rowNum}", $genderLabels[$gender] ?? '-');
+            $sheet->setCellValue("G{$rowNum}", $summary['category']);
+            $sheet->setCellValue("H{$rowNum}", $item['gedung_nama'] !== '' ? $item['gedung_nama'] : '-');
+            $sheet->setCellValueExplicit("I{$rowNum}", $item['kamar_nomor'] !== '' ? $item['kamar_nomor'] : '-', DataType::TYPE_STRING);
+            $sheet->setCellValue("J{$rowNum}", $prodiName);
+            $sheet->setCellValue("K{$rowNum}", (string) ($student->angkatan ?? '-'));
+            $sheet->setCellValue("L{$rowNum}", $summary['residence']);
+            $sheet->setCellValue("M{$rowNum}", array_key_exists($statusHuni, $statusLabels) ? $statusLabels[$statusHuni] : ucfirst($statusHuni));
+
+            $rowNum++;
+        }
+
+        $lastDataRow = max($headerRow, $rowNum - 1);
+        $sheet->getStyle("A{$headerRow}:{$lastCol}{$lastDataRow}")->getBorders()->getAllBorders()
+            ->setBorderStyle(Border::BORDER_THIN)
+            ->getColor()->setARGB('FFD1D5DB');
+
+        $widths = [
+            'A' => 6,
+            'B' => 18,
+            'C' => 28,
+            'D' => 28,
+            'E' => 16,
+            'F' => 14,
+            'G' => 24,
+            'H' => 24,
+            'I' => 12,
+            'J' => 26,
+            'K' => 11,
+            'L' => 22,
+            'M' => 18,
+        ];
+        foreach ($widths as $col => $width) {
+            $sheet->getColumnDimension($col)->setWidth($width);
+        }
+
+        $filename = 'data-penghuni-'.now()->format('Ymd-Hi').'.xlsx';
+
+        return new StreamedResponse(function () use ($spreadsheet): void {
+            $writer = new Xlsx($spreadsheet);
+            $writer->save('php://output');
+        }, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+            'Cache-Control' => 'private, no-store',
         ]);
     }
 }

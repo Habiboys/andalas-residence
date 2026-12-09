@@ -614,7 +614,7 @@ export default function ResidenceDetail({
                 title={title ?? 'Detail hunian'}
                 subtitle={
                     kind === 'room'
-                        ? 'Kondisi kamar, fasilitas, aset, dan penempatan penghuni.'
+                        ? 'Kondisi kamar, fasilitas, tarif, dan penghuni aktif.'
                         : kind === 'building'
                           ? 'Informasi gedung dan pengelolaan lantai serta kamar.'
                           : kind === 'floor'
@@ -776,10 +776,6 @@ export default function ResidenceDetail({
                                             type_definition?.facilities ||
                                                 'Belum diisi',
                                         ],
-                                        [
-                                            'Aset tercatat',
-                                            room.aset?.length ?? 0,
-                                        ],
                                     ]}
                                 />
                                 <section
@@ -814,39 +810,15 @@ export default function ResidenceDetail({
                             </div>
                         </div>
                     </Card>
-                    <details className="border-base-300 rounded-xl border" open>
-                        <summary className="cursor-pointer p-4 font-semibold">
-                            Inventaris kamar
-                        </summary>
-                        <Section title="Aset di kamar">
-                            <AssetTable
-                                assets={room.aset ?? []}
-                                link={can_view_assets}
-                            />
-                        </Section>
-                    </details>
-                    <details className="border-base-300 rounded-xl border">
-                        <summary className="cursor-pointer p-4 font-semibold">
-                            Penghuni & riwayat hunian
-                        </summary>
-                        <Section title="Penghuni aktif">
-                            <Placements
-                                placements={active.map((p) => ({
-                                    ...p,
-                                    kamar: room,
-                                }))}
-                                residentLinks={can_view_residents}
-                            />
-                        </Section>
-                        <Section title="Riwayat penempatan">
-                            <Placements
-                                placements={(room.penempatan_kamar ?? [])
-                                    .filter((p) => p.status !== 'aktif')
-                                    .map((p) => ({ ...p, kamar: room }))}
-                                residentLinks={can_view_residents}
-                            />
-                        </Section>
-                    </details>
+                    <Section title="Penghuni aktif">
+                        <Placements
+                            placements={active.map((p) => ({
+                                ...p,
+                                kamar: room,
+                            }))}
+                            residentLinks={can_view_residents}
+                        />
+                    </Section>
                 </>
             )}
             {can_manage && managementBuilding && kind === 'floor' && (

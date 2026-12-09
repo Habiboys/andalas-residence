@@ -1,3 +1,5 @@
+import type { PublicBookingCatalog } from '@/andalas/components/PublicStayBookingSection';
+
 export type Building = {
     id: string;
     nama_gedung: string;
@@ -76,12 +78,15 @@ export type Rate = {
     gedung_id: string;
     type: string;
     unit: string;
+    unit_label?: string | null;
+    duration_days?: number | null;
     amount: string;
     room_amount: string;
 };
 
 export type Settings = {
     open: boolean;
+    always_open?: boolean;
     documents: string[];
     agreement_clauses?: string[];
     building_ids: string[];
@@ -90,6 +95,13 @@ export type Settings = {
     day_basis: string;
     monthly_allowed: boolean;
     registration_deadline?: string | null;
+};
+
+export type KipkRecipientItem = {
+    id: string;
+    nim: string;
+    nama: string;
+    angkatan?: number | string | null;
 };
 
 export type Policy = {
@@ -223,6 +235,7 @@ export type PublicStay = {
     keys_returned_at?: string | null;
     status: string;
     student_profile?: { user?: { nama: string; nim_nip: string } };
+    application?: { number?: string | null; institution?: string | null } | null;
     reserved_room?: Room | null;
     placement?: { status: string; kamar?: Room } | null;
     tagihan?: Invoice | null;
@@ -271,18 +284,21 @@ export type WorkflowProps = {
     rooms: Room[];
     policies: Policy[];
     templates?: TemplateItem[];
+    kipkRecipients?: KipkRecipientItem[];
     applications: Application[];
     reconciliations: Reference[];
     invoices: Invoice[];
     paymentProofs: PaymentProof[];
     invoiceGroups: InvoiceGroupItem[];
     publicStays?: PublicStay[];
+    publicBookingCatalog?: PublicBookingCatalog;
 };
 
 export const ALWAYS_OPEN_CATEGORIES = [
     'international',
     'summer_course',
     'non_student',
+    'asn',
 ] as const;
 
 export const DOCUMENT_EXEMPT_CATEGORIES = [

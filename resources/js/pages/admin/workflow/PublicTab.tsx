@@ -1,26 +1,29 @@
-import { store as storeGeneralStay } from '@/actions/App/Http/Controllers/TemporaryStayController';
+import { Link } from '@inertiajs/react';
+import { OfficerPublicStayForm } from '@/andalas/components/OfficerPublicStayForm';
+import type { PublicBookingCatalog } from '@/andalas/components/PublicStayBookingSection';
 import {
+    Badge,
     DataTable,
     StatusBadge,
     type DataColumn,
 } from '@/andalas/components/ui';
-import { formatRupiah } from '@/andalas/lib/format';
-import { Link } from '@inertiajs/react';
-import { ActionForm, Field, WorkflowPanel, fieldInputClass } from './shared';
-import type { PublicStay, Room } from './types';
+import { formatDate, formatRupiah } from '@/andalas/lib/format';
+import { WorkflowPanel } from './shared';
+import type { PublicStay } from './types';
 
 export default function PublicTab({
-    rooms,
+    catalog = {},
     stays = [],
 }: {
-    rooms: Room[];
+    catalog?: PublicBookingCatalog;
     stays?: PublicStay[];
 }) {
     const columns: DataColumn<PublicStay>[] = [
         {
             key: 'nama',
-            label: 'Penyewa / Tamu',
-            value: (row) => row.student_profile?.user?.nama ?? '',
+            label: 'Penyewa / Peserta',
+            value: (row) =>
+                `${row.student_profile?.user?.nama ?? ''} ${row.student_profile?.user?.nim_nip ?? ''} ${row.application?.institution ?? ''}`,
             render: (row) => (
                 <div>
                     <p className="font-medium">
@@ -28,17 +31,48 @@ export default function PublicTab({
                     </p>
                     <p className="text-base-content/60 text-xs">
                         {row.student_profile?.user?.nim_nip ?? '-'}
+                        {row.application?.institution
+                            ? ` · ${row.application.institution}`
+                            : ''}
                     </p>
                 </div>
             ),
         },
         {
+            key: 'stay_kind',
+            label: 'Jalur',
+            render: (row) => (
+                <Badge
+                    color={
+                        row.stay_kind === 'summer_course' ? 'blue' : 'green'
+                    }
+                >
+                    {row.stay_kind === 'summer_course'
+                        ? 'Summer Course'
+                        : 'Sewa Umum'}
+                </Badge>
+            ),
+            filter: {
+                type: 'select',
+                options: [
+                    { value: 'non_student', label: 'Sewa Umum' },
+                    { value: 'summer_course', label: 'Summer Course' },
+                ],
+            },
+        },
+        {
             key: 'room',
             label: 'Kamar',
+            value: (row) => {
+                const room = row.placement?.kamar ?? row.reserved_room;
+                return room
+                    ? `${room.lantai.gedung.nama_gedung} ${room.nomor_kamar}`
+                    : '';
+            },
             render: (row) => {
                 const room = row.placement?.kamar ?? row.reserved_room;
                 return room
-                    ? `${room.lantai.gedung.nama_gedung} / ${room.nomor_kamar}`
+                    ? `${room.lantai.gedung.nama_gedung} · Kamar ${room.nomor_kamar}`
                     : '-';
             },
         },
@@ -46,7 +80,7 @@ export default function PublicTab({
             key: 'period',
             label: 'Masa Tinggal',
             render: (row) =>
-                `${row.starts_at.slice(0, 10)} s.d. ${row.ends_at.slice(0, 10)}`,
+                `${formatDate(row.starts_at)} s.d. ${formatDate(row.ends_at)}`,
         },
         {
             key: 'status',
@@ -100,78 +134,21 @@ export default function PublicTab({
     return (
         <div className="space-y-5">
             <WorkflowPanel
-                title="Permohonan penyewa umum"
-                subtitle="Setelah tagihan terbit, buka detail pendaftaran untuk mengunggah bukti transfer atau mengajukan penundaan kepada pimpinan, lalu verifikasi berkas dan serah kunci."
+                title="Form Pengajuan Sewa Umum & Summer Course"
+                subtitle="Pilih kategori hunian, lengkapi data pemohon, lalu pilih satu atau beberapa kamar kosong yang tersedia (tampilan dan alur sama seperti Landing Page)."
             >
-                <ActionForm
-                    url={storeGeneralStay.url()}
-                    label="Daftarkan penyewa umum"
-                >
-                    <input type="hidden" name="stay_kind" value="non_student" />
-
-                    <div className="grid gap-3 sm:grid-cols-2">
-                        <Field name="nama" label="Nama sesuai identitas" />
-                        <Field name="nim_nip" label="NIK / nomor paspor" />
-                        <Field
-                            name="no_hp"
-                            label="Nomor HP / WhatsApp"
-                            required={false}
-                        />
-                        <Field
-                            name="email"
-                            label="Email (opsional)"
-                            type="email"
-                            required={false}
-                        />
-                        <Field name="gender" label="Jenis kelamin">
-                            <select className={fieldInputClass} name="gender">
-                                <option value="perempuan">Perempuan</option>
-                                <option value="laki_laki">Laki-laki</option>
-                            </select>
-                        </Field>
-                        <Field
-                            name="guest_count"
-                            label="Jumlah orang menginap"
-                            type="number"
-                            value="1"
-                            required={false}
-                        />
-                        <Field
-                            name="starts_at"
-                            label="Tanggal masuk"
-                            type="date"
-                        />
-                        <Field
-                            name="ends_at"
-                            label="Tanggal keluar"
-                            type="date"
-                        />
-                        <Field name="kamar_id" label="Kamar">
-                            <select
-                                className={fieldInputClass}
-                                name="kamar_id"
-                                required
-                            >
-                                <option value="">Pilih kamar</option>
-                                {rooms.map((r) => (
-                                    <option key={r.id} value={r.id}>
-                                        {r.lantai.gedung.nama_gedung} /{' '}
-                                        {r.nomor_kamar}
-                                    </option>
-                                ))}
-                            </select>
-                        </Field>
-                    </div>
-                </ActionForm>
+                <OfficerPublicStayForm catalog={catalog} allowSummerCourse />
             </WorkflowPanel>
 
-            <WorkflowPanel title={`Daftar Penyewa Umum (${stays.length})`}>
+            <WorkflowPanel
+                title={`Daftar Sewa Umum & Summer Course (${stays.length})`}
+            >
                 <DataTable
                     columns={columns}
                     data={stays}
-                    searchKeys={['nama']}
-                    searchPlaceholder="Cari nama penyewa umum..."
-                    emptyMessage="Belum ada penyewa umum tercatat."
+                    searchKeys={['nama', 'room']}
+                    searchPlaceholder="Cari nama, identitas, instansi, atau kamar..."
+                    emptyMessage="Belum ada data Sewa Umum maupun Summer Course tercatat."
                 />
             </WorkflowPanel>
         </div>

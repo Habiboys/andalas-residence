@@ -6,13 +6,30 @@ import PasswordInput from '@/components/password-input';
 import UserProfileDetails, {
     type ProfileSummary,
 } from '../../components/UserProfileDetails';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useForm, router } from '@inertiajs/react';
-import { show as residentShow } from '@/routes/andalas/mahasiswa';
+import {
+    Building2,
+    CheckCircle2,
+    Clock,
+    FileSpreadsheet,
+    Plus,
+    RotateCcw,
+    Search,
+    Users,
+} from 'lucide-react';
+import {
+    show as residentShow,
+    store as mahasiswaStore,
+    update as mahasiswaUpdate,
+    destroy as mahasiswaDestroy,
+    exportMethod as exportResidents,
+} from '@/routes/andalas/mahasiswa';
 import {
     PageHeader,
     DataTable,
     Button,
+    Card,
     Drawer,
     FormField,
     inputClass,
@@ -21,18 +38,16 @@ import {
     StatusBadge,
     type DataColumn,
 } from '../../components/ui';
-import {
-    store as mahasiswaStore,
-    update as mahasiswaUpdate,
-    destroy as mahasiswaDestroy,
-} from '@/routes/andalas/mahasiswa';
 
 type MhsRow = {
     profile_summary?: ProfileSummary;
     id: string;
-    angkatan?: string;
+    angkatan?: string | number | null;
     agama?: string;
     status_huni?: string;
+    active_gedung_id?: string | null;
+    active_gedung_nama?: string | null;
+    active_kamar_nomor?: string | null;
     user?: {
         nim_nip?: string;
         nama?: string;
@@ -45,9 +60,19 @@ type MhsRow = {
     periode?: { id?: string; nama_periode?: string };
 };
 
+type GedungOption = {
+    id: string;
+    kode_gedung?: string;
+    nama_gedung: string;
+};
+
 type PeriodeRow = { id: string; nama_periode?: string };
 
-type Props = AcademicOptions & { mahasiswa: MhsRow[]; periode: PeriodeRow[] };
+type Props = AcademicOptions & {
+    mahasiswa: MhsRow[];
+    periode: PeriodeRow[];
+    gedung?: GedungOption[];
+};
 
 const emptyForm = {
     nim_nip: '',
@@ -63,17 +88,38 @@ const emptyForm = {
     agama: 'islam',
 };
 
+function initialsOf(name?: string): string {
+    const parts = (name ?? 'P').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) {
+        return 'P';
+    }
+    return parts
+        .slice(0, 2)
+        .map((p) => p[0]?.toUpperCase() ?? '')
+        .join('');
+}
+
 export default function DataMahasiswa({
-    mahasiswa,
+    mahasiswa = [],
     prodi = [],
     fakultas = [],
     departemen = [],
+    gedung = [],
 }: Props) {
     const [open, setOpen] = useState(false);
     const [viewing, setViewing] = useState<MhsRow | null>(null);
     const [editing, setEditing] = useState<MhsRow | null>(null);
     const [deleting, setDeleting] = useState<MhsRow | null>(null);
     const [deletingBusy, setDeletingBusy] = useState(false);
+
+    // Filter state (synced to both table display and Excel export)
+    const [searchText, setSearchText] = useState('');
+    const [gedungFilter, setGedungFilter] = useState('');
+    const [categoryFilter, setCategoryFilter] = useState('');
+    const [statusHuniFilter, setStatusHuniFilter] = useState('');
+    const [prodiFilter, setProdiFilter] = useState('');
+    const [angkatanFilter, setAngkatanFilter] = useState('');
+
     const {
         data,
         setData,
@@ -84,6 +130,165 @@ export default function DataMahasiswa({
         resetAndClearErrors,
         clearErrors,
     } = useForm(emptyForm);
+
+    const categoryOptions = useMemo(
+        () => [
+            ...new Set(
+                mahasiswa
+                    .map((row) => row.profile_summary?.category ?? '')
+                    .filter(Boolean),
+            ),
+        ],
+        [mahasiswa],
+    );
+
+    const angkatanOptions = useMemo(
+        () =>
+            [
+                ...new Set(
+                    mahasiswa
+                        .map((row) => String(row.angkatan ?? ''))
+                        .filter(Boolean),
+                ),
+            ]
+                .sort()
+                .reverse(),
+        [mahasiswa],
+    );
+
+    const statusOptions = useMemo(
+        () => [
+            ...new Set(
+                mahasiswa
+                    .map((row) => row.status_huni ?? '')
+                    .filter(Boolean),
+            ),
+        ],
+        [mahasiswa],
+    );
+
+    const filteredRows = useMemo(() => {
+        const q = searchText.trim().toLowerCase();
+        return mahasiswa.filter((row) => {
+            if (gedungFilter === '__unassigned__') {
+                if (row.active_gedung_id) {
+                    return false;
+                }
+            } else if (
+                gedungFilter !== '' &&
+                row.active_gedung_id !== gedungFilter
+            ) {
+                return false;
+            }
+            if (
+                categoryFilter !== '' &&
+                (row.profile_summary?.category ?? '') !== categoryFilter
+            ) {
+                return false;
+            }
+            if (
+                statusHuniFilter !== '' &&
+                (row.status_huni ?? '') !== statusHuniFilter
+            ) {
+                return false;
+            }
+            if (prodiFilter !== '' && (row.prodi?.name ?? '') !== prodiFilter) {
+                return false;
+            }
+            if (
+                angkatanFilter !== '' &&
+                String(row.angkatan ?? '') !== angkatanFilter
+            ) {
+                return false;
+            }
+            if (q !== '') {
+                const haystack = [
+                    row.user?.nim_nip ?? '',
+                    row.user?.nama ?? '',
+                    row.user?.email ?? '',
+                    row.prodi?.name ?? '',
+                    String(row.angkatan ?? ''),
+                    row.active_gedung_nama ?? '',
+                    row.active_kamar_nomor ?? '',
+                ]
+                    .join(' ')
+                    .toLowerCase();
+                if (!haystack.includes(q)) {
+                    return false;
+                }
+            }
+            return true;
+        });
+    }, [
+        mahasiswa,
+        searchText,
+        gedungFilter,
+        categoryFilter,
+        statusHuniFilter,
+        prodiFilter,
+        angkatanFilter,
+    ]);
+
+    const hasActiveFilters = Boolean(
+        searchText ||
+            gedungFilter ||
+            categoryFilter ||
+            statusHuniFilter ||
+            prodiFilter ||
+            angkatanFilter,
+    );
+
+    const exportUrl = useMemo(() => {
+        const query: Record<string, string> = {};
+        if (searchText.trim()) {
+            query.search = searchText.trim();
+        }
+        if (gedungFilter) {
+            query.gedung_id = gedungFilter;
+        }
+        if (categoryFilter) {
+            query.category = categoryFilter;
+        }
+        if (statusHuniFilter) {
+            query.status_huni = statusHuniFilter;
+        }
+        if (prodiFilter) {
+            query.prodi = prodiFilter;
+        }
+        if (angkatanFilter) {
+            query.angkatan = angkatanFilter;
+        }
+        return exportResidents.url(
+            Object.keys(query).length > 0 ? { query } : undefined,
+        );
+    }, [
+        searchText,
+        gedungFilter,
+        categoryFilter,
+        statusHuniFilter,
+        prodiFilter,
+        angkatanFilter,
+    ]);
+
+    const stats = useMemo(
+        () => ({
+            total: filteredRows.length,
+            aktif: filteredRows.filter((r) => r.status_huni === 'aktif').length,
+            calon: filteredRows.filter((r) => r.status_huni === 'calon').length,
+            ditempatkan: filteredRows.filter((r) => Boolean(r.active_gedung_id))
+                .length,
+        }),
+        [filteredRows],
+    );
+
+    function resetFilters() {
+        setSearchText('');
+        setGedungFilter('');
+        setCategoryFilter('');
+        setStatusHuniFilter('');
+        setProdiFilter('');
+        setAngkatanFilter('');
+    }
 
     function openCreate() {
         setEditing(null);
@@ -127,7 +332,9 @@ export default function DataMahasiswa({
     }
 
     function confirmDelete() {
-        if (!deleting) return;
+        if (!deleting) {
+            return;
+        }
         setDeletingBusy(true);
         router.delete(mahasiswaDestroy.url({ id: deleting.id }), {
             onSuccess: () => setDeleting(null),
@@ -137,102 +344,107 @@ export default function DataMahasiswa({
 
     const columns: DataColumn<MhsRow>[] = [
         {
-            key: 'nim',
-            label: 'NIM',
-            value: (r) => r.user?.nim_nip ?? '',
-            render: (r: MhsRow) => r.user?.nim_nip ?? '-',
-        },
-        {
             key: 'nama',
-            label: 'Nama',
-            value: (r) => r.user?.nama ?? '',
+            label: 'Penghuni',
+            value: (r) => `${r.user?.nama ?? ''} ${r.user?.nim_nip ?? ''}`,
             render: (r: MhsRow) => (
-                <Link
-                    className="link link-primary"
-                    href={residentShow.url(r.id)}
-                >
-                    {r.user?.nama ?? '-'}
-                </Link>
+                <div className="flex items-center gap-3">
+                    <div className="bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold">
+                        {initialsOf(r.user?.nama)}
+                    </div>
+                    <div className="min-w-0">
+                        <Link
+                            className="link link-hover text-base-content hover:text-primary block truncate font-semibold"
+                            href={residentShow.url(r.id)}
+                        >
+                            {r.user?.nama ?? '-'}
+                        </Link>
+                        <div className="text-base-content/60 flex flex-wrap items-center gap-x-2 text-xs">
+                            <span className="text-identifier font-medium">
+                                {r.user?.nim_nip ?? '-'}
+                            </span>
+                            {r.user?.email && (
+                                <span className="truncate opacity-80">
+                                    · {r.user.email}
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                </div>
             ),
         },
-        ...(['category', 'residence', 'account'] as const).map((key) => ({
-            key,
-            label: {
-                category: 'Kategori akun',
-                residence: 'Status hunian',
-                account: 'Status akun',
-            }[key],
-            value: (row: MhsRow) => row.profile_summary?.[key] ?? '',
-            render: (row: MhsRow) => row.profile_summary?.[key] ?? '-',
-            filter: {
-                type: 'select' as const,
-                options: [
-                    ...new Set(
-                        mahasiswa
-                            .map((row) => row.profile_summary?.[key] ?? '')
-                            .filter(Boolean),
-                    ),
-                ],
-            },
-        })),
         {
-            key: 'prodi',
-            label: 'Prodi',
-            value: (r) => r.prodi?.name ?? '',
-            filter: {
-                type: 'select',
-                options: prodi
-                    .filter((item) => item.name)
-                    .map((item) => item.name!),
-            },
-            render: (r: MhsRow) => r.prodi?.name ?? '-',
+            key: 'category',
+            label: 'Kategori',
+            value: (row) => row.profile_summary?.category ?? '',
+            render: (row: MhsRow) => (
+                <span className="badge badge-outline badge-sm whitespace-nowrap">
+                    {row.profile_summary?.category ?? '-'}
+                </span>
+            ),
         },
         {
-            key: 'angkatan',
-            label: 'Angkatan',
-            filter: {
-                type: 'select',
-                options: [
-                    ...new Set(
-                        mahasiswa
-                            .map((item) => String(item.angkatan ?? ''))
-                            .filter(Boolean),
-                    ),
-                ]
-                    .sort()
-                    .reverse(),
-            },
+            key: 'asrama',
+            label: 'Asrama & Kamar',
+            value: (r) =>
+                `${r.active_gedung_nama ?? ''} ${r.active_kamar_nomor ?? ''}`,
+            render: (r: MhsRow) =>
+                r.active_gedung_nama ? (
+                    <div className="space-y-0.5">
+                        <p className="text-xs font-semibold">
+                            {r.active_gedung_nama}
+                        </p>
+                        {r.active_kamar_nomor && (
+                            <span className="text-identifier bg-base-200 inline-block rounded px-1.5 py-0.5 text-[11px] font-medium">
+                                Kamar {r.active_kamar_nomor}
+                            </span>
+                        )}
+                    </div>
+                ) : (
+                    <span className="text-base-content/45 text-xs italic">
+                        Belum ditempatkan
+                    </span>
+                ),
+        },
+        {
+            key: 'prodi',
+            label: 'Prodi / Angkatan',
+            value: (r) => `${r.prodi?.name ?? ''} ${r.angkatan ?? ''}`,
+            render: (r: MhsRow) => (
+                <div className="space-y-0.5 text-xs">
+                    <p className="font-medium">{r.prodi?.name ?? '-'}</p>
+                    {r.angkatan && (
+                        <p className="text-base-content/55">
+                            Angkatan {r.angkatan}
+                        </p>
+                    )}
+                </div>
+            ),
         },
         {
             key: 'status_huni',
-            label: 'Status administrasi',
-            filter: {
-                type: 'select',
-                options: [
-                    ...new Set(
-                        mahasiswa
-                            .map((item) => item.status_huni)
-                            .filter((status): status is string =>
-                                Boolean(status),
-                            ),
-                    ),
-                ].map((status) => ({
-                    value: status,
-                    label: status.replaceAll('_', ' '),
-                })),
-            },
+            label: 'Status',
+            value: (r) => r.status_huni ?? '',
             render: (r: MhsRow) => (
-                <StatusBadge status={r.status_huni ?? 'calon'} />
+                <div className="space-y-1">
+                    <StatusBadge status={r.status_huni ?? 'calon'} />
+                    {r.profile_summary?.residence && (
+                        <p className="text-base-content/55 text-[11px]">
+                            {r.profile_summary.residence}
+                        </p>
+                    )}
+                    {r.profile_summary?.account && (
+                        <p className="text-base-content/50 text-[11px]">
+                            Status akun: {r.profile_summary.account}
+                        </p>
+                    )}
+                </div>
             ),
-        },
-        {
-            key: 'email',
-            label: 'Email',
-            render: (r: MhsRow) => r.user?.email ?? '-',
         },
         {
             key: 'aksi',
             label: 'Aksi',
+            action: true,
             render: (r: MhsRow) => (
                 <RowActions
                     onDetail={() => setViewing(r)}
@@ -243,18 +455,207 @@ export default function DataMahasiswa({
         },
     ];
 
+    const isNonAcademicCategory =
+        data.client_profile_category === 'non_student' ||
+        data.client_profile_category === 'asn';
+
     return (
-        <div className="space-y-4">
+        <div className="space-y-5">
             <PageHeader
-                title="Data Mahasiswa"
-                subtitle="Identitas, kategori akun, dan status hunian mahasiswa"
-                actions={<Button onClick={openCreate}>Tambah Mahasiswa</Button>}
+                title="Data Penghuni"
+                subtitle="Kelola identitas seluruh penghuni asrama (mahasiswa, ASN, maupun penghuni umum), filter per gedung asrama, dan ekspor ke Excel."
+                actions={
+                    <div className="flex flex-wrap items-center gap-2">
+                        <a
+                            href={exportUrl}
+                            className="btn btn-outline btn-success btn-sm gap-2"
+                        >
+                            <FileSpreadsheet className="size-4" />
+                            Export Excel
+                        </a>
+                        <Button
+                            onClick={openCreate}
+                            size="sm"
+                            className="gap-1.5"
+                        >
+                            <Plus className="size-4" />
+                            Tambah Penghuni
+                        </Button>
+                    </div>
+                }
             />
+
+            {/* Summary KPI Strip */}
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <div className="border-base-300 bg-base-100 flex items-center gap-3.5 rounded-2xl border p-4 shadow-xs">
+                    <div className="bg-primary/15 text-primary flex size-11 shrink-0 items-center justify-center rounded-xl">
+                        <Users className="size-5" />
+                    </div>
+                    <div>
+                        <p className="text-base-content/60 text-xs font-medium uppercase">
+                            Total Penghuni
+                        </p>
+                        <p className="text-2xl font-bold">{stats.total}</p>
+                    </div>
+                </div>
+                <div className="border-base-300 bg-base-100 flex items-center gap-3.5 rounded-2xl border p-4 shadow-xs">
+                    <div className="bg-success/15 text-success flex size-11 shrink-0 items-center justify-center rounded-xl">
+                        <CheckCircle2 className="size-5" />
+                    </div>
+                    <div>
+                        <p className="text-base-content/60 text-xs font-medium uppercase">
+                            Penghuni Aktif
+                        </p>
+                        <p className="text-success text-2xl font-bold">
+                            {stats.aktif}
+                        </p>
+                    </div>
+                </div>
+                <div className="border-base-300 bg-base-100 flex items-center gap-3.5 rounded-2xl border p-4 shadow-xs">
+                    <div className="bg-info/15 text-info flex size-11 shrink-0 items-center justify-center rounded-xl">
+                        <Clock className="size-5" />
+                    </div>
+                    <div>
+                        <p className="text-base-content/60 text-xs font-medium uppercase">
+                            Calon Penghuni
+                        </p>
+                        <p className="text-info text-2xl font-bold">
+                            {stats.calon}
+                        </p>
+                    </div>
+                </div>
+                <div className="border-base-300 bg-base-100 flex items-center gap-3.5 rounded-2xl border p-4 shadow-xs">
+                    <div className="bg-warning/15 text-warning flex size-11 shrink-0 items-center justify-center rounded-xl">
+                        <Building2 className="size-5" />
+                    </div>
+                    <div>
+                        <p className="text-base-content/60 text-xs font-medium uppercase">
+                            Terdata di Asrama
+                        </p>
+                        <p className="text-warning text-2xl font-bold">
+                            {stats.ditempatkan}
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            {/* Modern Filter Toolbar */}
+            <Card className="p-4">
+                <div className="grid gap-3 md:grid-cols-12">
+                    <div className="relative md:col-span-4">
+                        <Search className="text-base-content/45 pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+                        <input
+                            type="search"
+                            value={searchText}
+                            onChange={(e) => setSearchText(e.target.value)}
+                            placeholder="Cari nama, NIM/identitas, email, kamar..."
+                            className="input input-bordered input-sm w-full pl-9"
+                        />
+                    </div>
+
+                    <div className="md:col-span-3">
+                        <select
+                            aria-label="Filter Asrama"
+                            value={gedungFilter}
+                            onChange={(e) => setGedungFilter(e.target.value)}
+                            className="select select-bordered select-sm w-full font-medium"
+                        >
+                            <option value="">Semua Asrama / Gedung</option>
+                            {gedung.map((g) => (
+                                <option key={g.id} value={g.id}>
+                                    {g.nama_gedung}
+                                </option>
+                            ))}
+                            <option value="__unassigned__">
+                                Belum Ditempatkan
+                            </option>
+                        </select>
+                    </div>
+
+                    <div className="md:col-span-2">
+                        <select
+                            aria-label="Filter Kategori"
+                            value={categoryFilter}
+                            onChange={(e) => setCategoryFilter(e.target.value)}
+                            className="select select-bordered select-sm w-full"
+                        >
+                            <option value="">Semua Kategori</option>
+                            {categoryOptions.map((cat) => (
+                                <option key={cat} value={cat}>
+                                    {cat}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+
+                    <div className="md:col-span-3 flex gap-2">
+                        <select
+                            aria-label="Filter Status"
+                            value={statusHuniFilter}
+                            onChange={(e) =>
+                                setStatusHuniFilter(e.target.value)
+                            }
+                            className="select select-bordered select-sm w-full"
+                        >
+                            <option value="">Semua Status</option>
+                            {statusOptions.map((st) => (
+                                <option key={st} value={st}>
+                                    {st.replaceAll('_', ' ')}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <select
+                            aria-label="Filter Program Studi"
+                            value={prodiFilter}
+                            onChange={(e) => setProdiFilter(e.target.value)}
+                            className="select select-bordered select-xs w-auto max-w-[220px]"
+                        >
+                            <option value="">Semua Prodi</option>
+                            {prodi
+                                .filter((item) => item.name)
+                                .map((item) => (
+                                    <option key={item.id} value={item.name!}>
+                                        {item.name}
+                                    </option>
+                                ))}
+                        </select>
+                        <select
+                            aria-label="Filter Angkatan"
+                            value={angkatanFilter}
+                            onChange={(e) => setAngkatanFilter(e.target.value)}
+                            className="select select-bordered select-xs w-auto"
+                        >
+                            <option value="">Semua Angkatan</option>
+                            {angkatanOptions.map((ang) => (
+                                <option key={ang} value={ang}>
+                                    Angkatan {ang}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+
+                    {hasActiveFilters && (
+                        <button
+                            type="button"
+                            onClick={resetFilters}
+                            className="btn btn-ghost btn-xs gap-1"
+                        >
+                            <RotateCcw className="size-3.5" />
+                            Reset Filter
+                        </button>
+                    )}
+                </div>
+            </Card>
+
             <DataTable
                 columns={columns}
-                data={mahasiswa ?? []}
-                searchKeys={['nim', 'nama', 'angkatan', 'status_huni']}
-                searchPlaceholder="Cari NIM, nama, angkatan..."
+                data={filteredRows}
+                emptyMessage="Tidak ada data penghuni yang sesuai dengan filter."
             />
 
             <Drawer
@@ -269,7 +670,7 @@ export default function DataMahasiswa({
             <Drawer
                 open={open}
                 onClose={() => setOpen(false)}
-                title={editing ? 'Edit Mahasiswa' : 'Tambah Mahasiswa'}
+                title={editing ? 'Edit Penghuni' : 'Tambah Penghuni'}
                 width="w-full max-w-xl"
                 footer={
                     <div className="flex justify-end gap-2">
@@ -282,7 +683,7 @@ export default function DataMahasiswa({
                         </Button>
                         <Button
                             type="submit"
-                            form="mahasiswa-form"
+                            form="penghuni-form"
                             disabled={processing}
                         >
                             {processing ? 'Menyimpan...' : 'Simpan'}
@@ -290,8 +691,8 @@ export default function DataMahasiswa({
                     </div>
                 }
             >
-                <form id="mahasiswa-form" onSubmit={save} className="space-y-3">
-                    <FormField label="NIM">
+                <form id="penghuni-form" onSubmit={save} className="space-y-3">
+                    <FormField label="NIM / Identitas">
                         <input
                             className={inputClass}
                             value={data.nim_nip}
@@ -304,7 +705,7 @@ export default function DataMahasiswa({
                             </p>
                         )}
                     </FormField>
-                    <FormField label="Nama">
+                    <FormField label="Nama Lengkap">
                         <input
                             className={inputClass}
                             value={data.nama}
@@ -352,7 +753,7 @@ export default function DataMahasiswa({
                             </p>
                         )}
                     </FormField>
-                    {data.client_profile_category !== 'non_student' && (
+                    {!isNonAcademicCategory && (
                         <>
                             <p className="text-sm">
                                 Angkatan dari NIM:{' '}
@@ -373,7 +774,7 @@ export default function DataMahasiswa({
                             />
                         </>
                     )}
-                    <FormField label="Kategori client">
+                    <FormField label="Kategori Penghuni">
                         <select
                             className={inputClass}
                             value={data.client_profile_category}
@@ -396,6 +797,7 @@ export default function DataMahasiswa({
                             <option value="international_free_facility">
                                 Internasional fasilitas gratis
                             </option>
+                            <option value="asn">ASN / Dosen</option>
                             <option value="non_student">Non-mahasiswa</option>
                             <option value="student">
                                 Mahasiswa (data lama)
@@ -442,8 +844,8 @@ export default function DataMahasiswa({
                 onClose={() => setDeleting(null)}
                 onConfirm={confirmDelete}
                 loading={deletingBusy}
-                title="Hapus Mahasiswa"
-                message={`Hapus mahasiswa ${deleting?.user?.nama ?? ''}? Tindakan ini tidak dapat dibatalkan.`}
+                title="Hapus Penghuni"
+                message={`Hapus data penghuni ${deleting?.user?.nama ?? ''}? Tindakan ini tidak dapat dibatalkan.`}
             />
         </div>
     );
