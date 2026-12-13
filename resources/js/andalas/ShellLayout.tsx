@@ -6,8 +6,10 @@ import { edit as profileEdit } from '@/routes/profile';
 import {
     ArrowLeft,
     ChevronDown,
+    ClipboardCheck,
     Home,
     LogOut,
+    Map,
     Menu,
     Search,
     Star,
@@ -135,6 +137,8 @@ function ShellInner({
               'staff_admin')
     ) as UserRole;
     const isTeknisiMobile = roleKey === 'teknisi';
+    const isGoMobile = roleKey === 'go';
+    const isMobileAppShell = isTeknisiMobile || isGoMobile;
     const sidebarRole = roleKey as SidebarUserRole;
     const title = pageTitle(role, currentPage);
 
@@ -239,7 +243,7 @@ function ShellInner({
     return (
         <div className="bg-base-200 flex min-h-svh">
             <Head title={title} />
-            {!isTeknisiMobile && (
+            {!isMobileAppShell && (
                 <>
                     {/* Desktop sidebar */}
                     <div
@@ -303,9 +307,9 @@ function ShellInner({
 
             <div className="flex min-w-0 flex-1 flex-col">
                 <header className="border-base-300 bg-base-100/90 sticky top-0 z-30 flex h-16 w-full items-center justify-between gap-2 border-b px-3 backdrop-blur-md md:px-6">
-                    {/* Left: menu buttons or teknisi mobile header */}
+                    {/* Left: menu buttons or mobile-first role header */}
                     <div className="flex min-w-0 shrink-0 items-center gap-2">
-                        {!isTeknisiMobile ? (
+                        {!isMobileAppShell ? (
                             <>
                                 <button
                                     type="button"
@@ -340,14 +344,23 @@ function ShellInner({
                         ) : (
                             <div className="flex items-center gap-2">
                                 <span className="bg-primary text-primary-content flex size-8 items-center justify-center rounded-lg">
-                                    <Wrench
-                                        className="size-4"
-                                        aria-hidden="true"
-                                    />
+                                    {isGoMobile ? (
+                                        <ClipboardCheck
+                                            className="size-4"
+                                            aria-hidden="true"
+                                        />
+                                    ) : (
+                                        <Wrench
+                                            className="size-4"
+                                            aria-hidden="true"
+                                        />
+                                    )}
                                 </span>
                                 <div className="leading-tight">
                                     <p className="text-sm font-bold">
-                                        Teknisi Asrama
+                                        {isGoMobile
+                                            ? 'GO Asrama'
+                                            : 'Teknisi Asrama'}
                                     </p>
                                     <p className="text-base-content/60 text-[11px]">
                                         Andalas Residence Mobile
@@ -476,7 +489,7 @@ function ShellInner({
 
                 <main
                     className={`w-full min-w-0 flex-1 p-4 md:p-6 ${
-                        isTeknisiMobile ? 'mx-auto max-w-xl pb-24' : ''
+                        isMobileAppShell ? 'mx-auto max-w-xl pb-24' : ''
                     }`}
                 >
                     <div className="mb-3 flex items-center justify-between gap-3">
@@ -561,40 +574,82 @@ function ShellInner({
                 </main>
             </div>
 
-            {isTeknisiMobile && (
+            {isMobileAppShell && (
                 <nav
-                    aria-label="Menu teknisi"
+                    aria-label={isGoMobile ? 'Menu GO' : 'Menu teknisi'}
                     className="border-base-300 bg-base-100/95 fixed inset-x-0 bottom-0 z-40 border-t shadow-lg backdrop-blur-md"
                 >
                     <div className="mx-auto grid max-w-xl grid-cols-4 gap-1 px-2 py-1.5">
-                        {[
-                            {
-                                label: 'Beranda',
-                                page: 'dashboard',
-                                icon: Home,
-                                onClick: () => nav('dashboard'),
-                            },
-                            {
-                                label: 'Perbaikan',
-                                page: 'pelaporan',
-                                icon: Wrench,
-                                onClick: () => nav('pelaporan'),
-                            },
-                            {
-                                label: 'Penilaian',
-                                page: 'riwayat-penilaian',
-                                icon: Star,
-                                onClick: () => nav('riwayat-penilaian'),
-                            },
-                            {
-                                label: 'Profil',
-                                page: 'settings-profile',
-                                icon: UserIcon,
-                                onClick: () => router.visit(profileEdit.url()),
-                            },
-                        ].map((item) => {
+                        {(isGoMobile
+                            ? [
+                                  {
+                                      label: 'Beranda',
+                                      page: 'dashboard',
+                                      matchPages: ['dashboard'],
+                                      icon: Home,
+                                      onClick: () => nav('dashboard'),
+                                  },
+                                  {
+                                      label: 'Inspeksi',
+                                      page: 'checkout-inspection',
+                                      matchPages: ['checkout-inspection'],
+                                      icon: ClipboardCheck,
+                                      onClick: () => nav('checkout-inspection'),
+                                  },
+                                  {
+                                      label: 'Kamar',
+                                      page: 'pemetaan-kamar',
+                                      matchPages: [
+                                          'pemetaan-kamar',
+                                          'monitoring-kamar',
+                                      ],
+                                      icon: Map,
+                                      onClick: () => nav('pemetaan-kamar'),
+                                  },
+                                  {
+                                      label: 'Profil',
+                                      page: 'settings-profile',
+                                      matchPages: ['settings-profile'],
+                                      icon: UserIcon,
+                                      onClick: () =>
+                                          router.visit(profileEdit.url()),
+                                  },
+                              ]
+                            : [
+                                  {
+                                      label: 'Beranda',
+                                      page: 'dashboard',
+                                      matchPages: ['dashboard'],
+                                      icon: Home,
+                                      onClick: () => nav('dashboard'),
+                                  },
+                                  {
+                                      label: 'Perbaikan',
+                                      page: 'pelaporan',
+                                      matchPages: ['pelaporan', 'update-tiket'],
+                                      icon: Wrench,
+                                      onClick: () => nav('pelaporan'),
+                                  },
+                                  {
+                                      label: 'Penilaian',
+                                      page: 'riwayat-penilaian',
+                                      matchPages: ['riwayat-penilaian'],
+                                      icon: Star,
+                                      onClick: () => nav('riwayat-penilaian'),
+                                  },
+                                  {
+                                      label: 'Profil',
+                                      page: 'settings-profile',
+                                      matchPages: ['settings-profile'],
+                                      icon: UserIcon,
+                                      onClick: () =>
+                                          router.visit(profileEdit.url()),
+                                  },
+                              ]
+                        ).map((item) => {
                             const Icon = item.icon;
-                            const isActive = currentPage === item.page;
+                            const isActive =
+                                item.matchPages.includes(currentPage);
                             return (
                                 <button
                                     key={item.page}

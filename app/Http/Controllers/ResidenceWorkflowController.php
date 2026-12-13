@@ -16,6 +16,7 @@ use App\Models\Faculty;
 use App\Models\Gedung;
 use App\Models\InvoiceGroup;
 use App\Models\Kamar;
+use App\Models\KategoriTransaksi;
 use App\Models\KipkRecipient;
 use App\Models\MahasiswaProfil;
 use App\Models\PaymentBankAccount;
@@ -33,6 +34,7 @@ use App\Models\ResidenceRegistration;
 use App\Models\RoomContract;
 use App\Models\RoomInvitation;
 use App\Models\Tagihan;
+use App\Models\TransaksiKeuangan;
 use App\Models\User;
 use App\Models\VirtualAccount;
 use App\Notifications\ResidenceWorkflowNotification;
@@ -45,6 +47,7 @@ use App\Services\ResidenceWorkflowAccess;
 use App\Services\RoomEligibility;
 use App\Services\RoomReservations;
 use App\Services\StudentCohort;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -1502,21 +1505,47 @@ class ResidenceWorkflowController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
         DB::transaction(function () use ($request, $refund, $data): void {
-            $locked = ResidenceCashRefund::whereKey($refund->id)->lockForUpdate()->firstOrFail();
+            $locked = ResidenceCashRefund::with(['tagihan.mahasiswa.user', 'pembayaran'])
+                ->whereKey($refund->id)
+                ->lockForUpdate()
+                ->firstOrFail();
             if ($locked->status === 'returned') {
                 return;
             }
             $old = $locked->toArray();
+            $returnedAt = isset($data['returned_at']) ? Carbon::parse($data['returned_at']) : now();
             $locked->update([
                 'status' => 'returned',
                 'recipient_name' => $data['recipient_name'],
-                'returned_at' => isset($data['returned_at']) ? $data['returned_at'] : now(),
+                'returned_at' => $returnedAt,
                 'returned_by' => $request->user()->id,
                 'notes' => $data['notes'] ?? $locked->notes,
             ]);
+
+            $kategoriRefund = KategoriTransaksi::firstOrCreate(
+                ['nama_kategori' => 'Pengembalian Kelebihan Bayar', 'tipe' => 'pengeluaran'],
+            );
+            $nomorBukti = 'TRX-REFUND-'.strtoupper(substr(str_replace('-', '', $locked->id), 0, 12));
+            if (! TransaksiKeuangan::where('nomor_bukti', $nomorBukti)->exists()) {
+                $refundUser = $locked->tagihan?->mahasiswa?->user;
+                $residentName = $refundUser !== null ? $refundUser->nama : $data['recipient_name'];
+                $txCode = ($locked->pembayaran !== null ? $locked->pembayaran->kode_transaksi : null)
+                    ?? ($locked->tagihan !== null ? $locked->tagihan->nomor : null)
+                    ?? $locked->id;
+                TransaksiKeuangan::create([
+                    'nomor_bukti' => $nomorBukti,
+                    'kategori_id' => $kategoriRefund->id,
+                    'tipe' => 'pengeluaran',
+                    'nominal' => $locked->amount,
+                    'deskripsi' => 'Pengembalian kelebihan bayar '.$txCode.' a.n. '.$residentName.' (diterima: '.$data['recipient_name'].')',
+                    'tanggal_transaksi' => $returnedAt->toDateString(),
+                    'dicatat_oleh' => $request->user()->id,
+                ]);
+            }
+
             AuditLogService::log($request->user(), 'residence_cash_refund_completed', $locked, $old, $locked->toArray());
         });
 
-        return back()->with('toast', ['type' => 'success', 'message' => 'Pengembalian dana tunai (refund) telah dicatat.']);
+        return back()->with('toast', ['type' => 'success', 'message' => 'Pengembalian dana tunai (refund) telah dicatat dan saldo pendapatan diperbarui.']);
     }
 }

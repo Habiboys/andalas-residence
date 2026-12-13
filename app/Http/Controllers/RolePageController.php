@@ -37,6 +37,7 @@ use App\Models\PenilaianTeknisi;
 use App\Models\Periode;
 use App\Models\Prodi;
 use App\Models\Province;
+use App\Models\ResidenceCashRefund;
 use App\Models\ResidenceDocumentTemplate;
 use App\Models\ResidencePaymentReference;
 use App\Models\ResidenceRate;
@@ -527,9 +528,55 @@ class RolePageController extends Controller
         $search = trim((string) ($filters['search'] ?? ''));
         $status = (string) ($filters['status'] ?? '');
 
+        $totalNominalLunas = (float) Pembayaran::where('status', 'lunas')->sum('nominal');
+        $totalRefundDue = (float) ResidenceCashRefund::where('status', 'due')->sum('amount');
+        $totalRefundReturned = (float) ResidenceCashRefund::where('status', 'returned')->sum('amount');
+        $refundDueCount = ResidenceCashRefund::where('status', 'due')->count();
+
+        $cashRefunds = ResidenceCashRefund::query()
+            ->with([
+                'tagihan:id,nomor,total,total_dibayar,status,mahasiswa_id',
+                'tagihan.mahasiswa:id,user_id',
+                'tagihan.mahasiswa.user:id,nama,nim_nip',
+                'pembayaran:id,kode_transaksi,nominal',
+                'officer:id,nama',
+            ])
+            ->orderByRaw("CASE WHEN status = 'due' THEN 0 ELSE 1 END")
+            ->latest()
+            ->limit(200)
+            ->get()
+            ->map(function (ResidenceCashRefund $refund): array {
+                $refundUser = $refund->tagihan?->mahasiswa?->user;
+
+                return [
+                    'id' => $refund->id,
+                    'amount' => (float) $refund->amount,
+                    'status' => $refund->status,
+                    'recipient_name' => $refund->recipient_name,
+                    'returned_at' => $refund->returned_at?->toIso8601String(),
+                    'notes' => $refund->notes,
+                    'created_at' => $refund->created_at?->toIso8601String(),
+                    'tagihan_nomor' => $refund->tagihan?->nomor,
+                    'kode_transaksi' => $refund->pembayaran?->kode_transaksi,
+                    'pembayaran_nominal' => $refund->pembayaran ? (float) $refund->pembayaran->nominal : null,
+                    'penghuni_nama' => $refundUser !== null ? $refundUser->nama : 'Penghuni',
+                    'penghuni_nim' => $refundUser !== null ? $refundUser->nim_nip : '-',
+                    'officer_nama' => $refund->officer?->nama,
+                    'registration_id' => $refund->residence_registration_id,
+                ];
+            })
+            ->values()
+            ->all();
+
         return [
             'pembayaran' => Pembayaran::query()
-                ->with(['mahasiswa.user', 'mahasiswa.prodi', 'tagihan.registration:id,tagihan_id,workflow_version', 'verifikator'])
+                ->with([
+                    'mahasiswa.user',
+                    'mahasiswa.prodi',
+                    'tagihan:id,nomor,total,total_dibayar,status',
+                    'tagihan.registration:id,tagihan_id,workflow_version',
+                    'verifikator',
+                ])
                 ->when($search !== '', function (EloquentBuilder $query) use ($search): void {
                     $query->where(function (EloquentBuilder $query) use ($search): void {
                         $query->where('kode_transaksi', 'like', "%{$search}%")
@@ -544,11 +591,16 @@ class RolePageController extends Controller
                 ->orderBy($sortBy, $sortDirection)
                 ->paginate((int) ($filters['per_page'] ?? 10))
                 ->withQueryString(),
+            'cash_refunds' => $cashRefunds,
             'summary' => [
                 'menunggu_verifikasi' => Pembayaran::where('status', 'menunggu_verifikasi')->count(),
                 'lunas' => Pembayaran::where('status', 'lunas')->count(),
                 'ditolak' => Pembayaran::where('status', 'ditolak')->count(),
-                'total_nominal_lunas' => (float) Pembayaran::where('status', 'lunas')->sum('nominal'),
+                'total_nominal_lunas' => $totalNominalLunas,
+                'total_refund_due' => $totalRefundDue,
+                'total_refund_returned' => $totalRefundReturned,
+                'refund_due_count' => $refundDueCount,
+                'pendapatan_bersih' => round($totalNominalLunas - $totalRefundReturned, 2),
             ],
             'table_state' => [
                 'search' => $search,

@@ -20,7 +20,6 @@ import {
     StatusBadge,
     inputClass,
 } from '../../components/ui';
-import { newDamageRequestKey as key } from '../../lib/damage-reports';
 import { formatDate } from '../../lib/format';
 import {
     Calendar,
@@ -29,12 +28,14 @@ import {
     MapPin,
     MessageCircle,
     Phone,
+    SlidersHorizontal,
     Sparkles,
     Wrench,
+    X,
 } from 'lucide-react';
 
 type Option = { id: string; nama: string };
-type Photo = { id: string; type: string };
+type Photo = { id: string; type: string; item_id?: string | null };
 type Progress = {
     id: string;
     description: string;
@@ -189,21 +190,14 @@ export function ReportDetailModal({
     report: r,
     open,
     onClose,
-    today,
     canComplain,
 }: {
     report: Report;
     open: boolean;
     onClose: () => void;
-    today: string;
+    today?: string;
     canComplain: boolean;
 }) {
-    const progress = useForm({
-        description: '',
-        work_date: today,
-        is_blocked: r.is_blocked,
-        request_key: key(),
-    });
     const complete = useForm<{
         _method: string;
         status: string;
@@ -223,6 +217,7 @@ export function ReportDetailModal({
     const [confirmCancel, setConfirmCancel] = useState(false);
     const [busyClaim, setBusyClaim] = useState(false);
     const [photoError, setPhotoError] = useState('');
+    const [compressingPhoto, setCompressingPhoto] = useState(false);
     const base = `/andalas/tiket/${r.id}`;
     const locationText = [
         r.gedung?.nama_gedung ?? r.kamar?.lantai?.gedung?.nama_gedung,
@@ -230,6 +225,15 @@ export function ReportDetailModal({
     ]
         .filter(Boolean)
         .join(' · ');
+    const itemPhotoIds = new Set(
+        r.items.flatMap((item) => item.photos.map((photo) => photo.id)),
+    );
+    const unlinkedPhotos = r.photos.filter(
+        (photo) => !itemPhotoIds.has(photo.id) && !photo.item_id,
+    );
+    const remainingIncompleteItems = r.items.filter(
+        (item) => !item.completed_at,
+    ).length;
 
     return (
         <Modal
@@ -351,13 +355,18 @@ export function ReportDetailModal({
                                 r.abilities.complete &&
                                 r.status === 'sedang_dikerjakan'
                             }
+                            onCompleted={
+                                remainingIncompleteItems <= 1
+                                    ? onClose
+                                    : undefined
+                            }
                         />
                     ))}
                 </section>
 
-                {r.photos.length > 0 && (
+                {unlinkedPhotos.length > 0 && (
                     <div className="flex flex-wrap gap-2">
-                        {r.photos.map((p, i) => (
+                        {unlinkedPhotos.map((p, i) => (
                             <a
                                 key={p.id}
                                 href={`/andalas/tiket/foto/${p.id}`}
@@ -366,9 +375,9 @@ export function ReportDetailModal({
                                 className="btn btn-xs btn-outline"
                             >
                                 {p.type === 'after'
-                                    ? 'Bukti hasil'
-                                    : 'Foto awal'}{' '}
-                                {i + 1}
+                                    ? 'Lihat Bukti Selesai'
+                                    : 'Lihat Foto Kerusakan'}{' '}
+                                {unlinkedPhotos.length > 1 ? i + 1 : ''}
                             </a>
                         ))}
                     </div>
@@ -404,153 +413,86 @@ export function ReportDetailModal({
                     </p>
                 )}
 
-                {r.abilities.progress && (
-                    <form
-                        className="border-base-300 space-y-3 border-t pt-4"
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            progress.post(`${base}/progress`, {
-                                preserveScroll: true,
-                                onSuccess: () => {
-                                    progress.reset('description');
-                                    progress.setData('request_key', key());
-                                },
-                            });
-                        }}
-                    >
-                        <h3 className="text-sm font-semibold">
-                            Catat Progres Harian
-                        </h3>
-                        <label className="block text-xs font-medium">
-                            Tanggal
-                            <input
-                                aria-label="Tanggal progres"
-                                type="date"
-                                className={`${inputClass} mt-1`}
-                                value={progress.data.work_date}
-                                max={today}
+                {r.items.length === 0 &&
+                    r.abilities.complete &&
+                    r.status === 'sedang_dikerjakan' && (
+                        <form
+                            className="border-base-300 space-y-3 border-t pt-4"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                if (compressingPhoto) {
+                                    return;
+                                }
+                                if (
+                                    complete.data.bukti_penyelesaian.length ===
+                                    0
+                                ) {
+                                    setPhotoError(
+                                        'Minimal 1 foto bukti penyelesaian wajib dilampirkan.',
+                                    );
+                                    return;
+                                }
+                                setPhotoError('');
+                                complete.post(base, {
+                                    forceFormData: true,
+                                    preserveScroll: true,
+                                    onSuccess: () => {
+                                        complete.reset(
+                                            'catatan_penyelesaian',
+                                            'bukti_penyelesaian',
+                                        );
+                                        onClose();
+                                    },
+                                });
+                            }}
+                        >
+                            <textarea
+                                aria-label="Catatan penyelesaian"
+                                className={inputClass}
+                                value={complete.data.catatan_penyelesaian}
                                 onChange={(e) =>
-                                    progress.setData(
-                                        'work_date',
+                                    complete.setData(
+                                        'catatan_penyelesaian',
                                         e.target.value,
                                     )
                                 }
+                                placeholder="Catatan hasil perbaikan"
                                 required
                             />
-                        </label>
-                        <textarea
-                            aria-label="Uraian progres"
-                            className={inputClass}
-                            value={progress.data.description}
-                            onChange={(e) =>
-                                progress.setData('description', e.target.value)
-                            }
-                            placeholder="Apa yang sudah dikerjakan atau kendala hari ini"
-                            required
-                        />
-                        <label className="flex items-center gap-2 text-xs">
-                            <input
-                                type="checkbox"
-                                className="checkbox checkbox-sm"
-                                checked={progress.data.is_blocked}
-                                onChange={(e) =>
-                                    progress.setData(
-                                        'is_blocked',
-                                        e.target.checked,
-                                    )
-                                }
-                            />
-                            <span>
-                                Terhambat material / akses; pekerjaan tertunda
-                            </span>
-                        </label>
-                        <Errors errors={progress.errors} />
-                        <Button
-                            type="submit"
-                            size="sm"
-                            disabled={progress.processing}
-                        >
-                            Simpan Progres
-                        </Button>
-                    </form>
-                )}
-
-                {r.abilities.complete && r.status === 'sedang_dikerjakan' && (
-                    <form
-                        className="border-base-300 space-y-3 border-t pt-4"
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            if (complete.data.bukti_penyelesaian.length === 0) {
-                                setPhotoError(
-                                    'Minimal 1 foto bukti penyelesaian wajib dilampirkan.',
-                                );
-                                return;
-                            }
-                            setPhotoError('');
-                            complete.post(base, {
-                                forceFormData: true,
-                                preserveScroll: true,
-                                onSuccess: () => {
-                                    complete.reset(
-                                        'catatan_penyelesaian',
+                            <PhotoCaptureInput
+                                label="Foto bukti perbaikan"
+                                required
+                                files={complete.data.bukti_penyelesaian}
+                                onChange={(files) => {
+                                    setPhotoError('');
+                                    complete.setData(
                                         'bukti_penyelesaian',
+                                        files,
                                     );
-                                    onClose();
-                                },
-                            });
-                        }}
-                    >
-                        <h3 className="text-sm font-semibold">
-                            Selesaikan Permohonan Perbaikan
-                        </h3>
-                        <textarea
-                            aria-label="Catatan penyelesaian"
-                            className={inputClass}
-                            value={complete.data.catatan_penyelesaian}
-                            onChange={(e) =>
-                                complete.setData(
-                                    'catatan_penyelesaian',
-                                    e.target.value,
-                                )
-                            }
-                            placeholder="Ringkasan hasil perbaikan akhir"
-                            required
-                        />
-                        <PhotoCaptureInput
-                            label="Foto bukti penyelesaian akhir"
-                            required
-                            files={complete.data.bukti_penyelesaian}
-                            onChange={(files) => {
-                                setPhotoError('');
-                                complete.setData('bukti_penyelesaian', files);
-                            }}
-                        />
-                        {photoError && (
-                            <p className="text-error text-sm" role="alert">
-                                {photoError}
-                            </p>
-                        )}
-                        <Errors errors={complete.errors} />
-                        {r.items.some((item) => !item.completed_at) && (
-                            <p className="text-warning text-xs">
-                                Selesaikan seluruh item kerusakan di atas
-                                terlebih dahulu sebelum menutup permohonan ini.
-                            </p>
-                        )}
-                        <Button
-                            type="submit"
-                            className="w-full sm:w-auto"
-                            disabled={
-                                complete.processing ||
-                                r.items.some((item) => !item.completed_at)
-                            }
-                        >
-                            {complete.processing
-                                ? 'Menyimpan...'
-                                : 'Unggah Foto & Tandai Selesai'}
-                        </Button>
-                    </form>
-                )}
+                                }}
+                                onCompressingChange={setCompressingPhoto}
+                            />
+                            {photoError && (
+                                <p className="text-error text-sm" role="alert">
+                                    {photoError}
+                                </p>
+                            )}
+                            <Errors errors={complete.errors} />
+                            <Button
+                                type="submit"
+                                className="w-full sm:w-auto"
+                                disabled={
+                                    complete.processing || compressingPhoto
+                                }
+                            >
+                                {compressingPhoto
+                                    ? 'Mengoptimalkan foto...'
+                                    : complete.processing
+                                      ? 'Menyimpan...'
+                                      : 'Tandai Selesai'}
+                            </Button>
+                        </form>
+                    )}
 
                 {(r.abilities.linkAsset ||
                     (r.abilities.cancel && r.status !== 'dibatalkan')) && (
@@ -577,29 +519,6 @@ export function ReportDetailModal({
                         )}
                     </div>
                 )}
-
-                <details className="border-base-300 rounded-lg border p-3 text-xs">
-                    <summary className="cursor-pointer font-semibold">
-                        Riwayat Progres &amp; Status (
-                        {r.progress.length + r.status_histories.length})
-                    </summary>
-                    <div className="mt-2.5 space-y-2">
-                        {r.progress.map((p) => (
-                            <p key={p.id}>
-                                {p.work_date.slice(0, 10)} · {p.user?.nama}:{' '}
-                                {p.description}
-                                {p.is_blocked ? ' [Terhambat]' : ''}
-                            </p>
-                        ))}
-                        {r.status_histories.map((h) => (
-                            <p key={h.id}>
-                                {h.created_at.slice(0, 16).replace('T', ' ')} ·{' '}
-                                {h.actor?.nama ? `${h.actor.nama}: ` : ''}
-                                {h.description}
-                            </p>
-                        ))}
-                    </div>
-                </details>
             </div>
 
             {r.abilities.linkAsset && (
@@ -944,6 +863,7 @@ export default function Pelaporan(p: Props) {
     const [selectedReportId, setSelectedReportId] = useState<string | null>(
         null,
     );
+    const [filtersOpen, setFiltersOpen] = useState(false);
     const filter = useForm({
         status: p.filters.status ?? '',
         gedung_id: p.filters.gedung_id ?? '',
@@ -951,11 +871,33 @@ export default function Pelaporan(p: Props) {
         date: p.filters.date,
     });
 
+    const activeExtraFilterCount =
+        (p.filters.gedung_id ? 1 : 0) +
+        (p.technicians.length > 0 && p.filters.technician_id ? 1 : 0) +
+        (p.filters.date && p.filters.date !== p.today ? 1 : 0);
+
+    const applyStatusFilter = (nextStatus: string) => {
+        filter.setData('status', nextStatus);
+        router.get(
+            '/pelaporan',
+            {
+                status: nextStatus || undefined,
+                gedung_id: filter.data.gedung_id || undefined,
+                technician_id:
+                    p.technicians.length > 0
+                        ? filter.data.technician_id || undefined
+                        : undefined,
+                date: filter.data.date || undefined,
+            },
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
+    };
+
     const selectedReport =
         p.reports.data.find((r) => r.id === selectedReportId) ?? null;
 
     return (
-        <div className="space-y-4">
+        <div className="space-y-3.5">
             <PageHeader
                 title="Permohonan Perbaikan"
                 subtitle="Daftar pekerjaan perbaikan kamar, fasilitas umum, dan logbook teknisi"
@@ -1026,94 +968,151 @@ export default function Pelaporan(p: Props) {
                         />
                     )}
 
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            filter.get('/pelaporan', { preserveState: true });
-                        }}
-                        className="grid gap-2 sm:grid-cols-2"
-                    >
-                        <select
-                            aria-label="Filter status"
-                            className={inputClass}
-                            value={filter.data.status}
-                            onChange={(e) =>
-                                filter.setData('status', e.target.value)
-                            }
-                        >
-                            <option value="">Semua status</option>
-                            {Object.entries(labels).map(([s, l]) => (
-                                <option key={s} value={s}>
-                                    {l}
-                                </option>
-                            ))}
-                        </select>
-                        {p.buildings.length > 0 && (
-                            <select
-                                aria-label="Filter gedung"
-                                className={inputClass}
-                                value={filter.data.gedung_id}
-                                onChange={(e) =>
-                                    filter.setData('gedung_id', e.target.value)
-                                }
+                    <div className="space-y-2">
+                        <div className="flex items-center gap-2">
+                            <div
+                                className="flex flex-1 items-center gap-1.5 overflow-x-auto pb-0.5"
+                                role="group"
+                                aria-label="Filter cepat status perbaikan"
                             >
-                                <option value="">Semua gedung</option>
-                                {p.buildings.map((b) => (
-                                    <option key={b.id} value={b.id}>
-                                        {b.nama_gedung}
-                                    </option>
-                                ))}
-                            </select>
-                        )}
-                        {p.technicians.length > 0 && (
-                            <select
-                                aria-label="Filter teknisi"
-                                className={inputClass}
-                                value={filter.data.technician_id}
-                                onChange={(e) =>
-                                    filter.setData(
-                                        'technician_id',
-                                        e.target.value,
-                                    )
-                                }
+                                {[
+                                    { value: '', label: 'Semua' },
+                                    {
+                                        value: 'menunggu_triage',
+                                        label: 'Belum Dikerjakan',
+                                    },
+                                    {
+                                        value: 'sedang_dikerjakan',
+                                        label: 'Dikerjakan',
+                                    },
+                                    { value: 'selesai', label: 'Selesai' },
+                                ].map((chip) => {
+                                    const active =
+                                        filter.data.status === chip.value;
+                                    return (
+                                        <button
+                                            key={chip.value || 'all'}
+                                            type="button"
+                                            onClick={() =>
+                                                applyStatusFilter(chip.value)
+                                            }
+                                            className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                                                active
+                                                    ? 'border-primary bg-primary text-primary-content'
+                                                    : 'border-base-300 bg-base-100 text-base-content/75 hover:bg-base-200'
+                                            }`}
+                                        >
+                                            {chip.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setFiltersOpen((open) => !open)}
+                                aria-expanded={filtersOpen}
+                                className={`btn btn-xs h-8 shrink-0 gap-1.5 rounded-full ${
+                                    filtersOpen || activeExtraFilterCount > 0
+                                        ? 'btn-primary btn-outline'
+                                        : 'btn-ghost border-base-300 border'
+                                }`}
                             >
-                                <option value="">Semua teknisi</option>
-                                {p.technicians.map((t) => (
-                                    <option key={t.id} value={t.id}>
-                                        {t.nama}
-                                    </option>
-                                ))}
-                            </select>
-                        )}
-                        <input
-                            aria-label="Tanggal aktivitas"
-                            className={inputClass}
-                            type="date"
-                            value={filter.data.date}
-                            onChange={(e) =>
-                                filter.setData('date', e.target.value)
-                            }
-                        />
-                        <div className="flex flex-wrap gap-2 sm:col-span-2">
-                            <Button
-                                type="submit"
-                                size="sm"
-                                className="flex-1 sm:flex-none"
-                            >
-                                Terapkan Filter
-                            </Button>
-                            {(p.filters.status ||
-                                p.filters.gedung_id ||
-                                p.filters.technician_id) && (
-                                <Link
-                                    href="/pelaporan"
-                                    className="btn btn-ghost btn-sm"
-                                >
-                                    Reset
-                                </Link>
-                            )}
+                                <SlidersHorizontal
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                />
+                                Filter
+                                {activeExtraFilterCount > 0 && (
+                                    <span className="badge badge-primary badge-xs">
+                                        {activeExtraFilterCount}
+                                    </span>
+                                )}
+                            </button>
                         </div>
-                    </form>
+
+                        {filtersOpen && (
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    filter.get('/pelaporan', {
+                                        preserveState: true,
+                                        onSuccess: () => setFiltersOpen(false),
+                                    });
+                                }}
+                                className="border-base-300 bg-base-200/40 grid gap-2 rounded-xl border p-3 sm:grid-cols-2"
+                            >
+                                {p.buildings.length > 0 && (
+                                    <select
+                                        aria-label="Filter gedung"
+                                        className={inputClass}
+                                        value={filter.data.gedung_id}
+                                        onChange={(e) =>
+                                            filter.setData(
+                                                'gedung_id',
+                                                e.target.value,
+                                            )
+                                        }
+                                    >
+                                        <option value="">Semua gedung</option>
+                                        {p.buildings.map((b) => (
+                                            <option key={b.id} value={b.id}>
+                                                {b.nama_gedung}
+                                            </option>
+                                        ))}
+                                    </select>
+                                )}
+                                {p.technicians.length > 0 && (
+                                    <select
+                                        aria-label="Filter teknisi"
+                                        className={inputClass}
+                                        value={filter.data.technician_id}
+                                        onChange={(e) =>
+                                            filter.setData(
+                                                'technician_id',
+                                                e.target.value,
+                                            )
+                                        }
+                                    >
+                                        <option value="">Semua teknisi</option>
+                                        {p.technicians.map((t) => (
+                                            <option key={t.id} value={t.id}>
+                                                {t.nama}
+                                            </option>
+                                        ))}
+                                    </select>
+                                )}
+                                <input
+                                    aria-label="Tanggal aktivitas"
+                                    className={inputClass}
+                                    type="date"
+                                    value={filter.data.date}
+                                    onChange={(e) =>
+                                        filter.setData('date', e.target.value)
+                                    }
+                                />
+                                <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+                                    <Button
+                                        type="submit"
+                                        size="sm"
+                                        className="flex-1 sm:flex-none"
+                                    >
+                                        Terapkan
+                                    </Button>
+                                    {(p.filters.status ||
+                                        p.filters.gedung_id ||
+                                        p.filters.technician_id) && (
+                                        <Link
+                                            href="/pelaporan"
+                                            className="btn btn-ghost btn-sm gap-1"
+                                        >
+                                            <X className="size-3.5" />
+                                            Reset
+                                        </Link>
+                                    )}
+                                </div>
+                            </form>
+                        )}
+                    </div>
 
                     <section
                         className="space-y-3"

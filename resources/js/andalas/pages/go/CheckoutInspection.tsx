@@ -1,19 +1,28 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { useForm } from '@inertiajs/react';
-import { ClipboardCheck, Eye, Plus, Trash2 } from 'lucide-react';
+import {
+    Building2,
+    CheckCircle2,
+    ClipboardCheck,
+    Clock,
+    DoorOpen,
+    Eye,
+    Package,
+    Plus,
+    Search,
+    Trash2,
+    User as UserIcon,
+} from 'lucide-react';
 import { update } from '@/routes/andalas/checkout/inspection';
 import {
     Badge,
     Button,
     ConfirmDialog,
-    DataTable,
     Drawer,
     FormField,
-    IconButton,
     inputClass,
     PageHeader,
     StatusBadge,
-    type DataColumn,
 } from '../../components/ui';
 
 type Asset = {
@@ -65,8 +74,10 @@ type Row = {
     };
 };
 
-type TableRow = Row & {
+type RoomInspectionCard = Row & {
     mahasiswa_nama: string;
+    building_name: string;
+    room_number: string;
     lokasi: string;
     status_inspeksi: string;
 };
@@ -78,29 +89,41 @@ export default function CheckoutInspection({
 }) {
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [confirmComplete, setConfirmComplete] = useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [statusFilter, setStatusFilter] = useState<string>('all');
+    const [buildingFilter, setBuildingFilter] = useState<string>('all');
     const form = useForm({
         status: 'selesai',
         catatan: '',
         asset_checks: [] as AssetCheck[],
         findings: [] as GeneralFinding[],
     });
-    const rows: TableRow[] = checkout.map((row) => {
-        const selectedRoom = row.placement?.kamar;
-        const building = selectedRoom?.lantai?.gedung?.nama_gedung;
+    const rows: RoomInspectionCard[] = useMemo(
+        () =>
+            checkout.map((row) => {
+                const selectedRoom = row.placement?.kamar;
+                const building =
+                    selectedRoom?.lantai?.gedung?.nama_gedung ??
+                    'Gedung Belum Ditentukan';
+                const roomNumber = selectedRoom?.nomor_kamar ?? '-';
 
-        return {
-            ...row,
-            mahasiswa_nama: row.mahasiswa?.user?.nama ?? '-',
-            lokasi: [
-                building,
-                selectedRoom?.nomor_kamar &&
-                    `Kamar ${selectedRoom.nomor_kamar}`,
-            ]
-                .filter(Boolean)
-                .join(' / '),
-            status_inspeksi: row.inspection?.status ?? 'menunggu',
-        };
-    });
+                return {
+                    ...row,
+                    mahasiswa_nama: row.mahasiswa?.user?.nama ?? '-',
+                    building_name: building,
+                    room_number: roomNumber,
+                    lokasi: [
+                        selectedRoom?.lantai?.gedung?.nama_gedung,
+                        selectedRoom?.nomor_kamar &&
+                            `Kamar ${selectedRoom.nomor_kamar}`,
+                    ]
+                        .filter(Boolean)
+                        .join(' · '),
+                    status_inspeksi: row.inspection?.status ?? 'menunggu',
+                };
+            }),
+        [checkout],
+    );
     const selected = rows.find((item) => item.id === selectedId) ?? null;
     const room = selected?.placement?.kamar;
     const done =
@@ -110,7 +133,61 @@ export default function CheckoutInspection({
         (item) => !item.aset_id,
     );
 
-    function openInspection(row: TableRow) {
+    const statusCounts = useMemo(
+        () => ({
+            all: rows.length,
+            menunggu: rows.filter((r) => r.status_inspeksi === 'menunggu')
+                .length,
+            berlangsung: rows.filter((r) => r.status_inspeksi === 'berlangsung')
+                .length,
+            selesai: rows.filter((r) => r.status_inspeksi === 'selesai').length,
+        }),
+        [rows],
+    );
+
+    const buildings = useMemo(
+        () =>
+            Array.from(new Set(rows.map((r) => r.building_name))).sort((a, b) =>
+                a.localeCompare(b),
+            ),
+        [rows],
+    );
+
+    const filteredRows = useMemo(() => {
+        const needle = searchQuery.trim().toLowerCase();
+        return rows.filter((row) => {
+            if (statusFilter !== 'all' && row.status_inspeksi !== statusFilter) {
+                return false;
+            }
+            if (
+                buildingFilter !== 'all' &&
+                row.building_name !== buildingFilter
+            ) {
+                return false;
+            }
+            if (!needle) {
+                return true;
+            }
+            return (
+                row.room_number.toLowerCase().includes(needle) ||
+                row.building_name.toLowerCase().includes(needle) ||
+                row.mahasiswa_nama.toLowerCase().includes(needle) ||
+                row.status_inspeksi.toLowerCase().includes(needle)
+            );
+        });
+    }, [rows, searchQuery, statusFilter, buildingFilter]);
+
+    const groupedByBuilding = useMemo(() => {
+        const map = new Map<string, RoomInspectionCard[]>();
+        for (const item of filteredRows) {
+            const list = map.get(item.building_name) ?? [];
+            list.push(item);
+            map.set(item.building_name, list);
+        }
+        return Array.from(map.entries());
+    }, [filteredRows]);
+
+    function openInspection(row: RoomInspectionCard) {
         const selectedRoom = row.placement?.kamar;
         const savedChecks = new Map(
             (row.inspection?.asset_checks ?? []).map((item) => [
@@ -191,84 +268,304 @@ export default function CheckoutInspection({
         });
     }
 
-    const columns: DataColumn<TableRow>[] = [
-        { key: 'mahasiswa_nama', label: 'Mahasiswa' },
-        { key: 'lokasi', label: 'Gedung / kamar' },
-        {
-            key: 'status_kamar_checkout',
-            label: 'Status Kamar',
-            render: (row) =>
-                row.all_room_occupants_checked_out ? (
-                    <Badge color="green">
-                        Seluruh penghuni checkout · Siap dicek
-                    </Badge>
-                ) : (
-                    <Badge color="yellow">
-                        {row.room_pending_checkouts ?? 1}/
-                        {row.room_active_occupants ?? 1} penghuni checkout
-                    </Badge>
-                ),
-        },
-        {
-            key: 'status_inspeksi',
-            label: 'Status inspeksi',
-            render: (row) => <StatusBadge status={row.status_inspeksi} />,
-            filter: {
-                type: 'select',
-                options: ['menunggu', 'berlangsung', 'selesai'],
-            },
-        },
-        {
-            key: 'status',
-            label: 'Status checkout',
-            render: (row) => <StatusBadge status={row.status} />,
-        },
-        {
-            key: 'aksi',
-            label: 'Aksi',
-            action: true,
-            render: (row) => {
-                const isDone =
-                    row.inspection?.status === 'selesai' ||
-                    row.status === 'selesai';
-
-                return (
-                    <IconButton
-                        label={
-                            isDone ? 'Lihat hasil inspeksi' : 'Periksa kamar'
-                        }
-                        icon={isDone ? Eye : ClipboardCheck}
-                        tone={
-                            isDone
-                                ? 'text-info hover:bg-info/10'
-                                : 'text-primary hover:bg-primary/10'
-                        }
-                        onClick={() => openInspection(row)}
-                    />
-                );
-            },
-        },
-    ];
-
     return (
         <div className="space-y-4">
             <PageHeader
                 title="Inspeksi Check-out"
-                subtitle="Hitung aset dan catat kondisinya. Selisih atau kerusakan otomatis menjadi tiket teknisi."
+                subtitle="Pilih kamar yang mengajukan check-out untuk memeriksa kondisi aset. Kerusakan otomatis menjadi tiket teknisi."
             />
 
-            <DataTable
-                columns={columns}
-                data={rows}
-                searchKeys={[
-                    'mahasiswa_nama',
-                    'lokasi',
-                    'status_inspeksi',
-                    'status',
-                ]}
-                searchPlaceholder="Cari mahasiswa, kamar, atau status..."
-                emptyMessage="Belum ada pengajuan checkout untuk diperiksa."
-            />
+            {/* Compact mobile search + quick status pills */}
+            <div className="space-y-2.5">
+                <label className="relative block">
+                    <span className="sr-only">
+                        Cari kamar, gedung, atau penghuni
+                    </span>
+                    <Search
+                        className="text-base-content/45 pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+                        aria-hidden="true"
+                    />
+                    <input
+                        type="search"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Cari nomor kamar, gedung, atau penghuni..."
+                        className={`${inputClass} pl-9`}
+                    />
+                </label>
+
+                <div
+                    className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+                    role="group"
+                    aria-label="Filter status inspeksi"
+                >
+                    {[
+                        {
+                            key: 'all',
+                            label: 'Semua',
+                            count: statusCounts.all,
+                        },
+                        {
+                            key: 'menunggu',
+                            label: 'Menunggu',
+                            count: statusCounts.menunggu,
+                        },
+                        {
+                            key: 'berlangsung',
+                            label: 'Berlangsung',
+                            count: statusCounts.berlangsung,
+                        },
+                        {
+                            key: 'selesai',
+                            label: 'Selesai',
+                            count: statusCounts.selesai,
+                        },
+                    ].map((tab) => {
+                        const active = statusFilter === tab.key;
+                        return (
+                            <button
+                                key={tab.key}
+                                type="button"
+                                onClick={() => setStatusFilter(tab.key)}
+                                className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                                    active
+                                        ? 'border-primary bg-primary text-primary-content'
+                                        : 'border-base-300 bg-base-100 text-base-content/75 hover:bg-base-200'
+                                }`}
+                            >
+                                <span>{tab.label}</span>
+                                <span
+                                    className={`rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
+                                        active
+                                            ? 'bg-primary-content/20 text-primary-content'
+                                            : 'bg-base-200 text-base-content/70'
+                                    }`}
+                                >
+                                    {tab.count}
+                                </span>
+                            </button>
+                        );
+                    })}
+                </div>
+
+                {buildings.length > 1 && (
+                    <div
+                        className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+                        role="group"
+                        aria-label="Filter gedung"
+                    >
+                        <button
+                            type="button"
+                            onClick={() => setBuildingFilter('all')}
+                            className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                                buildingFilter === 'all'
+                                    ? 'border-neutral bg-neutral text-neutral-content'
+                                    : 'border-base-300 bg-base-100 text-base-content/70'
+                            }`}
+                        >
+                            Semua Gedung
+                        </button>
+                        {buildings.map((building) => (
+                            <button
+                                key={building}
+                                type="button"
+                                onClick={() => setBuildingFilter(building)}
+                                className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                                    buildingFilter === building
+                                        ? 'border-neutral bg-neutral text-neutral-content'
+                                        : 'border-base-300 bg-base-100 text-base-content/70'
+                                }`}
+                            >
+                                {building}
+                            </button>
+                        ))}
+                    </div>
+                )}
+            </div>
+
+            {/* Room map cards grouped by building */}
+            {groupedByBuilding.length === 0 ? (
+                <div className="border-base-300 bg-base-200/40 flex flex-col items-center justify-center rounded-2xl border border-dashed px-5 py-10 text-center">
+                    <div className="bg-base-100 border-base-300 text-base-content/45 mb-3 flex size-12 items-center justify-center rounded-2xl border">
+                        <DoorOpen className="size-6" aria-hidden="true" />
+                    </div>
+                    <p className="text-sm font-semibold">
+                        {rows.length === 0
+                            ? 'Belum ada kamar yang mengajukan check-out'
+                            : 'Tidak ada kamar sesuai filter pencarian'}
+                    </p>
+                    <p className="text-base-content/60 mt-1 max-w-xs text-xs">
+                        {rows.length === 0
+                            ? 'Kamar yang siap diperiksa akan tampil sebagai kartu kamar di halaman ini.'
+                            : 'Ubah kata kunci pencarian atau pilih tab status lainnya.'}
+                    </p>
+                </div>
+            ) : (
+                <div className="space-y-5">
+                    {groupedByBuilding.map(([buildingName, items]) => (
+                        <section
+                            key={buildingName}
+                            aria-label={`Kamar inspeksi ${buildingName}`}
+                            className="space-y-2.5"
+                        >
+                            <div className="flex items-center justify-between gap-2">
+                                <h2 className="text-base-content flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide">
+                                    <Building2
+                                        className="text-primary size-4"
+                                        aria-hidden="true"
+                                    />
+                                    <span>{buildingName}</span>
+                                </h2>
+                                <span className="badge badge-ghost badge-sm">
+                                    {items.length} kamar
+                                </span>
+                            </div>
+
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                {items.map((row) => {
+                                    const isDone =
+                                        row.inspection?.status === 'selesai' ||
+                                        row.status === 'selesai';
+                                    const isInProgress =
+                                        !isDone &&
+                                        row.status_inspeksi === 'berlangsung';
+                                    const assetCount =
+                                        row.placement?.kamar?.aset?.length ?? 0;
+
+                                    const roomTileTone = isDone
+                                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                        : isInProgress
+                                          ? 'border-sky-300 bg-sky-50 text-sky-800'
+                                          : 'border-amber-300 bg-amber-50 text-amber-800';
+
+                                    return (
+                                        <div
+                                            key={row.id}
+                                            className="border-base-300 bg-base-100 hover:border-primary/50 flex flex-col justify-between gap-3 rounded-2xl border p-3.5 shadow-xs transition"
+                                        >
+                                            <div className="space-y-2.5">
+                                                <div className="flex items-start justify-between gap-2.5">
+                                                    <div className="flex min-w-0 items-center gap-2.5">
+                                                        <div
+                                                            className={`flex h-12 min-w-12 shrink-0 flex-col items-center justify-center rounded-xl border px-2 text-center ${roomTileTone}`}
+                                                        >
+                                                            <span className="text-[9px] font-semibold uppercase leading-none opacity-75">
+                                                                Kamar
+                                                            </span>
+                                                            <span className="mt-0.5 text-sm font-bold leading-tight">
+                                                                {
+                                                                    row.room_number
+                                                                }
+                                                            </span>
+                                                        </div>
+                                                        <div className="min-w-0">
+                                                            <p className="truncate text-sm font-bold">
+                                                                Kamar{' '}
+                                                                {
+                                                                    row.room_number
+                                                                }
+                                                            </p>
+                                                            <p className="text-base-content/65 flex items-center gap-1 truncate text-xs">
+                                                                <UserIcon
+                                                                    className="size-3 shrink-0"
+                                                                    aria-hidden="true"
+                                                                />
+                                                                <span className="truncate">
+                                                                    {
+                                                                        row.mahasiswa_nama
+                                                                    }
+                                                                </span>
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                    <StatusBadge
+                                                        status={
+                                                            row.status_inspeksi
+                                                        }
+                                                    />
+                                                </div>
+
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    {row.all_room_occupants_checked_out ? (
+                                                        <Badge color="green">
+                                                            <span className="inline-flex items-center gap-1">
+                                                                <CheckCircle2 className="size-3" />
+                                                                Seluruh penghuni
+                                                                checkout · Siap
+                                                                dicek
+                                                            </span>
+                                                        </Badge>
+                                                    ) : (
+                                                        <Badge color="yellow">
+                                                            <span className="inline-flex items-center gap-1">
+                                                                <Clock className="size-3" />
+                                                                {row.room_pending_checkouts ??
+                                                                    1}
+                                                                /
+                                                                {row.room_active_occupants ??
+                                                                    1}{' '}
+                                                                penghuni
+                                                                checkout
+                                                            </span>
+                                                        </Badge>
+                                                    )}
+                                                    <span className="text-base-content/60 inline-flex items-center gap-1 rounded-full bg-base-200 px-2 py-0.5 text-[11px] font-medium">
+                                                        <Package
+                                                            className="size-3"
+                                                            aria-hidden="true"
+                                                        />
+                                                        {assetCount} aset
+                                                    </span>
+                                                </div>
+                                            </div>
+
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant={
+                                                    isDone
+                                                        ? 'secondary'
+                                                        : 'primary'
+                                                }
+                                                className="w-full gap-1.5"
+                                                onClick={() =>
+                                                    openInspection(row)
+                                                }
+                                            >
+                                                {isDone ? (
+                                                    <>
+                                                        <Eye
+                                                            className="size-4"
+                                                            aria-hidden="true"
+                                                        />
+                                                        Lihat Hasil Inspeksi
+                                                    </>
+                                                ) : isInProgress ? (
+                                                    <>
+                                                        <ClipboardCheck
+                                                            className="size-4"
+                                                            aria-hidden="true"
+                                                        />
+                                                        Lanjut Inspeksi
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <ClipboardCheck
+                                                            className="size-4"
+                                                            aria-hidden="true"
+                                                        />
+                                                        Periksa Kamar
+                                                    </>
+                                                )}
+                                            </Button>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </section>
+                    ))}
+                </div>
+            )}
 
             <Drawer
                 open={selected !== null}

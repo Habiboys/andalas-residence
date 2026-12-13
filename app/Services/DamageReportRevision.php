@@ -114,10 +114,11 @@ class DamageReportRevision
     }
 
     /** @param list<string> $paths */
-    public function completeItem(DamageReportItem $item, User $actor, string $note, array $paths): void
+    public function completeItem(DamageReportItem $item, User $actor, string $note, array $paths, bool $autoCompleteReport = false): bool
     {
-        DB::transaction(function () use ($item, $actor, $note, $paths): void {
-            $report = app(DamageReportWorkflow::class)->locked($item->report);
+        return DB::transaction(function () use ($item, $actor, $note, $paths, $autoCompleteReport): bool {
+            $workflow = app(DamageReportWorkflow::class);
+            $report = $workflow->locked($item->report);
             Gate::forUser($actor)->authorize('complete', $report);
             $item = DamageReportItem::whereKey($item->id)->lockForUpdate()->firstOrFail();
             if ($item->completed_at) {
@@ -125,17 +126,69 @@ class DamageReportRevision
                     throw ValidationException::withMessages(['note' => 'Penyelesaian item sudah tercatat dengan catatan berbeda.']);
                 }
 
-                return;
+                return $report->status === Status::Selesai;
             }
             if ($report->status !== Status::SedangDikerjakan || trim($note) === '') {
                 throw ValidationException::withMessages(['note' => 'Item hanya dapat diselesaikan saat laporan dikerjakan dengan catatan hasil.']);
             }
-            $item->update(['completed_at' => now(), 'completed_by' => $actor->id, 'completion_note' => trim($note), 'is_new' => false]);
+            $trimmedNote = trim($note);
+            $item->update(['completed_at' => now(), 'completed_by' => $actor->id, 'completion_note' => $trimmedNote, 'is_new' => false]);
             foreach ($paths as $path) {
                 $this->privatePath($path);
                 $report->photos()->create(['item_id' => $item->id, 'path' => $path, 'type' => 'after', 'uploaded_by' => $actor->id]);
             }
-            app(DamageReportWorkflow::class)->history($report, $actor, $report->status, $report->status, 'Item selesai: '.$item->description.'. '.trim($note));
+            $workflow->history($report, $actor, $report->status, $report->status, 'Item selesai: '.$item->description.'. '.$trimmedNote);
+
+            if (! $autoCompleteReport || $report->items()->whereNull('completed_at')->exists()) {
+                return false;
+            }
+
+            $allItems = $report->items()->orderBy('created_at')->get();
+            $summary = $allItems->count() === 1
+                ? $trimmedNote
+                : $allItems->map(fn (DamageReportItem $done): string => $done->description.': '.($done->completion_note ?: 'Selesai'))->implode('; ');
+
+            $report->update([
+                'status' => Status::Selesai,
+                'catatan_penyelesaian' => $summary,
+                'tanggal_selesai' => now(),
+                'is_blocked' => false,
+            ]);
+
+            $requestKey = (string) Str::uuid();
+            $report->progress()->create([
+                'user_id' => $actor->id,
+                'work_date' => today()->toDateString(),
+                'description' => 'Penyelesaian: '.$summary,
+                'is_blocked' => false,
+                'request_key' => $requestKey,
+                'request_hash' => hash('sha256', 'complete-item|'.$report->id.'|'.$item->id.'|'.$summary),
+            ]);
+
+            $assetIds = array_values(array_unique(array_filter([
+                $report->aset_id,
+                ...$allItems->pluck('aset_id')->all(),
+            ])));
+            foreach ($assetIds as $assetId) {
+                $asset = Aset::whereKey($assetId)->lockForUpdate()->first();
+                $active = DB::table('damage_report_items')
+                    ->join('laporan_kerusakan', 'laporan_kerusakan.id', '=', 'damage_report_items.laporan_kerusakan_id')
+                    ->where('damage_report_items.aset_id', $assetId)
+                    ->where('laporan_kerusakan.id', '!=', $report->id)
+                    ->whereNotIn('laporan_kerusakan.status', [Status::Selesai, Status::Dibatalkan])
+                    ->select('damage_report_items.id')
+                    ->lockForUpdate()
+                    ->first() !== null;
+                if ($asset && ! $active) {
+                    $asset->update(['kondisi' => 'baik']);
+                }
+            }
+
+            $report->assignments()->whereNull('ended_at')->update(['ended_at' => now()]);
+            $workflow->history($report, $actor, Status::SedangDikerjakan, Status::Selesai, $summary);
+            $workflow->notifyCompletion($report);
+
+            return true;
         }, 3);
     }
 

@@ -216,7 +216,9 @@ class DamageReportWorkflow
             }
             $old = $item->aset_id ?? 'tanpa inventaris';
             $item->update(['aset_id' => $assetId]);
-            if ($items->count() === 1) { $report->update(['aset_id' => $assetId]); }
+            if ($items->count() === 1) {
+                $report->update(['aset_id' => $assetId]);
+            }
             $this->history($report, $actor, $report->status, $report->status, 'Pengaitan aset '.$old.' -> '.$assetId.': '.trim($reason));
         }, 3);
     }
@@ -259,7 +261,7 @@ class DamageReportWorkflow
         $report->statusHistories()->create(['from_status' => $from, 'to_status' => $to, 'changed_by' => $actor->id, 'description' => $description]);
     }
 
-    private function notifyCompletion(LaporanKerusakan $report): void
+    public function notifyCompletion(LaporanKerusakan $report): void
     {
         $ids = [$report->dilaporkan_oleh];
         if ($report->kamar_id) {

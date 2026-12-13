@@ -198,3 +198,51 @@ it('shows reporter phone number and WhatsApp contact button in report detail mod
     expect(html).toContain('https://wa.me/6281234567890');
     expect(html).toContain('Hubungi WA');
 });
+
+it('simplifies technician repair modal to 1-tap Tandai Selesai with Lihat Foto Kerusakan and hides confusing bottom forms', () => {
+    const html = renderToStaticMarkup(
+        <ReportDetailModal
+            open
+            onClose={() => {}}
+            today="2026-12-13"
+            canComplain={false}
+            report={{
+                id: 'rep-2',
+                nomor_tiket: '0001/F/3A.22/2026',
+                status: 'sedang_dikerjakan',
+                deskripsi: 'air netes',
+                source: 'resident',
+                location_label: 'Kamar 3A.22',
+                priority: 'sedang',
+                is_blocked: false,
+                photos: [{ id: 'p-1', type: 'before', item_id: 'item-1' }],
+                assignments: [],
+                status_histories: [],
+                progress: [],
+                items: [
+                    {
+                        id: 'item-1',
+                        description: 'air netes',
+                        location_label: 'plafon bocor',
+                        completed_at: null,
+                        is_new: false,
+                        photos: [{ id: 'p-1', type: 'before' }],
+                    },
+                ],
+                complaints: [],
+                abilities: {
+                    complete: true,
+                    progress: true,
+                },
+            }}
+        />,
+    );
+
+    expect(html).toContain('Lihat Foto Kerusakan');
+    expect(html).toContain('Tandai Selesai');
+    expect(html).not.toContain('Lihat Foto Awal');
+    expect(html).not.toContain('Catat item selesai');
+    expect(html).not.toContain('Catat Progres Harian');
+    expect(html).not.toContain('Selesaikan Permohonan Perbaikan');
+    expect(html).not.toContain('Riwayat Progres &amp; Status');
+});

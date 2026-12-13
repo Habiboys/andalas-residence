@@ -8,6 +8,7 @@ use App\Models\DokumenTagihan;
 use App\Models\KategoriTransaksi;
 use App\Models\PaymentBankAccount;
 use App\Models\Pembayaran;
+use App\Models\ResidenceCashRefund;
 use App\Models\Tagihan;
 use App\Models\TransaksiKeuangan;
 use App\Models\VirtualAccount;
@@ -200,7 +201,9 @@ class PembayaranController extends Controller
             'catatan_verifikasi' => 'nullable|string',
         ]);
 
-        DB::transaction(function () use ($request, $pembayaran, $validated, $postPayment): void {
+        $recordedOverpayment = 0.0;
+
+        DB::transaction(function () use ($request, $pembayaran, $validated, $postPayment, &$recordedOverpayment): void {
             $pembayaran = Pembayaran::query()->lockForUpdate()->findOrFail($pembayaran->id);
             if ($pembayaran->status === 'lunas') {
                 if ($validated['status'] !== 'lunas') {
@@ -214,12 +217,36 @@ class PembayaranController extends Controller
             }
             if ($validated['status'] === 'lunas' && $pembayaran->tagihan_id) {
                 $invoice = Tagihan::query()->lockForUpdate()->findOrFail($pembayaran->tagihan_id);
-                if ($invoice->status === TagihanStatus::Batal || (float) $pembayaran->nominal > (float) $invoice->total - (float) $invoice->total_dibayar) {
-                    throw ValidationException::withMessages(['status' => 'Nominal pembayaran melebihi sisa tagihan atau invoice sudah dibatalkan.']);
+                if ($invoice->status === TagihanStatus::Batal) {
+                    throw ValidationException::withMessages(['status' => 'Invoice sudah dibatalkan sehingga pembayaran tidak dapat disahkan.']);
                 }
-                $postPayment->handle($pembayaran->kode_transaksi, $pembayaran->mahasiswa_id, ($pembayaran->tanggal_bayar ?? now())->toDateTimeString(), [
-                    ['tagihan_id' => $invoice->id, 'jumlah' => $pembayaran->nominal],
-                ]);
+
+                $remaining = max(0.0, round((float) $invoice->total - (float) $invoice->total_dibayar, 2));
+                $paidNominal = round((float) $pembayaran->nominal, 2);
+                $appliedAmount = round(min($paidNominal, $remaining), 2);
+                $overpaymentAmount = round($paidNominal - $appliedAmount, 2);
+
+                if ($appliedAmount > 0.005) {
+                    $postPayment->handle($pembayaran->kode_transaksi, $pembayaran->mahasiswa_id, ($pembayaran->tanggal_bayar ?? now())->toDateTimeString(), [
+                        ['tagihan_id' => $invoice->id, 'jumlah' => $appliedAmount],
+                    ]);
+                }
+
+                if ($overpaymentAmount > 0.005) {
+                    $recordedOverpayment = $overpaymentAmount;
+                    ResidenceCashRefund::firstOrCreate(
+                        ['pembayaran_id' => $pembayaran->id],
+                        [
+                            'residence_registration_id' => $invoice->registration?->id,
+                            'tagihan_id' => $invoice->id,
+                            'amount' => $overpaymentAmount,
+                            'status' => 'due',
+                            'notes' => 'Kelebihan pembayaran transaksi '.$pembayaran->kode_transaksi
+                                .' (bayar Rp '.number_format($paidNominal, 0, ',', '.')
+                                .', sisa tagihan Rp '.number_format($remaining, 0, ',', '.').').',
+                        ],
+                    );
+                }
             }
             $pembayaran->update([
                 'status' => $validated['status'],
@@ -249,10 +276,13 @@ class PembayaranController extends Controller
                         trim((string) ($validated['catatan_verifikasi'] ?? '')) ?: 'Bukti pembayaran belum sesuai. Silakan periksa kembali dan unggah ulang bukti transfer yang valid.',
                     );
                 } elseif ($validated['status'] === 'lunas') {
+                    $overpaymentNote = $recordedOverpayment > 0.005
+                        ? ' Kelebihan bayar sebesar Rp '.number_format($recordedOverpayment, 0, ',', '.').' telah dicatat pada daftar pengembalian dana.'
+                        : '';
                     $workflow->notify(
                         $freshReg,
                         'Pembayaran diverifikasi (Lunas)',
-                        'Pembayaran Anda sebesar Rp '.number_format((float) $pembayaran->nominal, 0, ',', '.').' telah disetujui oleh pengelola.',
+                        'Pembayaran Anda sebesar Rp '.number_format((float) $pembayaran->nominal, 0, ',', '.').' telah disetujui oleh pengelola.'.$overpaymentNote,
                     );
                 }
                 $workflow->evaluate($freshReg);
@@ -285,9 +315,15 @@ class PembayaranController extends Controller
 
         AuditLogService::log($request->user(), 'verify_pembayaran', $pembayaran, null, $pembayaran->fresh()->toArray(), $request);
 
+        $toastMessage = $validated['status'] === 'lunas'
+            ? ($recordedOverpayment > 0.005
+                ? 'Pembayaran disahkan (lunas). Kelebihan bayar Rp '.number_format($recordedOverpayment, 0, ',', '.').' otomatis masuk ke daftar pengembalian dana.'
+                : 'Pembayaran disetujui (lunas).')
+            : 'Pembayaran ditolak.';
+
         return redirect()->back()->with('toast', [
             'type' => 'success',
-            'message' => 'Pembayaran '.($validated['status'] === 'lunas' ? 'disetujui (lunas)' : 'ditolak').'.',
+            'message' => $toastMessage,
         ]);
     }
 

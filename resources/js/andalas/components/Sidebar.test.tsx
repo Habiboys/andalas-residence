@@ -125,3 +125,12 @@ it('removes obsolete admin menus and renames Data Mahasiswa to Data Penghuni', (
     expect(html).not.toContain('Penandatangan Surat');
     expect(html).not.toContain('>Invoice<');
 });
+
+it('removes Pelaporan Kerusakan from GO role navigation', () => {
+    const html = renderToStaticMarkup(
+        <Sidebar role="go" currentPage="dashboard" setPage={() => {}} />,
+    );
+    expect(html).toContain('Inspeksi Check-out');
+    expect(html).toContain('Pemetaan Kamar');
+    expect(html).not.toContain('Pelaporan Kerusakan');
+});

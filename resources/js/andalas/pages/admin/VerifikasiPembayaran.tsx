@@ -1,5 +1,7 @@
 import { Link, router, useForm, usePoll } from '@inertiajs/react';
 import {
+    AlertTriangle,
+    ArrowDownLeft,
     CheckCircle2,
     Clock,
     Download,
@@ -7,6 +9,7 @@ import {
     FileSpreadsheet,
     FileText,
     ImageOff,
+    RotateCcw,
     Wallet,
     XCircle,
 } from 'lucide-react';
@@ -26,6 +29,7 @@ import {
     bukti,
     exportMethod as exportPayments,
 } from '@/routes/andalas/pembayaran';
+import { complete as completeRefundRoute } from '@/routes/residence/refunds';
 import { show as showWorkflowRegistration } from '@/routes/residence/registrations';
 import { verifikasiPembayaran as adminPage } from '@/routes/admin';
 import { verifikasiPembayaran as adminLayananPage } from '@/routes/admin_layanan';
@@ -58,8 +62,28 @@ type Payment = {
     mahasiswa?: { user?: { nama: string; nim_nip: string } };
     tagihan?: {
         nomor: string;
+        total?: number;
+        total_dibayar?: number;
+        status?: string;
         registration?: { id: string; workflow_version?: number | null } | null;
     };
+};
+
+type CashRefundRow = {
+    id: string;
+    amount: number;
+    status: 'due' | 'returned' | string;
+    recipient_name?: string | null;
+    returned_at?: string | null;
+    notes?: string | null;
+    created_at?: string | null;
+    tagihan_nomor?: string | null;
+    kode_transaksi?: string | null;
+    pembayaran_nominal?: number | null;
+    penghuni_nama: string;
+    penghuni_nim: string;
+    officer_nama?: string | null;
+    registration_id?: string | null;
 };
 
 type PaginatedPayments = {
@@ -75,6 +99,10 @@ type PaymentSummary = {
     lunas: number;
     ditolak: number;
     total_nominal_lunas: number;
+    total_refund_due?: number;
+    total_refund_returned?: number;
+    refund_due_count?: number;
+    pendapatan_bersih?: number;
 };
 
 type TableState = {
@@ -87,6 +115,7 @@ type TableState = {
 
 export default function VerifikasiPembayaran({
     pembayaran,
+    cash_refunds = [],
     summary,
     table_state = {
         search: '',
@@ -97,18 +126,37 @@ export default function VerifikasiPembayaran({
     role = 'staff_admin',
 }: {
     pembayaran?: PaginatedPayments;
+    cash_refunds?: CashRefundRow[];
     summary?: PaymentSummary;
     table_state?: TableState;
     role?: string;
 }) {
-    usePoll(5000, { only: ['pembayaran', 'summary', 'table_state'] });
+    usePoll(5000, {
+        only: ['pembayaran', 'cash_refunds', 'summary', 'table_state'],
+    });
+    const [activeTab, setActiveTab] = useState<'payments' | 'refunds'>(
+        'payments',
+    );
+    const [refundFilter, setRefundFilter] = useState<'all' | 'due' | 'returned'>(
+        'all',
+    );
     const [selectedId, setSelectedId] = useState<string | null>(null);
+    const [selectedRefundId, setSelectedRefundId] = useState<string | null>(
+        null,
+    );
     const [confirmVerify, setConfirmVerify] = useState(false);
     const [loading, setLoading] = useState(false);
     const [requestError, setRequestError] = useState<string | null>(null);
     const rows = pembayaran?.data ?? [];
     const selected = rows.find((item) => item.id === selectedId) ?? null;
+    const selectedRefund =
+        cash_refunds.find((item) => item.id === selectedRefundId) ?? null;
     const form = useForm({ status: 'lunas', catatan_verifikasi: '' });
+    const refundForm = useForm({
+        recipient_name: '',
+        returned_at: '',
+        notes: '',
+    });
 
     const tableQuery = {
         search: table_state.search,
@@ -132,16 +180,57 @@ export default function VerifikasiPembayaran({
             : undefined,
     );
 
-    const kpi = summary ?? {
-        menunggu_verifikasi: rows.filter(
-            (r) => r.status === 'menunggu_verifikasi',
-        ).length,
-        lunas: rows.filter((r) => r.status === 'lunas').length,
-        ditolak: rows.filter((r) => r.status === 'ditolak').length,
-        total_nominal_lunas: rows
-            .filter((r) => r.status === 'lunas')
-            .reduce((acc, r) => acc + Number(r.nominal ?? 0), 0),
+    const fallbackTotalLunas = rows
+        .filter((r) => r.status === 'lunas')
+        .reduce((acc, r) => acc + Number(r.nominal ?? 0), 0);
+    const fallbackRefundDue = cash_refunds
+        .filter((r) => r.status === 'due')
+        .reduce((acc, r) => acc + Number(r.amount ?? 0), 0);
+    const fallbackRefundReturned = cash_refunds
+        .filter((r) => r.status === 'returned')
+        .reduce((acc, r) => acc + Number(r.amount ?? 0), 0);
+
+    const kpi = {
+        menunggu_verifikasi:
+            summary?.menunggu_verifikasi ??
+            rows.filter((r) => r.status === 'menunggu_verifikasi').length,
+        lunas:
+            summary?.lunas ?? rows.filter((r) => r.status === 'lunas').length,
+        ditolak:
+            summary?.ditolak ??
+            rows.filter((r) => r.status === 'ditolak').length,
+        total_nominal_lunas: summary?.total_nominal_lunas ?? fallbackTotalLunas,
+        total_refund_due: summary?.total_refund_due ?? fallbackRefundDue,
+        total_refund_returned:
+            summary?.total_refund_returned ?? fallbackRefundReturned,
+        refund_due_count:
+            summary?.refund_due_count ??
+            cash_refunds.filter((r) => r.status === 'due').length,
+        pendapatan_bersih:
+            summary?.pendapatan_bersih ??
+            (summary?.total_nominal_lunas ?? fallbackTotalLunas) -
+                (summary?.total_refund_returned ?? fallbackRefundReturned),
     };
+
+    const filteredRefunds = cash_refunds.filter((item) =>
+        refundFilter === 'all' ? true : item.status === refundFilter,
+    );
+
+    function openRefundModal(refund: CashRefundRow) {
+        refundForm.clearErrors();
+        refundForm.setData({
+            recipient_name: refund.recipient_name || refund.penghuni_nama || '',
+            returned_at: new Date().toISOString().slice(0, 10),
+            notes: refund.notes || '',
+        });
+        setSelectedRefundId(refund.id);
+    }
+
+    function closeRefundModal() {
+        setSelectedRefundId(null);
+        refundForm.reset();
+        refundForm.clearErrors();
+    }
 
     function openReview(payment: Payment) {
         form.reset();
@@ -291,12 +380,29 @@ export default function VerifikasiPembayaran({
         ? bukti.url({ pembayaran: selected.id })
         : null;
     const selectedProofKind = evidenceFileKind(selected?.bukti_transfer_path);
+    const selectedRemainingBalance =
+        selected?.tagihan?.total !== undefined
+            ? Math.max(
+                  0,
+                  Number(selected.tagihan.total) -
+                      Number(selected.tagihan.total_dibayar ?? 0),
+              )
+            : null;
+    const selectedOverpayment =
+        selected &&
+        selected.status === 'menunggu_verifikasi' &&
+        selectedRemainingBalance !== null &&
+        Number(selected.nominal) - selectedRemainingBalance > 0.005
+            ? Math.round(
+                  (Number(selected.nominal) - selectedRemainingBalance) * 100,
+              ) / 100
+            : 0;
 
     return (
         <div className="space-y-5">
             <PageHeader
                 title="Verifikasi Pembayaran"
-                subtitle="Periksa bukti transfer penghuni secara langsung, sahkan pembayaran, dan ekspor data ke Excel."
+                subtitle="Periksa bukti transfer penghuni secara langsung, sahkan pembayaran, kelola pengembalian kelebihan bayar, dan ekspor data ke Excel."
                 actions={
                     <a
                         href={exportUrl}
@@ -314,7 +420,7 @@ export default function VerifikasiPembayaran({
                 </p>
             )}
 
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 <div className="border-base-300 bg-base-100 flex items-center gap-3.5 rounded-2xl border p-4 shadow-xs">
                     <div className="bg-warning/15 text-warning flex size-11 shrink-0 items-center justify-center rounded-xl">
                         <Clock className="size-5" />
@@ -362,28 +468,283 @@ export default function VerifikasiPembayaran({
                         <p className="text-base-content/60 text-xs font-medium uppercase">
                             Total Dana Lunas
                         </p>
-                        <p className="text-base-content truncate text-xl font-bold">
+                        <p className="text-base-content truncate text-lg font-bold">
                             {formatRupiah(kpi.total_nominal_lunas)}
+                        </p>
+                        <p className="text-success truncate text-[11px] font-medium">
+                            Pendapatan bersih:{' '}
+                            {formatRupiah(kpi.pendapatan_bersih)}
                         </p>
                     </div>
                 </div>
+                <button
+                    type="button"
+                    onClick={() => setActiveTab('refunds')}
+                    className={`border-base-300 bg-base-100 hover:border-warning/60 flex items-center gap-3.5 rounded-2xl border p-4 text-left shadow-xs transition ${
+                        activeTab === 'refunds'
+                            ? 'border-warning ring-warning/20 ring-2'
+                            : ''
+                    }`}
+                >
+                    <div className="bg-amber-500/15 text-amber-600 flex size-11 shrink-0 items-center justify-center rounded-xl">
+                        <RotateCcw className="size-5" />
+                    </div>
+                    <div className="min-w-0">
+                        <p className="text-base-content/60 text-xs font-medium uppercase">
+                            Pengembalian Dana
+                        </p>
+                        <p className="truncate text-lg font-bold text-amber-700">
+                            {formatRupiah(kpi.total_refund_due)}
+                        </p>
+                        <p className="text-base-content/60 truncate text-[11px]">
+                            {kpi.refund_due_count} belum dikembalikan
+                        </p>
+                    </div>
+                </button>
             </div>
 
-            <DataTable
-                columns={columns}
-                data={rows}
-                searchKeys={['kode_transaksi', 'mahasiswa']}
-                searchPlaceholder="Cari kode transaksi, tagihan, penghuni, atau NIM..."
-                emptyMessage="Belum ada data pembayaran."
-                server={{
-                    ...tableQuery,
-                    total: pembayaran?.total ?? 0,
-                    lastPage: pembayaran?.last_page ?? 1,
-                    loading,
-                    error: requestError,
-                    onChange: changeTable,
-                }}
-            />
+            <div
+                role="tablist"
+                aria-label="Menu verifikasi pembayaran dan pengembalian dana"
+                className="bg-base-200 inline-flex flex-wrap gap-1 rounded-xl p-1"
+            >
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'payments'}
+                    onClick={() => setActiveTab('payments')}
+                    className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+                        activeTab === 'payments'
+                            ? 'bg-base-100 text-primary shadow-xs'
+                            : 'text-base-content/70 hover:text-base-content'
+                    }`}
+                >
+                    <Wallet className="size-4" aria-hidden="true" />
+                    Verifikasi Pembayaran
+                    <span className="badge badge-sm badge-ghost">
+                        {pembayaran?.total ?? rows.length}
+                    </span>
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'refunds'}
+                    onClick={() => setActiveTab('refunds')}
+                    className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+                        activeTab === 'refunds'
+                            ? 'bg-base-100 text-primary shadow-xs'
+                            : 'text-base-content/70 hover:text-base-content'
+                    }`}
+                >
+                    <ArrowDownLeft className="size-4" aria-hidden="true" />
+                    Pengembalian Dana (Refund)
+                    {kpi.refund_due_count > 0 ? (
+                        <span className="badge badge-warning badge-sm font-bold">
+                            {kpi.refund_due_count}
+                        </span>
+                    ) : (
+                        <span className="badge badge-sm badge-ghost">
+                            {cash_refunds.length}
+                        </span>
+                    )}
+                </button>
+            </div>
+
+            {activeTab === 'payments' ? (
+                <DataTable
+                    columns={columns}
+                    data={rows}
+                    searchKeys={['kode_transaksi', 'mahasiswa']}
+                    searchPlaceholder="Cari kode transaksi, tagihan, penghuni, atau NIM..."
+                    emptyMessage="Belum ada data pembayaran."
+                    server={{
+                        ...tableQuery,
+                        total: pembayaran?.total ?? 0,
+                        lastPage: pembayaran?.last_page ?? 1,
+                        loading,
+                        error: requestError,
+                        onChange: changeTable,
+                    }}
+                />
+            ) : (
+                <section
+                    aria-label="Daftar pengembalian dana kelebihan bayar"
+                    className="border-base-300 bg-base-100 space-y-4 rounded-2xl border p-4 shadow-xs"
+                >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 className="text-base font-bold">
+                                Daftar Pengembalian Kelebihan Bayar (Refund)
+                            </h2>
+                            <p className="text-base-content/65 text-xs">
+                                Kelebihan pembayaran yang telah disahkan otomatis
+                                tercatat di sini. Menandai sudah dikembalikan akan
+                                langsung memperbarui saldo pendapatan bersih secara
+                                realtime.
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                            {[
+                                {
+                                    key: 'all' as const,
+                                    label: `Semua (${cash_refunds.length})`,
+                                },
+                                {
+                                    key: 'due' as const,
+                                    label: `Belum Dikembalikan (${cash_refunds.filter((r) => r.status === 'due').length})`,
+                                },
+                                {
+                                    key: 'returned' as const,
+                                    label: `Sudah Dikembalikan (${cash_refunds.filter((r) => r.status === 'returned').length})`,
+                                },
+                            ].map((pill) => (
+                                <button
+                                    key={pill.key}
+                                    type="button"
+                                    onClick={() => setRefundFilter(pill.key)}
+                                    className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                                        refundFilter === pill.key
+                                            ? 'border-primary bg-primary text-primary-content'
+                                            : 'border-base-300 bg-base-100 text-base-content/75 hover:bg-base-200'
+                                    }`}
+                                >
+                                    {pill.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {filteredRefunds.length === 0 ? (
+                        <div className="border-base-300 bg-base-200/40 rounded-xl border border-dashed px-6 py-10 text-center text-sm">
+                            <p className="font-semibold">
+                                Belum ada data pengembalian dana
+                            </p>
+                            <p className="text-base-content/60 mt-1 text-xs">
+                                Apabila penghuni membayar melebihi nominal
+                                tagihan, selisihnya akan otomatis muncul di
+                                tabel ini setelah pembayaran disahkan.
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="overflow-x-auto">
+                            <table className="table-sm table w-full">
+                                <thead>
+                                    <tr className="text-base-content/65 text-xs uppercase">
+                                        <th>Penghuni</th>
+                                        <th>Transaksi / Tagihan</th>
+                                        <th>Nominal Refund</th>
+                                        <th>Status</th>
+                                        <th>Keterangan / Penerima</th>
+                                        <th className="text-right">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {filteredRefunds.map((refund) => {
+                                        const isReturned =
+                                            refund.status === 'returned';
+                                        return (
+                                            <tr
+                                                key={refund.id}
+                                                className="hover"
+                                            >
+                                                <td>
+                                                    <p className="font-medium">
+                                                        {refund.penghuni_nama}
+                                                    </p>
+                                                    <p className="text-identifier text-base-content/60 text-xs">
+                                                        {refund.penghuni_nim}
+                                                    </p>
+                                                </td>
+                                                <td className="text-xs">
+                                                    <p className="text-identifier font-semibold">
+                                                        {refund.kode_transaksi ??
+                                                            '-'}
+                                                    </p>
+                                                    <p className="text-base-content/60">
+                                                        {refund.tagihan_nomor ??
+                                                            '-'}
+                                                    </p>
+                                                </td>
+                                                <td>
+                                                    <span
+                                                        className={`font-bold ${
+                                                            isReturned
+                                                                ? 'text-success'
+                                                                : 'text-amber-700'
+                                                        }`}
+                                                    >
+                                                        {formatRupiah(
+                                                            refund.amount,
+                                                        )}
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    {isReturned ? (
+                                                        <span className="badge badge-success badge-sm font-medium">
+                                                            Sudah Dikembalikan
+                                                        </span>
+                                                    ) : (
+                                                        <span className="badge badge-warning badge-sm font-medium">
+                                                            Belum Dikembalikan
+                                                        </span>
+                                                    )}
+                                                </td>
+                                                <td className="max-w-xs text-xs">
+                                                    {isReturned ? (
+                                                        <div className="space-y-0.5">
+                                                            <p className="font-medium">
+                                                                Penerima:{' '}
+                                                                {refund.recipient_name ??
+                                                                    '-'}
+                                                            </p>
+                                                            {refund.returned_at && (
+                                                                <p className="text-base-content/60">
+                                                                    {formatDateTime(
+                                                                        refund.returned_at,
+                                                                    )}
+                                                                    {refund.officer_nama
+                                                                        ? ` · ${refund.officer_nama}`
+                                                                        : ''}
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    ) : (
+                                                        <p className="text-base-content/70 line-clamp-2">
+                                                            {refund.notes ||
+                                                                'Menunggu pengembalian dana kepada penghuni.'}
+                                                        </p>
+                                                    )}
+                                                </td>
+                                                <td className="text-right">
+                                                    {isReturned ? (
+                                                        <span className="text-success inline-flex items-center gap-1 text-xs font-semibold">
+                                                            <CheckCircle2 className="size-3.5" />
+                                                            Selesai
+                                                        </span>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                openRefundModal(
+                                                                    refund,
+                                                                )
+                                                            }
+                                                            className="btn btn-primary btn-xs"
+                                                        >
+                                                            Tandai Sudah
+                                                            Dikembalikan
+                                                        </button>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </section>
+            )}
 
             <Modal
                 open={!!selected}
@@ -487,6 +848,17 @@ export default function VerifikasiPembayaran({
                                             <p className="text-primary mt-0.5 text-2xl font-bold tracking-tight">
                                                 {formatRupiah(selected.nominal)}
                                             </p>
+                                            {selectedRemainingBalance !==
+                                                null && (
+                                                <p className="text-base-content/60 mt-1 text-xs">
+                                                    Sisa tagihan:{' '}
+                                                    <span className="text-base-content font-semibold">
+                                                        {formatRupiah(
+                                                            selectedRemainingBalance,
+                                                        )}
+                                                    </span>
+                                                </p>
+                                            )}
                                         </div>
                                         <StatusBadge status={selected.status} />
                                     </div>
@@ -501,6 +873,33 @@ export default function VerifikasiPembayaran({
                                         </p>
                                     )}
                                 </div>
+
+                                {selectedOverpayment > 0 && (
+                                    <div
+                                        role="status"
+                                        className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900"
+                                    >
+                                        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                                        <div className="space-y-0.5">
+                                            <p className="font-semibold">
+                                                Kelebihan bayar{' '}
+                                                {formatRupiah(
+                                                    selectedOverpayment,
+                                                )}{' '}
+                                                terdeteksi
+                                            </p>
+                                            <p className="leading-relaxed">
+                                                Pembayaran tetap dapat disahkan
+                                                lunas. Kelebihan dana akan
+                                                otomatis dicatat di tab{' '}
+                                                <strong>
+                                                    Pengembalian Dana (Refund)
+                                                </strong>
+                                                .
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
 
                                 <dl className="border-base-300 bg-base-100 divide-base-200 divide-y rounded-2xl border text-xs">
                                     <div className="flex items-start justify-between gap-3 px-4 py-2.5">
@@ -738,7 +1137,9 @@ export default function VerifikasiPembayaran({
                                             message={
                                                 form.data.status === 'ditolak'
                                                     ? `Tolak bukti pembayaran ${formatRupiah(Number(selected.nominal ?? 0))} milik ${selected.mahasiswa?.user?.nama ?? 'penghuni'}?`
-                                                    : `Konfirmasi pembayaran sebesar ${formatRupiah(Number(selected.nominal ?? 0))} untuk ${selected.mahasiswa?.user?.nama ?? 'penghuni'} telah valid?`
+                                                    : selectedOverpayment > 0
+                                                      ? `Konfirmasi pembayaran sebesar ${formatRupiah(Number(selected.nominal ?? 0))} untuk ${selected.mahasiswa?.user?.nama ?? 'penghuni'}? Kelebihan bayar ${formatRupiah(selectedOverpayment)} akan otomatis masuk ke daftar Pengembalian Dana (Refund).`
+                                                      : `Konfirmasi pembayaran sebesar ${formatRupiah(Number(selected.nominal ?? 0))} untuk ${selected.mahasiswa?.user?.nama ?? 'penghuni'} telah valid?`
                                             }
                                             confirmLabel={
                                                 form.data.status === 'ditolak'
@@ -776,6 +1177,138 @@ export default function VerifikasiPembayaran({
                             )}
                         </div>
                     </div>
+                )}
+            </Modal>
+
+            <Modal
+                open={!!selectedRefund}
+                onClose={closeRefundModal}
+                title="Catat Pengembalian Dana (Refund)"
+                width="max-w-lg"
+            >
+                {selectedRefund && (
+                    <form
+                        className="space-y-4"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            refundForm.post(
+                                completeRefundRoute.url({
+                                    refund: selectedRefund.id,
+                                }),
+                                {
+                                    preserveScroll: true,
+                                    onSuccess: closeRefundModal,
+                                },
+                            );
+                        }}
+                    >
+                        <div className="border-base-300 bg-base-200/50 rounded-xl border p-3.5 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-base-content/65">
+                                    Nominal Pengembalian
+                                </span>
+                                <span className="text-base font-bold text-amber-700">
+                                    {formatRupiah(selectedRefund.amount)}
+                                </span>
+                            </div>
+                            <p className="mt-1 font-medium">
+                                {selectedRefund.penghuni_nama} (
+                                {selectedRefund.penghuni_nim})
+                            </p>
+                            {selectedRefund.kode_transaksi && (
+                                <p className="text-base-content/60">
+                                    Transaksi: {selectedRefund.kode_transaksi}
+                                </p>
+                            )}
+                        </div>
+
+                        <label className="block space-y-1 text-xs">
+                            <span className="font-medium">
+                                Nama Penerima Pengembalian{' '}
+                                <span className="text-error">*</span>
+                            </span>
+                            <input
+                                type="text"
+                                required
+                                className={inputClass}
+                                value={refundForm.data.recipient_name}
+                                onChange={(event) =>
+                                    refundForm.setData(
+                                        'recipient_name',
+                                        event.target.value,
+                                    )
+                                }
+                                placeholder="Nama penghuni atau penerima kuasa"
+                            />
+                            {refundForm.errors.recipient_name && (
+                                <span className="text-error text-xs">
+                                    {refundForm.errors.recipient_name}
+                                </span>
+                            )}
+                        </label>
+
+                        <label className="block space-y-1 text-xs">
+                            <span className="font-medium">
+                                Tanggal Pengembalian
+                            </span>
+                            <input
+                                type="date"
+                                className={inputClass}
+                                value={refundForm.data.returned_at}
+                                onChange={(event) =>
+                                    refundForm.setData(
+                                        'returned_at',
+                                        event.target.value,
+                                    )
+                                }
+                            />
+                        </label>
+
+                        <label className="block space-y-1 text-xs">
+                            <span className="font-medium">
+                                Catatan Pengembalian (opsional)
+                            </span>
+                            <textarea
+                                rows={3}
+                                className={inputClass}
+                                value={refundForm.data.notes}
+                                onChange={(event) =>
+                                    refundForm.setData(
+                                        'notes',
+                                        event.target.value,
+                                    )
+                                }
+                                placeholder="Nomor kwitansi, metode pengembalian tunai/transfer, dll."
+                            />
+                        </label>
+
+                        <p className="text-base-content/65 text-xs">
+                            Setelah disimpan, status refund berubah menjadi{' '}
+                            <strong>Sudah Dikembalikan</strong> dan pengeluaran
+                            tercatat otomatis pada laporan keuangan sehingga
+                            pendapatan bersih langsung terbarui.
+                        </p>
+
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={closeRefundModal}
+                                disabled={refundForm.processing}
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="submit"
+                                className="btn btn-primary btn-sm"
+                                disabled={refundForm.processing}
+                            >
+                                {refundForm.processing
+                                    ? 'Menyimpan...'
+                                    : 'Simpan Pengembalian'}
+                            </button>
+                        </div>
+                    </form>
                 )}
             </Modal>
         </div>

@@ -68,4 +68,6 @@ it('removes the DPUB manual bank statement section and exposes Excel export with
     expect(html).toContain('Menunggu Verifikasi');
     expect(html).toContain('Total Dana Lunas');
     expect(html).toContain('15.000.000');
+    expect(html).toContain('Pendapatan bersih');
+    expect(html).toContain('Pengembalian Dana (Refund)');
 });

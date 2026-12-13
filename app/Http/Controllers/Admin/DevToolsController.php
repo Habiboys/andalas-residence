@@ -7,8 +7,10 @@ use App\Http\Controllers\RolePageController;
 use App\Services\AuditLogService;
 use Database\Seeders\BuildingStaffAccountSeeder;
 use Database\Seeders\DocumentSystemSeeder;
+use Database\Seeders\FullBusinessUatSeeder;
 use Database\Seeders\LandingContentSeeder;
 use Database\Seeders\Residence2026StudentSeeder;
+use Database\Seeders\Residence2027PricingSeeder;
 use Database\Seeders\ResidenceMasterSeeder;
 use Database\Seeders\ResidencePhotoSeeder;
 use Database\Seeders\ResidencePolicySeeder;
@@ -72,7 +74,15 @@ class DevToolsController extends Controller
                 'class' => ResidenceMasterSeeder::class,
                 'name' => 'ResidenceMasterSeeder',
                 'group' => 'Master Data',
-                'description' => 'Sinkronkan 10 gedung, seluruh 799 kamar, tarif 8 kolom terbaru dari Data Asrama.xlsx, kebijakan aktif, dan foto gedung + kamar.',
+                'description' => 'Sinkronkan 10 gedung, seluruh 799 kamar, tarif terbaru 2027, kebijakan aktif, dan foto gedung + kamar.',
+                'updated_recently' => true,
+                'safe_in_production' => true,
+            ],
+            'pricing_2027' => [
+                'class' => Residence2027PricingSeeder::class,
+                'name' => 'Residence2027PricingSeeder',
+                'group' => 'Master Data',
+                'description' => 'Sinkronkan daftar harga kamar terbaru 2027 (seluruh 10 gedung sesuai PDF Pak Zul) serta perbarui snapshot kebijakan aktif.',
                 'updated_recently' => true,
                 'safe_in_production' => true,
             ],
@@ -120,7 +130,15 @@ class DevToolsController extends Controller
                 'class' => ResidenceRegistrationUatSeeder::class,
                 'name' => 'ResidenceRegistrationUatSeeder',
                 'group' => 'UAT / Pengujian',
-                'description' => 'Buat/reset 19 akun UAT termasuk akun UAT ASN baru (uat.asn@unand.ac.id, password: password).',
+                'description' => 'Buat/reset 19 akun UAT pendaftaran termasuk akun UAT ASN (uat.asn@unand.ac.id, password: password).',
+                'updated_recently' => false,
+                'safe_in_production' => true,
+            ],
+            'full_business_uat' => [
+                'class' => FullBusinessUatSeeder::class,
+                'name' => 'FullBusinessUatSeeder',
+                'group' => 'UAT / Pengujian',
+                'description' => 'Buat akun UAT siap pakai untuk SELURUH proses bisnis (absensi muslim/non-muslim, perizinan, pelaporan kerusakan, check-out binaan/hunian, antrean inspeksi GO, verifikasi bayar normal & lebih bayar/refund, serta bebas asrama — password: password).',
                 'updated_recently' => true,
                 'safe_in_production' => true,
             ],

@@ -32,7 +32,7 @@ class DamageReportController extends Controller
     public function index(Request $request): Response
     {
         $user = $request->user();
-        abort_unless($user->status === 'aktif' && $user->hasAnyRole(['superadmin', 'staff_admin', 'admin_layanan', 'admin_aset', 'pimpinan', 'fasilitator', 'teknisi', 'mahasiswa', 'go']), 403);
+        abort_unless($user->status === 'aktif' && $user->hasAnyRole(['superadmin', 'staff_admin', 'admin_layanan', 'admin_aset', 'pimpinan', 'fasilitator', 'teknisi', 'mahasiswa']), 403);
         $filters = $request->validate([
             'status' => ['nullable', Rule::in(array_column(Status::cases(), 'value'))],
             'gedung_id' => 'nullable|uuid', 'technician_id' => 'nullable|uuid', 'date' => 'nullable|date_format:Y-m-d',
@@ -58,7 +58,7 @@ class DamageReportController extends Controller
             'reports' => $reports, 'filters' => [...$filters, 'date' => $date], 'summary' => $summary, 'today' => today()->toDateString(),
             'blocked_count' => (clone $query)->where('status', Status::SedangDikerjakan)->where('is_blocked', true)->count(),
             'daily' => DamageReportProgress::with(['user:id,nama', 'report:id,nomor_tiket,location_label'])->whereDate('work_date', $date)->whereIn('laporan_kerusakan_id', (clone $query)->select('id'))->latest()->paginate(20, ['*'], 'daily_page')->withQueryString(),
-            'technicians' => $staff ? User::whereHas('roles', fn ($q) => $q->where('name', 'teknisi')->where('guard_name', 'web'))->where('status', 'aktif')->orderBy('nama')->get(['id', 'nama']) : [],
+            'technicians' => $staff && ! $user->hasRole('teknisi') ? User::whereHas('roles', fn ($q) => $q->where('name', 'teknisi')->where('guard_name', 'web'))->where('status', 'aktif')->orderBy('nama')->get(['id', 'nama']) : [],
             'buildings' => $staff ? Gedung::query()->when(! DamageReportAccess::global($user) && $user->hasRole('fasilitator'), fn ($q) => $q->whereIn('id', ResidenceBuildingAccess::ids($user)))->get(['id', 'nama_gedung']) : [],
             'can_order' => $user->hasAnyRole(['pimpinan', 'superadmin']), 'can_report' => $user->can('create', LaporanKerusakan::class),
             'notifications' => $user->unreadNotifications()->where('type', SendDamageReportNotification::class)->latest()->limit(10)->get(['id', 'data']),
@@ -88,14 +88,19 @@ class DamageReportController extends Controller
         $data = $request->validate(['note' => 'required|string|max:5000', 'photos' => 'nullable|array|max:5', 'photos.*' => 'image|mimes:jpg,jpeg,png,webp|max:8192']);
         $paths = array_map(fn ($file): string => $file->store('laporan-kerusakan/after', 'local') ?: throw new \RuntimeException('Bukti gagal disimpan.'), app(TiketController::class)->uploads($request, 'photos'));
         try {
-            $revision->completeItem($item, $request->user(), $data['note'], $paths);
+            $reportCompleted = $revision->completeItem($item, $request->user(), $data['note'], $paths, autoCompleteReport: true);
             Storage::disk('local')->delete(array_diff($paths, $item->report->photos()->pluck('path')->all()));
         } catch (\Throwable $exception) {
             Storage::disk('local')->delete($paths);
             throw $exception;
         }
 
-        return back()->with('toast', ['type' => 'success', 'message' => 'Item selesai dicatat. Laporan tetap dikerjakan sampai semua item dan bukti final terpenuhi.']);
+        return back()->with('toast', [
+            'type' => 'success',
+            'message' => $reportCompleted
+                ? 'Perbaikan ditandai selesai.'
+                : 'Item selesai dicatat. Selesaikan item tersisa untuk menutup laporan.',
+        ]);
     }
 
     public function logbook(Request $request, DamageReportRevision $revision): RedirectResponse

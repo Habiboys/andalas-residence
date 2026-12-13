@@ -2,13 +2,16 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useForm } from '@inertiajs/react';
 import {
     Camera,
+    CheckCircle2,
     ImagePlus,
+    Loader2,
     MessageSquarePlus,
     Plus,
     Star,
     X,
 } from 'lucide-react';
 import { Badge, Button, Card, Modal, inputClass } from '../../components/ui';
+import { compressImageFiles } from '../../lib/compress-image';
 import { newDamageRequestKey } from '../../lib/damage-reports';
 
 type ItemInput = {
@@ -56,16 +59,19 @@ export function PhotoCaptureInput({
     maxFiles = 5,
     required = false,
     label,
+    onCompressingChange,
 }: {
     files: File[];
     onChange: (next: File[]) => void;
     maxFiles?: number;
     required?: boolean;
     label?: string;
+    onCompressingChange?: (busy: boolean) => void;
 }) {
     const cameraRef = useRef<HTMLInputElement>(null);
     const galleryRef = useRef<HTMLInputElement>(null);
     const inputId = useId();
+    const [compressing, setCompressing] = useState(false);
 
     const previews = useMemo(
         () =>
@@ -87,12 +93,25 @@ export function PhotoCaptureInput({
         };
     }, [previews]);
 
-    const appendFiles = (incoming: FileList | null) => {
+    const appendFiles = async (incoming: FileList | null) => {
         if (!incoming || incoming.length === 0) {
             return;
         }
-        const merged = [...files, ...Array.from(incoming)].slice(0, maxFiles);
-        onChange(merged);
+        const remaining = Math.max(0, maxFiles - files.length);
+        if (remaining === 0) {
+            return;
+        }
+        const picked = Array.from(incoming).slice(0, remaining);
+        setCompressing(true);
+        onCompressingChange?.(true);
+        try {
+            const compressed = await compressImageFiles(picked);
+            const merged = [...files, ...compressed].slice(0, maxFiles);
+            onChange(merged);
+        } finally {
+            setCompressing(false);
+            onCompressingChange?.(false);
+        }
     };
 
     const removeAt = (index: number) => {
@@ -113,7 +132,7 @@ export function PhotoCaptureInput({
                 <button
                     type="button"
                     onClick={() => cameraRef.current?.click()}
-                    disabled={files.length >= maxFiles}
+                    disabled={compressing || files.length >= maxFiles}
                     className="btn btn-outline btn-primary btn-sm flex-1 gap-1.5 sm:flex-none"
                 >
                     <Camera className="size-4" aria-hidden="true" />
@@ -122,13 +141,25 @@ export function PhotoCaptureInput({
                 <button
                     type="button"
                     onClick={() => galleryRef.current?.click()}
-                    disabled={files.length >= maxFiles}
+                    disabled={compressing || files.length >= maxFiles}
                     className="btn btn-outline btn-sm flex-1 gap-1.5 sm:flex-none"
                 >
                     <ImagePlus className="size-4" aria-hidden="true" />
                     Pilih Galeri
                 </button>
             </div>
+            {compressing && (
+                <p
+                    className="text-primary flex items-center gap-1.5 text-xs font-medium"
+                    role="status"
+                >
+                    <Loader2
+                        className="size-3.5 animate-spin"
+                        aria-hidden="true"
+                    />
+                    Mengoptimalkan ukuran foto agar unggahan cepat...
+                </p>
+            )}
             <input
                 ref={cameraRef}
                 id={inputId}
@@ -137,7 +168,7 @@ export function PhotoCaptureInput({
                 capture="environment"
                 className="sr-only"
                 onChange={(e) => {
-                    appendFiles(e.target.files);
+                    void appendFiles(e.target.files);
                     e.target.value = '';
                 }}
             />
@@ -148,7 +179,7 @@ export function PhotoCaptureInput({
                 multiple
                 className="sr-only"
                 onChange={(e) => {
-                    appendFiles(e.target.files);
+                    void appendFiles(e.target.files);
                     e.target.value = '';
                 }}
             />
@@ -444,7 +475,7 @@ export function MultiItemForm({
                                 </div>
 
                                 <PhotoCaptureInput
-                                    label="Foto awal item (opsional)"
+                                    label="Foto kerusakan item (opsional)"
                                     files={item.photos}
                                     onChange={(photos) =>
                                         edit(index, { photos })
@@ -499,14 +530,17 @@ export function MultiItemForm({
 export function ItemCompletion({
     item,
     canComplete,
+    onCompleted,
 }: {
     item: DamageItem;
     canComplete: boolean;
+    onCompleted?: () => void;
 }) {
     const form = useForm<{ note: string; photos: File[] }>({
         note: '',
         photos: [],
     });
+    const [compressing, setCompressing] = useState(false);
     const isNew = Boolean(item.is_new && !item.completed_at);
 
     return (
@@ -552,7 +586,7 @@ export function ItemCompletion({
                         >
                             {p.type === 'after'
                                 ? 'Lihat Bukti Selesai'
-                                : 'Lihat Foto Awal'}
+                                : 'Lihat Foto Kerusakan'}
                         </a>
                     ))}
                 </div>
@@ -562,9 +596,16 @@ export function ItemCompletion({
                     className="border-base-200 space-y-2.5 border-t pt-2.5"
                     onSubmit={(e) => {
                         e.preventDefault();
+                        if (compressing) {
+                            return;
+                        }
                         form.post(`/pelaporan/items/${item.id}/complete`, {
                             forceFormData: true,
                             preserveScroll: true,
+                            onSuccess: () => {
+                                form.reset();
+                                onCompleted?.();
+                            },
                         });
                     }}
                 >
@@ -577,15 +618,24 @@ export function ItemCompletion({
                         placeholder="Catatan hasil perbaikan item ini"
                     />
                     <PhotoCaptureInput
-                        label="Foto bukti item (opsional)"
+                        label="Foto bukti perbaikan (opsional)"
                         files={form.data.photos}
                         onChange={(photos) => form.setData('photos', photos)}
+                        onCompressingChange={setCompressing}
                     />
                     <ErrorList errors={form.errors} />
-                    <Button type="submit" size="sm" disabled={form.processing}>
-                        {form.processing
-                            ? 'Menyimpan...'
-                            : 'Catat item selesai'}
+                    <Button
+                        type="submit"
+                        size="sm"
+                        className="w-full gap-1.5 sm:w-auto"
+                        disabled={form.processing || compressing}
+                    >
+                        <CheckCircle2 className="size-4" aria-hidden="true" />
+                        {compressing
+                            ? 'Mengoptimalkan foto...'
+                            : form.processing
+                              ? 'Menyimpan...'
+                              : 'Tandai Selesai'}
                     </Button>
                 </form>
             )}
@@ -829,6 +879,7 @@ export function LogbookForm({ today }: { today: string }) {
     const [open, setOpen] = useState(false);
     const [formKey, setFormKey] = useState(0);
     const [photoError, setPhotoError] = useState('');
+    const [compressing, setCompressing] = useState(false);
     const form = useForm<{
         work_date: string;
         description: string;
@@ -888,6 +939,9 @@ export function LogbookForm({ today }: { today: string }) {
                     className="space-y-4"
                     onSubmit={(e) => {
                         e.preventDefault();
+                        if (compressing) {
+                            return;
+                        }
                         if (form.data.photos.length === 0) {
                             setPhotoError(
                                 'Minimal satu foto dokumentasi pekerjaan wajib dilampirkan.',
@@ -984,6 +1038,7 @@ export function LogbookForm({ today }: { today: string }) {
                             setPhotoError('');
                             form.setData('photos', photos);
                         }}
+                        onCompressingChange={setCompressing}
                     />
 
                     {photoError && (
@@ -1002,10 +1057,15 @@ export function LogbookForm({ today }: { today: string }) {
                         >
                             Batal
                         </Button>
-                        <Button type="submit" disabled={form.processing}>
-                            {form.processing
-                                ? 'Menyimpan...'
-                                : 'Simpan logbook'}
+                        <Button
+                            type="submit"
+                            disabled={form.processing || compressing}
+                        >
+                            {compressing
+                                ? 'Mengoptimalkan foto...'
+                                : form.processing
+                                  ? 'Menyimpan...'
+                                  : 'Simpan logbook'}
                         </Button>
                     </div>
                 </form>

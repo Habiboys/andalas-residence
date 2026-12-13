@@ -512,7 +512,7 @@ export const NAV_MAP: Record<UserRole, NavGroup[]> = {
     teknisi: TEKNISI_NAV,
     pimpinan: withOperations(PIMPINAN_NAV, workflowNav),
     orang_tua: ORANG_TUA_NAV,
-    go: withOperations(GO_NAV),
+    go: GO_NAV,
 };
 
 interface SidebarProps {

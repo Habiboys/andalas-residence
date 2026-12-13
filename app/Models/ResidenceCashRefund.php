@@ -15,6 +15,7 @@ class ResidenceCashRefund extends BaseModel
     protected $fillable = [
         'residence_registration_id',
         'tagihan_id',
+        'pembayaran_id',
         'amendment_id',
         'amount',
         'status',
@@ -42,6 +43,12 @@ class ResidenceCashRefund extends BaseModel
     public function tagihan(): BelongsTo
     {
         return $this->belongsTo(Tagihan::class, 'tagihan_id');
+    }
+
+    /** @return BelongsTo<Pembayaran, $this> */
+    public function pembayaran(): BelongsTo
+    {
+        return $this->belongsTo(Pembayaran::class, 'pembayaran_id');
     }
 
     /** @return BelongsTo<User, $this> */
