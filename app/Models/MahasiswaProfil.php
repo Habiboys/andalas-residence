@@ -22,7 +22,7 @@ class MahasiswaProfil extends BaseModel
     protected $fillable = [
         'user_id', 'prodi_id', 'periode_id', 'city_id', 'angkatan',
         'is_external_campus', 'external_campus_name', 'external_program_name', 'unit_kerja',
-        'barcode_code', 'nik', 'email_pribadi', 'alamat', 'agama', 'bpjs_path', 'riwayat_penyakit_path',
+        'barcode_code', 'nik', 'email_pribadi', 'alamat', 'no_hp_orang_tua', 'agama', 'bpjs_path', 'riwayat_penyakit_path',
         'bukti_lulus_path', 'status_huni', 'tanggal_masuk',
     ];
 

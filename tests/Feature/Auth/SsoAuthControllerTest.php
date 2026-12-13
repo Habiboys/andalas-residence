@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\ClientProfileCategory;
+use App\Models\MahasiswaProfil;
 use App\Models\User;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Http;
@@ -221,7 +223,6 @@ test('invalid identities cannot create student accounts', function (array $claim
     $this->assertDatabaseCount('users', 0);
     Http::assertSentCount(2);
 })->with([
-    'NIP is not a student NIM' => [['preferred_username' => '198501012010121001', 'email' => 'dosen@lecturer.unand.ac.id']],
     'missing subject' => [['sub' => null]],
     'missing email' => [['email' => null]],
     'missing name and no fallback in email' => [['name' => '', 'preferred_username' => '2411522001', 'email' => '2411522001@student.unand.ac.id']],
@@ -229,6 +230,55 @@ test('invalid identities cannot create student accounts', function (array $claim
     'external email cannot identify an account' => [['preferred_username' => 'nama', 'email' => '2411522001_name@example.org']],
     'future cohort' => [['preferred_username' => '4911522001', 'email' => '4911522001_nama@student.unand.ac.id']],
 ]);
+
+test('non-student UNAND SSO emails automatically create an ASN profile without requiring intent=asn', function () {
+    Role::create(['name' => 'mahasiswa', 'guard_name' => 'web']);
+    residenceSsoFake([
+        'sub' => 'asn-subject-01',
+        'preferred_username' => '198501012010121001',
+        'name' => 'Dr. Zulfahmi',
+        'email' => 'zulfahmi@eng.unand.ac.id',
+    ]);
+
+    $this->withSession(residenceSsoFlow())
+        ->get(route('sso.callback', ['state' => 'state-123', 'code' => 'abc']))
+        ->assertRedirect(route('mahasiswa.data-hunian'));
+
+    $user = User::where('email', 'zulfahmi@eng.unand.ac.id')->sole();
+    expect($user->client_profile_category)->toBe(ClientProfileCategory::Asn)
+        ->and($user->mahasiswaProfil->angkatan)->toBeNull()
+        ->and($user->nim_nip)->toBe('198501012010121001');
+});
+
+test('existing misclassified non-student UNAND SSO account auto-heals to ASN on login', function () {
+    Role::create(['name' => 'mahasiswa', 'guard_name' => 'web']);
+    $user = User::factory()->create([
+        'nim_nip' => '198001012008121002',
+        'email' => 'pak.zul@unand.ac.id',
+        'client_profile_category' => ClientProfileCategory::Student,
+    ]);
+    $user->assignRole('mahasiswa');
+    MahasiswaProfil::create([
+        'user_id' => $user->id,
+        'angkatan' => '2019',
+        'barcode_code' => 'BC-ZUL-HEAL',
+        'status_huni' => 'calon',
+    ]);
+
+    residenceSsoFake([
+        'sub' => 'asn-subject-02',
+        'preferred_username' => '198001012008121002',
+        'name' => 'Pak Zul',
+        'email' => 'pak.zul@unand.ac.id',
+    ]);
+
+    $this->withSession(residenceSsoFlow())
+        ->get(route('sso.callback', ['state' => 'state-123', 'code' => 'abc']))
+        ->assertRedirect(route('mahasiswa.data-hunian'));
+
+    expect($user->fresh()->client_profile_category)->toBe(ClientProfileCategory::Asn)
+        ->and($user->mahasiswaProfil->fresh()->angkatan)->toBeNull();
+});
 
 test('email collisions do not link an unrelated local account', function () {
     $user = User::factory()->create(['email' => '2411522001_nama@student.unand.ac.id']);

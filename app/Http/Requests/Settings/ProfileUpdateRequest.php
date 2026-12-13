@@ -27,6 +27,7 @@ class ProfileUpdateRequest extends FormRequest
                 ? ['nullable', 'string', 'max:50', Rule::unique('users', 'nim_nip')->ignore($user->id)]
                 : ['prohibited'],
             'no_hp' => ['nullable', 'string', 'max:20', 'regex:/^\+?[0-9][0-9 ()-]{6,18}[0-9]$/D'],
+            'no_hp_orang_tua' => ['nullable', 'string', 'max:20', 'regex:/^\+?[0-9][0-9 ()-]{6,18}[0-9]$/D'],
             'gender' => ['nullable', Rule::in(['laki_laki', 'perempuan'])],
             'agama' => ['nullable', Rule::in(array_keys(MahasiswaProfil::RELIGIONS))],
             'email_pribadi' => [

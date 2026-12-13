@@ -22,6 +22,7 @@ type EditableProfile = {
     nim_nip?: string;
     email?: string;
     no_hp?: string;
+    no_hp_orang_tua?: string;
     gender?: string;
     agama?: string;
     email_pribadi?: string;
@@ -127,6 +128,7 @@ export default function Profile({
         nim_nip: editableProfile?.nim_nip ?? '',
         email: editableProfile?.email ?? auth.user.email ?? '',
         no_hp: editableProfile?.no_hp ?? '',
+        no_hp_orang_tua: editableProfile?.no_hp_orang_tua ?? '',
         gender: editableProfile?.gender ?? '',
         agama: editableProfile?.agama ?? 'islam',
         email_pribadi: editableProfile?.email_pribadi ?? '',
@@ -392,6 +394,33 @@ export default function Profile({
                                         placeholder="Contoh: 081234567890"
                                     />
                                 </ProfileFieldRow>
+
+                                {hasStudentProfile &&
+                                    !editableProfile?.is_asn && (
+                                        <ProfileFieldRow
+                                            label="No. HP / WA Orang Tua / Wali"
+                                            htmlFor="no_hp_orang_tua"
+                                            error={form.errors.no_hp_orang_tua}
+                                        >
+                                            <input
+                                                id="no_hp_orang_tua"
+                                                name="no_hp_orang_tua"
+                                                type="tel"
+                                                maxLength={20}
+                                                className="input input-bordered w-full max-w-md"
+                                                value={
+                                                    form.data.no_hp_orang_tua
+                                                }
+                                                onChange={(e) =>
+                                                    form.setData(
+                                                        'no_hp_orang_tua',
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                placeholder="Contoh: 081234567890"
+                                            />
+                                        </ProfileFieldRow>
+                                    )}
 
                                 <ProfileFieldRow
                                     label="Jenis kelamin"

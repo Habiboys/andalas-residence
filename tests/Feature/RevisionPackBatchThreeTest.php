@@ -1,10 +1,14 @@
 <?php
 
+use App\Enums\ClientProfileCategory;
 use App\Enums\KondisiAset;
 use App\Enums\LaporanKerusakanStatus;
 use App\Enums\TagihanStatus;
 use App\Models\Aset;
 use App\Models\CheckoutRequest;
+use App\Models\City;
+use App\Models\Departemen;
+use App\Models\Faculty;
 use App\Models\Gedung;
 use App\Models\Kamar;
 use App\Models\Lantai;
@@ -13,6 +17,8 @@ use App\Models\MahasiswaProfil;
 use App\Models\Pembayaran;
 use App\Models\PenempatanKamar;
 use App\Models\Periode;
+use App\Models\Prodi;
+use App\Models\Province;
 use App\Models\ResidenceCashRefund;
 use App\Models\ResidenceRate;
 use App\Models\Tagihan;
@@ -21,6 +27,7 @@ use App\Models\User;
 use App\Services\AttendanceEligibility;
 use App\Services\DamageReportRevision;
 use App\Services\DamageReportWorkflow;
+use App\Services\UserProfileSummary;
 use Database\Seeders\FullBusinessUatSeeder;
 use Database\Seeders\Residence2027PricingSeeder;
 use Database\Seeders\RolePermissionSeeder;
@@ -301,4 +308,62 @@ it('seeds idempotent operational UAT accounts covering every business workflow',
         ->and(Pembayaran::where('kode_transaksi', 'UAT-PAY-NORMAL-001')->where('status', 'menunggu_verifikasi')->count())->toBe(1)
         ->and(Pembayaran::where('kode_transaksi', 'UAT-PAY-LEBIH-001')->where('nominal', 600000)->count())->toBe(1)
         ->and($bebas->mahasiswaProfil->status_huni)->toBe('keluar');
+});
+
+it('saves student parent whatsapp number while displaying ASN role cleanly without Mahasiswa labels', function () {
+    $this->seed(RolePermissionSeeder::class);
+
+    $faculty = Faculty::create(['name' => 'Fakultas Teknik']);
+    $dept = Departemen::create(['name' => 'Teknik Informatika', 'faculty_id' => $faculty->id]);
+    $prodi = Prodi::create(['name' => 'Informatika', 'departemen_id' => $dept->id, 'jenjang' => 'S1']);
+    $province = Province::create(['name' => 'Sumatera Barat']);
+    $city = City::create(['name' => 'Padang', 'province_id' => $province->id]);
+
+    $student = User::factory()->create([
+        'nim_nip' => '2611520099',
+        'email' => '2611520099_budi@student.unand.ac.id',
+        'client_profile_category' => ClientProfileCategory::LocalNonKipk,
+    ])->assignRole('mahasiswa');
+    $studentProfile = MahasiswaProfil::create([
+        'user_id' => $student->id,
+        'barcode_code' => 'BC-ORTU-01',
+        'angkatan' => '2026',
+        'status_huni' => 'calon',
+    ]);
+
+    $this->actingAs($student)
+        ->post(route('residence.housing-profile'), [
+            'nama' => 'BUDI SANTOSO',
+            'nik' => '1371010101040001',
+            'no_hp' => '081234567890',
+            'no_hp_orang_tua' => '081398765432',
+            'email_pribadi' => 'budi.pribadi@gmail.com',
+            'gender' => 'laki_laki',
+            'agama' => 'islam',
+            'prodi_id' => $prodi->id,
+            'city_id' => $city->id,
+            'alamat' => 'Jl. Limau Manis No. 10',
+        ])
+        ->assertRedirect(route('mahasiswa.registration'))
+        ->assertSessionHasNoErrors();
+
+    expect($studentProfile->fresh()->no_hp_orang_tua)->toBe('081398765432');
+
+    $studentSummary = app(UserProfileSummary::class)->forUser($student->fresh());
+    expect($studentSummary['sections'][0]['fields']['No. HP / WA Orang Tua / Wali'])->toBe('081398765432');
+
+    $asn = User::factory()->create([
+        'nim_nip' => '198001012008121099',
+        'email' => 'zul@unand.ac.id',
+        'client_profile_category' => ClientProfileCategory::Asn,
+    ])->assignRole('mahasiswa');
+    MahasiswaProfil::create([
+        'user_id' => $asn->id,
+        'barcode_code' => 'BC-ASN-LABEL',
+        'status_huni' => 'calon',
+    ]);
+
+    $asnSummary = app(UserProfileSummary::class)->forUser($asn->fresh());
+    expect($asnSummary['sections'][0]['fields']['Peran akses'])->toBe('ASN / Dosen')
+        ->and($asnSummary['sections'][0]['fields'])->not->toHaveKey('No. HP / WA Orang Tua / Wali');
 });

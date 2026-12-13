@@ -44,7 +44,7 @@ class MahasiswaController extends Controller
 
         return redirect()->back()->with('toast', [
             'type' => 'success',
-            'message' => "Mahasiswa {$validated['nama']} berhasil ditambahkan.",
+            'message' => "Data penghuni {$validated['nama']} berhasil ditambahkan.",
         ]);
     }
 
@@ -52,7 +52,8 @@ class MahasiswaController extends Controller
     {
         $this->authorizePermission($request, 'mahasiswa.update');
 
-        $isNonStudent = $request->input('client_profile_category', $mahasiswa->user->client_profile_category?->value) === 'non_student';
+        $targetCategory = $request->input('client_profile_category', $mahasiswa->user->client_profile_category?->value);
+        $isNonStudent = in_array($targetCategory, ['non_student', 'asn'], true);
         $academicChanged = $request->hasAny(['prodi_id', 'faculty_id', 'departemen_id']);
 
         $validated = $request->validate([
@@ -61,6 +62,7 @@ class MahasiswaController extends Controller
             'email' => 'sometimes|email|unique:users,email,'.$mahasiswa->user_id,
             'password' => 'nullable|string|min:8',
             'no_hp' => 'nullable|string|max:20',
+            'no_hp_orang_tua' => 'nullable|string|max:20',
             'faculty_id' => [Rule::excludeIf($isNonStudent), Rule::requiredIf($academicChanged && ! $isNonStudent), 'uuid', 'exists:faculty,id'],
             'departemen_id' => [Rule::excludeIf($isNonStudent), Rule::requiredIf($academicChanged && ! $isNonStudent), 'uuid', Rule::exists('departemen', 'id')->where('faculty_id', $request->input('faculty_id'))],
             'prodi_id' => [Rule::excludeIf($isNonStudent), Rule::requiredIf($academicChanged && ! $isNonStudent), 'uuid', Rule::exists('prodi', 'id')->where('departemen_id', $request->input('departemen_id'))],
@@ -73,12 +75,14 @@ class MahasiswaController extends Controller
         ]);
 
         $category = $validated['client_profile_category'] ?? $mahasiswa->user->client_profile_category?->value;
-        $validated['angkatan'] = $category === 'non_student' ? null : StudentCohort::fromNim($validated['nim_nip'] ?? $mahasiswa->user->nim_nip);
+        $validated['angkatan'] = in_array($category, ['non_student', 'asn'], true)
+            ? null
+            : StudentCohort::fromNim($validated['nim_nip'] ?? $mahasiswa->user->nim_nip);
         if ($isNonStudent) {
             $validated['prodi_id'] = null;
         }
 
-        DB::transaction(function () use ($validated, $mahasiswa) {
+        DB::transaction(function () use ($validated, $mahasiswa, $isNonStudent) {
             $mahasiswa = MahasiswaProfil::query()->lockForUpdate()->findOrFail($mahasiswa->id);
             if (isset($validated['client_profile_category']) && $validated['client_profile_category'] !== $mahasiswa->user->client_profile_category?->value
                 && $mahasiswa->residenceRegistrations()->whereIn('status', ['submitted', 'verified', 'accepted'])->exists()) {
@@ -93,6 +97,9 @@ class MahasiswaController extends Controller
             }
 
             $profilData = Arr::only($validated, ['prodi_id', 'angkatan']);
+            if (array_key_exists('no_hp_orang_tua', $validated)) {
+                $profilData['no_hp_orang_tua'] = $isNonStudent ? null : (filled($validated['no_hp_orang_tua']) ? trim((string) $validated['no_hp_orang_tua']) : null);
+            }
             if (filled($validated['agama'] ?? null)) {
                 $profilData['agama'] = $validated['agama'];
             }
@@ -103,7 +110,7 @@ class MahasiswaController extends Controller
 
         return redirect()->back()->with('toast', [
             'type' => 'success',
-            'message' => "Mahasiswa {$mahasiswa->user?->nama} diperbarui.",
+            'message' => "Data penghuni {$mahasiswa->user?->nama} diperbarui.",
         ]);
     }
 
@@ -237,10 +244,11 @@ class MahasiswaController extends Controller
 
         $headers = [
             'No',
-            'NIM / Identitas',
+            'NIM / NIP / Identitas',
             'Nama Lengkap',
             'Email',
             'No. HP',
+            'No. HP / WA Orang Tua',
             'Jenis Kelamin',
             'Kategori Penghuni',
             'Asrama / Gedung',
@@ -291,14 +299,15 @@ class MahasiswaController extends Controller
             $sheet->setCellValue("C{$rowNum}", $student->user->nama);
             $sheet->setCellValue("D{$rowNum}", $student->user->email);
             $sheet->setCellValueExplicit("E{$rowNum}", (string) ($student->user->no_hp ?? '-'), DataType::TYPE_STRING);
-            $sheet->setCellValue("F{$rowNum}", $genderLabels[$gender] ?? '-');
-            $sheet->setCellValue("G{$rowNum}", $summary['category']);
-            $sheet->setCellValue("H{$rowNum}", $item['gedung_nama'] !== '' ? $item['gedung_nama'] : '-');
-            $sheet->setCellValueExplicit("I{$rowNum}", $item['kamar_nomor'] !== '' ? $item['kamar_nomor'] : '-', DataType::TYPE_STRING);
-            $sheet->setCellValue("J{$rowNum}", $prodiName);
-            $sheet->setCellValue("K{$rowNum}", (string) ($student->angkatan ?? '-'));
-            $sheet->setCellValue("L{$rowNum}", $summary['residence']);
-            $sheet->setCellValue("M{$rowNum}", array_key_exists($statusHuni, $statusLabels) ? $statusLabels[$statusHuni] : ucfirst($statusHuni));
+            $sheet->setCellValueExplicit("F{$rowNum}", (string) ($student->no_hp_orang_tua ?: '-'), DataType::TYPE_STRING);
+            $sheet->setCellValue("G{$rowNum}", $genderLabels[$gender] ?? '-');
+            $sheet->setCellValue("H{$rowNum}", $summary['category']);
+            $sheet->setCellValue("I{$rowNum}", $item['gedung_nama'] !== '' ? $item['gedung_nama'] : '-');
+            $sheet->setCellValueExplicit("J{$rowNum}", $item['kamar_nomor'] !== '' ? $item['kamar_nomor'] : '-', DataType::TYPE_STRING);
+            $sheet->setCellValue("K{$rowNum}", $prodiName);
+            $sheet->setCellValue("L{$rowNum}", (string) ($student->angkatan ?? '-'));
+            $sheet->setCellValue("M{$rowNum}", $summary['residence']);
+            $sheet->setCellValue("N{$rowNum}", array_key_exists($statusHuni, $statusLabels) ? $statusLabels[$statusHuni] : ucfirst($statusHuni));
 
             $rowNum++;
         }
@@ -314,14 +323,15 @@ class MahasiswaController extends Controller
             'C' => 28,
             'D' => 28,
             'E' => 16,
-            'F' => 14,
-            'G' => 24,
+            'F' => 18,
+            'G' => 14,
             'H' => 24,
-            'I' => 12,
-            'J' => 26,
-            'K' => 11,
-            'L' => 22,
-            'M' => 18,
+            'I' => 24,
+            'J' => 12,
+            'K' => 26,
+            'L' => 11,
+            'M' => 22,
+            'N' => 18,
         ];
         foreach ($widths as $col => $width) {
             $sheet->getColumnDimension($col)->setWidth($width);

@@ -36,16 +36,25 @@ class UserProfileSummary
             'admin_blocked' => 'Nonaktif oleh admin',
             default => 'Nonaktif',
         };
+        $isAsn = $user->client_profile_category === ClientProfileCategory::Asn;
+        $roleLabel = $user->roles->pluck('name')->map(function (string $role) use ($isAsn): string {
+            if ($role === 'mahasiswa' && $isAsn) {
+                return 'ASN / Dosen';
+            }
+
+            return ucfirst(str_replace('_', ' ', $role));
+        })->implode(', ');
         $sections = [
             ['title' => 'Identitas dan akun', 'fields' => [
                 'Nama lengkap' => $user->nama,
-                'NIM / NIP / Nomor identitas' => $user->hasPendingNim() ? 'Belum diisi (wajib dilengkapi)' : $user->nim_nip,
+                ($isAsn ? 'NIP / Nomor identitas' : 'NIM / Nomor identitas') => $user->hasPendingNim() ? 'Belum diisi (wajib dilengkapi)' : $user->nim_nip,
                 'Email' => $user->email,
                 ...($student ? ['Email pribadi' => $student->email_pribadi ?? ($user->sso_id ? null : $user->email)] : []),
                 'Nomor telepon' => $user->no_hp,
+                ...($student && ! $isAsn ? ['No. HP / WA Orang Tua / Wali' => $student->no_hp_orang_tua] : []),
                 'Jenis kelamin' => $user->gender ? ucfirst(str_replace('_', ' ', $user->gender)) : null,
                 ...($student ? ['Agama' => $student->agamaLabel()] : []),
-                'Peran akses' => $user->roles->pluck('name')->map(fn (string $role): string => ucfirst(str_replace('_', ' ', $role)))->implode(', '),
+                'Peran akses' => $roleLabel,
                 'Status akun' => $account,
                 'Kategori akun' => $category,
             ]],
@@ -53,7 +62,6 @@ class UserProfileSummary
         if ($student) {
             $placement = $student->penempatanKamar->firstWhere('status', 'aktif');
             $legacy = $life->legacy($student);
-            $isAsn = $user->client_profile_category === ClientProfileCategory::Asn;
             $academicFields = $isAsn
                 ? [
                     'Unit kerja / instansi' => $student->unit_kerja,
@@ -85,7 +93,7 @@ class UserProfileSummary
             $sections[] = ['title' => 'Status dan riwayat hunian', 'fields' => [
                 'Status hunian' => $residence,
                 'Status administrasi hunian' => ucfirst(str_replace('_', ' ', $student->status_huni)),
-                'KIP-K untuk penerimaan aktif' => $life->isKipk($student) ? 'Memenuhi syarat KIP-K' : 'Tidak memenuhi syarat KIP-K pada penerimaan aktif',
+                ...(! $isAsn ? ['KIP-K untuk penerimaan aktif' => $life->isKipk($student) ? 'Memenuhi syarat KIP-K' : 'Tidak memenuhi syarat KIP-K pada penerimaan aktif'] : []),
                 'Periode hunian tercatat' => $student->periode?->nama_periode,
                 'Gedung saat ini' => $placement?->kamar?->lantai?->gedung?->nama_gedung,
                 'Lantai' => $placement ? (string) $placement->kamar?->lantai?->nomor_lantai : null,

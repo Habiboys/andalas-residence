@@ -74,11 +74,14 @@ class SsoAuthController extends Controller
         }
 
         $identifier = $sso->identifier($claims);
+        $claimEmail = is_string($claims['email'] ?? null) ? trim($claims['email']) : null;
+        $isAsnEmailClaim = $claimEmail !== null && $sso->isAsnEmail($claimEmail);
         Log::info('SSO userinfo claims', [
             'claims' => $claims,
             'extracted_identifier' => $identifier,
+            'is_asn_email' => $isAsnEmailClaim,
         ]);
-        if ($identifier === null) {
+        if ($identifier === null && ! $isAsnEmailClaim) {
             Log::warning('SSO identifier tidak valid', ['claims' => $claims]);
 
             return $this->fail('SSO tidak memberikan NIM/NIP yang valid. Hubungi administrator.');
@@ -87,12 +90,12 @@ class SsoAuthController extends Controller
         $intent = (string) ($flow['intent'] ?? 'default');
 
         try {
-            $user = DB::transaction(function () use ($claims, $identifier, $sso, $intent): User {
+            $user = DB::transaction(function () use ($claims, $identifier, $sso, $intent, $isAsnEmailClaim): User {
                 $subject = $claims['sub'];
                 $linkedUser = User::query()->where('sso_id', $subject)->first();
-                $user = $linkedUser ?? User::query()->where('nim_nip', $identifier)->first();
+                $user = $linkedUser ?? ($identifier !== null ? User::query()->where('nim_nip', $identifier)->first() : null);
 
-                if ($user && ($user->nim_nip !== $identifier || ($user->sso_id && $user->sso_id !== $subject))) {
+                if ($user && (($identifier !== null && ! $user->hasPendingNim() && $user->nim_nip !== $identifier) || ($user->sso_id && $user->sso_id !== $subject))) {
                     throw ValidationException::withMessages(['sso' => 'Identitas SSO tidak sesuai dengan akun Residence. Hubungi administrator.']);
                 }
 
@@ -103,15 +106,23 @@ class SsoAuthController extends Controller
                 if (! $user) {
                     $email = $claims['email'] ?? null;
                     $name = $sso->displayName($claims);
-                    $isStudentNim = preg_match('/^\d{10}$/D', $identifier) === 1;
-                    $isAsn = $intent === 'asn';
+                    $isStudentEmail = is_string($email) && $sso->isStudentEmail($email);
+                    $isAsnEmail = $isAsnEmailClaim || (is_string($email) && $sso->isAsnEmail($email));
+                    $isStudentNim = $identifier !== null && preg_match('/^\d{10}$/D', $identifier) === 1;
+                    $isAsn = $isAsnEmail || ($intent === 'asn' && ! $isStudentEmail);
 
-                    if (! $isAsn && ! $isStudentNim && preg_match('/^\d{4,50}$/D', $identifier) === 1) {
-                        throw ValidationException::withMessages(['sso' => 'Akun NIP dosen/ASN belum terdaftar. Gunakan tombol "Masuk dengan SSO Dosen / ASN" untuk mendaftar hunian Rusun ASN, atau hubungi administrator.']);
+                    if (! $isAsn && ! $isStudentNim && $identifier !== null && preg_match('/^\d{4,50}$/D', $identifier) === 1) {
+                        throw ValidationException::withMessages(['sso' => 'Akun NIP dosen/ASN belum terdaftar. Gunakan email UNAND non-student atau tombol "Masuk dengan SSO Dosen / ASN" untuk mendaftar hunian Rusun ASN.']);
+                    }
+
+                    $resolvedIdentifier = $identifier;
+                    if ($isAsn && $resolvedIdentifier === null) {
+                        $resolvedIdentifier = User::PENDING_NIM_PREFIX.strtoupper(Str::random(10));
                     }
 
                     if ((! $isAsn && ! $isStudentNim)
-                        || ($isAsn && ! preg_match('/^\d{4,50}$/D', $identifier))
+                        || ($isAsn && $identifier !== null && ! preg_match('/^\d{4,50}$/D', $identifier))
+                        || $resolvedIdentifier === null
                         || ! is_string($email) || strlen($email) > 255 || ! filter_var($email, FILTER_VALIDATE_EMAIL)
                         || ! is_string($name) || trim($name) === '' || mb_strlen($name) > 255) {
                         Log::warning('SSO auto-create ditolak', [
@@ -130,9 +141,9 @@ class SsoAuthController extends Controller
                         throw ValidationException::withMessages(['sso' => 'Email SSO sudah digunakan akun lain. Hubungi administrator.']);
                     }
 
-                    $cohort = $isAsn ? null : StudentCohort::fromNim($identifier);
+                    $cohort = $isAsn ? null : StudentCohort::fromNim($resolvedIdentifier);
                     $user = User::create([
-                        'nim_nip' => $identifier,
+                        'nim_nip' => $resolvedIdentifier,
                         'nama' => trim($name),
                         'email' => $email,
                         'email_verified_at' => now(),
@@ -147,6 +158,21 @@ class SsoAuthController extends Controller
                         'barcode_code' => 'BC-'.Str::uuid(),
                         'status_huni' => 'calon',
                     ]);
+                } else {
+                    $claimEmail = is_string($claims['email'] ?? null) ? $claims['email'] : $user->email;
+                    $isPortalResidentOnly = $user->getRoleNames()->all() === ['mahasiswa'];
+                    if ($isPortalResidentOnly
+                        && $sso->isAsnEmail($claimEmail)
+                        && $user->client_profile_category !== ClientProfileCategory::Asn
+                        && $user->mahasiswaProfil !== null
+                        && $user->mahasiswaProfil->status_huni === 'calon'
+                        && ! $user->mahasiswaProfil->penempatanKamar()->where('status', 'aktif')->exists()) {
+                        $user->forceFill(['client_profile_category' => ClientProfileCategory::Asn]);
+                        $user->mahasiswaProfil->update([
+                            'prodi_id' => null,
+                            'angkatan' => null,
+                        ]);
+                    }
                 }
 
                 $user->forceFill([

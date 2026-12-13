@@ -44,6 +44,7 @@ type MhsRow = {
     id: string;
     angkatan?: string | number | null;
     agama?: string;
+    no_hp_orang_tua?: string | null;
     status_huni?: string;
     active_gedung_id?: string | null;
     active_gedung_nama?: string | null;
@@ -80,6 +81,7 @@ const emptyForm = {
     email: '',
     password: '',
     no_hp: '',
+    no_hp_orang_tua: '',
     prodi_id: '',
     faculty_id: '',
     departemen_id: '',
@@ -308,6 +310,7 @@ export default function DataMahasiswa({
             email: row.user?.email ?? '',
             password: '',
             no_hp: row.user?.no_hp ?? '',
+            no_hp_orang_tua: row.no_hp_orang_tua ?? '',
             prodi_id: row.prodi?.id ?? '',
             faculty_id: selectedDept?.faculty_id ?? '',
             departemen_id: selectedProdi?.departemen_id ?? '',
@@ -755,6 +758,26 @@ export default function DataMahasiswa({
                     </FormField>
                     {!isNonAcademicCategory && (
                         <>
+                            <FormField label="No. HP / WA Orang Tua / Wali">
+                                <input
+                                    type="tel"
+                                    maxLength={20}
+                                    className={inputClass}
+                                    value={data.no_hp_orang_tua}
+                                    onChange={(e) =>
+                                        setData(
+                                            'no_hp_orang_tua',
+                                            e.target.value,
+                                        )
+                                    }
+                                    placeholder="Contoh: 081234567890"
+                                />
+                                {errors.no_hp_orang_tua && (
+                                    <p className="text-error mt-1 text-sm">
+                                        {errors.no_hp_orang_tua}
+                                    </p>
+                                )}
+                            </FormField>
                             <p className="text-sm">
                                 Angkatan dari NIM:{' '}
                                 <strong>

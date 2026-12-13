@@ -456,7 +456,11 @@ function ShellInner({
                                 </li>
                                 <li className="pointer-events-none px-3 pb-2">
                                     <span className="badge badge-sm badge-ghost">
-                                        {ROLE_LABELS[roleKey] ?? roleKey}
+                                        {roleKey === 'mahasiswa' &&
+                                        currentUser.client_profile_category ===
+                                            'asn'
+                                            ? 'ASN / Dosen'
+                                            : (ROLE_LABELS[roleKey] ?? roleKey)}
                                     </span>
                                 </li>
                                 <li>

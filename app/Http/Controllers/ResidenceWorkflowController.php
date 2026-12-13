@@ -47,6 +47,7 @@ use App\Services\ResidenceWorkflowAccess;
 use App\Services\RoomEligibility;
 use App\Services\RoomReservations;
 use App\Services\StudentCohort;
+use App\Services\UnandSso;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -320,7 +321,8 @@ class ResidenceWorkflowController extends Controller
         $existingProfile = $user->mahasiswaProfil;
         $isSso = filled($user->sso_id);
         $needsNim = $user->hasPendingNim();
-        $isAsn = $user->client_profile_category === ClientProfileCategory::Asn;
+        $isAsn = $user->client_profile_category === ClientProfileCategory::Asn
+            || ($isSso && app(UnandSso::class)->isAsnEmail($user->email));
         $isExternalCampus = ! $isAsn && filter_var(
             $request->input('is_external_campus', $existingProfile->is_external_campus),
             FILTER_VALIDATE_BOOLEAN,
@@ -337,6 +339,7 @@ class ResidenceWorkflowController extends Controller
             'unit_kerja' => ['nullable', 'string', 'max:150'],
             'prodi_id' => [Rule::requiredIf(! $skipUnandAcademic), 'nullable', 'uuid', 'exists:prodi,id'],
             'no_hp' => [$housing ? 'required' : 'nullable', 'string', 'max:20', ...($housing ? ['regex:/^\+?[0-9][0-9 ()-]{6,18}[0-9]$/D'] : [])],
+            'no_hp_orang_tua' => ['nullable', 'string', 'max:20', 'regex:/^\+?[0-9][0-9 ()-]{6,18}[0-9]$/D'],
             'client_profile_category' => ['nullable', 'in:local_student,local_kipk,local_non_kipk,international_student,asn'],
             'email_pribadi' => [
                 $housing && $isSso ? 'required' : 'nullable',
@@ -390,17 +393,22 @@ class ResidenceWorkflowController extends Controller
                 'external_campus_name' => $isExternalCampus ? trim((string) ($data['external_campus_name'] ?? '')) : null,
                 'external_program_name' => $isExternalCampus ? trim((string) ($data['external_program_name'] ?? '')) : null,
                 'unit_kerja' => $isAsn ? (filled($data['unit_kerja'] ?? null) ? trim((string) $data['unit_kerja']) : $profile->unit_kerja) : null,
+                'no_hp_orang_tua' => $isAsn
+                    ? null
+                    : (array_key_exists('no_hp_orang_tua', $data)
+                        ? (filled($data['no_hp_orang_tua']) ? trim((string) $data['no_hp_orang_tua']) : null)
+                        : $profile->no_hp_orang_tua),
                 'email_pribadi' => filled($data['email_pribadi'] ?? null)
                     ? strtolower(trim((string) $data['email_pribadi']))
                     : ($profile->email_pribadi ?? (! $isSso ? $user->email : null)),
                 ...Arr::only($data, ['nik', 'city_id', 'alamat']),
                 ...(filled($data['agama'] ?? null) ? ['agama' => $data['agama']] : []),
             ]);
-            AuditLogService::log($user, 'residence_profile_completed', $profile, null, Arr::except($data, ['nik', 'alamat', 'no_hp', 'email_pribadi']));
+            AuditLogService::log($user, 'residence_profile_completed', $profile, null, Arr::except($data, ['nik', 'alamat', 'no_hp', 'no_hp_orang_tua', 'email_pribadi']));
         });
 
         if ($housing) {
-            return redirect()->route('mahasiswa.registration')->with('toast', ['type' => 'success', 'message' => 'Data pendaftaran tersimpan.']);
+            return redirect()->route('mahasiswa.registration')->with('toast', ['type' => 'success', 'message' => 'Data pendaftaran hunian tersimpan.']);
         }
 
         $hasRegistration = $request->user()->mahasiswaProfil->residenceRegistrations()->exists();

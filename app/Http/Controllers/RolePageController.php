@@ -189,7 +189,7 @@ class RolePageController extends Controller
 
                 return [
                     'profile' => $profile?->only([
-                        'prodi_id', 'city_id', 'angkatan', 'nik', 'alamat', 'agama', 'email_pribadi',
+                        'prodi_id', 'city_id', 'angkatan', 'nik', 'alamat', 'no_hp_orang_tua', 'agama', 'email_pribadi',
                         'is_external_campus', 'external_campus_name', 'external_program_name', 'unit_kerja',
                     ]),
                     'identity' => [

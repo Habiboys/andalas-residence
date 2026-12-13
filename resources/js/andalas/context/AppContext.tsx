@@ -46,6 +46,7 @@ export interface User {
     needs_service_selection?: boolean;
     barcode_code?: string;
     status_huni?: string;
+    client_profile_category?: string | null;
     attendance_eligible?: boolean;
     foto_profil?: string;
 }

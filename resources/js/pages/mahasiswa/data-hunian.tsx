@@ -29,6 +29,7 @@ export default function DataHunian({
         nik?: string;
         email_pribadi?: string;
         alamat?: string;
+        no_hp_orang_tua?: string | null;
         agama?: string;
     };
     identity: {
@@ -60,6 +61,7 @@ export default function DataHunian({
         nim_nip: identity.nim_pending ? '' : identity.nim_nip,
         email_pribadi: profile?.email_pribadi ?? (isSso ? '' : identity.email),
         no_hp: identity.no_hp ?? '',
+        no_hp_orang_tua: profile?.no_hp_orang_tua ?? '',
         gender: identity.gender ?? '',
         agama: profile?.agama ?? 'islam',
         is_external_campus: Boolean(profile?.is_external_campus),
@@ -130,6 +132,7 @@ export default function DataHunian({
             /^\d{4,50}$/.test(form.data.nim_nip.trim())) &&
         /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.data.email_pribadi.trim()) &&
         form.data.no_hp.trim() &&
+        (isAsn || form.data.no_hp_orang_tua.trim()) &&
         form.data.gender &&
         /^\d{16}$/.test(form.data.nik)
     );
@@ -164,8 +167,9 @@ export default function DataHunian({
             <header className="space-y-1">
                 <h1 className="text-2xl font-bold">Data pendaftaran hunian</h1>
                 <p className="text-base-content/70 text-sm">
-                    Lengkapi data identitas resmi, akademik, dan alamat asal
-                    sebelum memilih kamar asrama.
+                    {isAsn
+                        ? 'Lengkapi data identitas resmi, unit kerja, dan alamat asal sebelum memilih unit Rusun ASN.'
+                        : 'Lengkapi data identitas resmi, akademik, dan alamat asal sebelum memilih kamar asrama.'}
                 </p>
             </header>
 
@@ -173,7 +177,11 @@ export default function DataHunian({
                 className="grid grid-cols-3 gap-3 text-sm"
                 aria-label="Tahapan data hunian"
             >
-                {['Identitas', 'Akademik dan alamat', 'Review data'].map(
+                {[
+                    'Identitas',
+                    isAsn ? 'Unit kerja dan alamat' : 'Akademik dan alamat',
+                    'Review data',
+                ].map(
                     (label, index) => (
                         <li
                             key={label}
@@ -230,9 +238,9 @@ export default function DataHunian({
                                 Isi ulang nama lengkap sesuai dokumen resmi.
                             </p>
                             <p className="text-base-content/70 mt-0.5 text-xs">
-                                Nama bawaan SSO dapat belum sesuai ejaan
-                                KTP/KTM. Ketik ulang nama lengkap Anda untuk
-                                keperluan kontrak dan dokumen resmi asrama.
+                                {isAsn
+                                    ? 'Nama bawaan SSO dapat belum sesuai ejaan KTP/SK. Ketik ulang nama lengkap Anda untuk keperluan kontrak dan dokumen resmi Rusun ASN.'
+                                    : 'Nama bawaan SSO dapat belum sesuai ejaan KTP/KTM. Ketik ulang nama lengkap Anda untuk keperluan kontrak dan dokumen resmi asrama.'}
                             </p>
                         </div>
 
@@ -240,14 +248,20 @@ export default function DataHunian({
                             {identity.nim_pending && (
                                 <label className="block space-y-1.5 text-sm font-medium sm:col-span-2">
                                     <span>
-                                        NIM (Nomor Induk Mahasiswa Resmi)
+                                        {isAsn
+                                            ? 'NIP / Nomor Identitas Pegawai Resmi'
+                                            : 'NIM (Nomor Induk Mahasiswa Resmi)'}
                                     </span>
                                     <input
                                         required
                                         className={control}
                                         inputMode="numeric"
                                         maxLength={50}
-                                        placeholder="Masukkan NIM resmi Anda (angka)"
+                                        placeholder={
+                                            isAsn
+                                                ? 'Masukkan NIP resmi Anda (angka)'
+                                                : 'Masukkan NIM resmi Anda (angka)'
+                                        }
                                         value={form.data.nim_nip}
                                         onChange={(e) =>
                                             form.setData(
@@ -257,10 +271,9 @@ export default function DataHunian({
                                         }
                                     />
                                     <span className="text-base-content/70 block text-xs font-normal">
-                                        Akun Anda terdaftar tanpa NIM sementara.
-                                        Lengkapi NIM resmi agar angkatan &amp;
-                                        status KIP-K dapat diverifikasi dan Anda
-                                        bisa memilih kamar.
+                                        {isAsn
+                                            ? 'Lengkapi NIP resmi Anda untuk keperluan administrasi Rusun ASN.'
+                                            : 'Akun Anda terdaftar tanpa NIM sementara. Lengkapi NIM resmi agar angkatan & status KIP-K dapat diverifikasi dan Anda bisa memilih kamar.'}
                                     </span>
                                 </label>
                             )}
@@ -269,7 +282,11 @@ export default function DataHunian({
                                 <input
                                     className={`${control} uppercase`}
                                     autoComplete="name"
-                                    placeholder="Ketik nama lengkap sesuai KTP / KTM"
+                                    placeholder={
+                                        isAsn
+                                            ? 'Ketik nama lengkap sesuai KTP / identitas pegawai'
+                                            : 'Ketik nama lengkap sesuai KTP / KTM'
+                                    }
                                     value={form.data.nama}
                                     onChange={(e) =>
                                         form.setData(
@@ -296,7 +313,7 @@ export default function DataHunian({
                             </label>
 
                             <label className="block space-y-1.5 text-sm font-medium">
-                                <span>Nomor telepon</span>
+                                <span>Nomor telepon / WA aktif</span>
                                 <input
                                     className={control}
                                     type="tel"
@@ -308,6 +325,33 @@ export default function DataHunian({
                                     }
                                 />
                             </label>
+
+                            {!isAsn && (
+                                <label className="block space-y-1.5 text-sm font-medium sm:col-span-2">
+                                    <span>
+                                        Nomor HP / WA Orang Tua atau Wali
+                                    </span>
+                                    <input
+                                        required
+                                        className={control}
+                                        type="tel"
+                                        maxLength={20}
+                                        placeholder="Contoh: 081234567890"
+                                        value={form.data.no_hp_orang_tua}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'no_hp_orang_tua',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                    <span className="text-base-content/60 block text-xs font-normal">
+                                        Digunakan sebagai kontak darurat dan
+                                        koordinasi pengelola/fasilitator asrama
+                                        dengan orang tua atau wali mahasiswa.
+                                    </span>
+                                </label>
+                            )}
 
                             <label className="block space-y-1.5 text-sm font-medium">
                                 <span>Email pribadi</span>
@@ -368,11 +412,14 @@ export default function DataHunian({
                                     <option value="buddha">Buddha</option>
                                     <option value="konghucu">Konghucu</option>
                                 </select>
-                                <span className="text-base-content/60 block text-xs font-normal">
-                                    Digunakan untuk menentukan jadwal absensi
-                                    mahasiswa binaan (Muslim: QR harian,
-                                    Non-Muslim: ibadah Sabtu &amp; Minggu).
-                                </span>
+                                {!isAsn && (
+                                    <span className="text-base-content/60 block text-xs font-normal">
+                                        Digunakan untuk menentukan jadwal
+                                        absensi mahasiswa binaan (Muslim: QR
+                                        harian, Non-Muslim: ibadah Sabtu &amp;
+                                        Minggu).
+                                    </span>
+                                )}
                             </label>
                         </div>
 
@@ -382,7 +429,9 @@ export default function DataHunian({
                             </p>
                             <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[auto_1fr]">
                                 <dt className="text-base-content/60 text-xs">
-                                    NIM / Nomor identitas
+                                    {isAsn
+                                        ? 'NIP / Nomor identitas'
+                                        : 'NIM / Nomor identitas'}
                                 </dt>
                                 <dd className="font-medium break-all">
                                     {identity.nim_pending
@@ -390,13 +439,17 @@ export default function DataHunian({
                                           'Belum diisi (wajib dilengkapi)'
                                         : identity.nim_nip}
                                 </dd>
-                                <dt className="text-base-content/60 text-xs">
-                                    Angkatan dari NIM
-                                </dt>
-                                <dd className="font-medium">
-                                    {profile?.angkatan ||
-                                        'Ditentukan otomatis dari NIM'}
-                                </dd>
+                                {!isAsn && (
+                                    <>
+                                        <dt className="text-base-content/60 text-xs">
+                                            Angkatan dari NIM
+                                        </dt>
+                                        <dd className="font-medium">
+                                            {profile?.angkatan ||
+                                                'Ditentukan otomatis dari NIM'}
+                                        </dd>
+                                    </>
+                                )}
                                 <dt className="text-base-content/60 text-xs">
                                     {isSso
                                         ? 'Email institusi (SSO)'
@@ -409,7 +462,7 @@ export default function DataHunian({
                                     Status
                                 </dt>
                                 <dd>
-                                    Mahasiswa ·{' '}
+                                    {isAsn ? 'ASN / Dosen' : 'Mahasiswa'} ·{' '}
                                     {identity.status === 'aktif'
                                         ? 'Aktif'
                                         : identity.status}
@@ -782,13 +835,16 @@ export default function DataHunian({
                             </div>
                             <div>
                                 <span className="text-base-content/60 block text-xs">
-                                    NIM &amp; Angkatan
+                                    {isAsn
+                                        ? 'NIP / Nomor identitas'
+                                        : 'NIM & Angkatan'}
                                 </span>
                                 <p>
                                     {identity.nim_pending
                                         ? form.data.nim_nip || '-'
-                                        : identity.nim_nip}{' '}
-                                    · Angkatan {profile?.angkatan || '-'}
+                                        : identity.nim_nip}
+                                    {!isAsn &&
+                                        ` · Angkatan ${profile?.angkatan || form.data.angkatan || '-'}`}
                                 </p>
                             </div>
                             <div>
@@ -815,6 +871,14 @@ export default function DataHunian({
                                     NIK {form.data.nik} · {form.data.no_hp}
                                 </p>
                             </div>
+                            {!isAsn && (
+                                <div>
+                                    <span className="text-base-content/60 block text-xs">
+                                        No. HP / WA Orang Tua / Wali
+                                    </span>
+                                    <p>{form.data.no_hp_orang_tua || '-'}</p>
+                                </div>
+                            )}
                             <div>
                                 <span className="text-base-content/60 block text-xs">
                                     Jenis kelamin
@@ -923,8 +987,8 @@ export default function DataHunian({
                             </h2>
                             <p className="text-base-content/70 text-sm">
                                 Pastikan seluruh data sudah benar karena akan
-                                digunakan untuk kontrak dan dokumen resmi
-                                asrama.
+                                digunakan untuk kontrak dan dokumen resmi{' '}
+                                {isAsn ? 'Rusun ASN' : 'asrama'}.
                             </p>
                         </div>
                         <dl className="bg-base-200/60 border-base-300 space-y-2 rounded-xl border p-3 text-sm">
@@ -934,6 +998,17 @@ export default function DataHunian({
                                 </dt>
                                 <dd className="font-semibold">
                                     {form.data.nama}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-base-content/60 text-xs">
+                                    Kategori penghuni
+                                </dt>
+                                <dd className="font-medium">
+                                    {isAsn
+                                        ? 'ASN / Dosen (Rusun ASN)'
+                                        : (categories[identity.category ?? ''] ??
+                                          'Mahasiswa')}
                                 </dd>
                             </div>
                             <div>
@@ -952,13 +1027,28 @@ export default function DataHunian({
                                     {form.data.nik} · {form.data.no_hp}
                                 </dd>
                             </div>
+                            {!isAsn && (
+                                <div>
+                                    <dt className="text-base-content/60 text-xs">
+                                        No. HP / WA Orang Tua / Wali
+                                    </dt>
+                                    <dd>{form.data.no_hp_orang_tua || '-'}</dd>
+                                </div>
+                            )}
                             <div>
                                 <dt className="text-base-content/60 text-xs">
-                                    Program studi &amp; Wilayah asal
+                                    {isAsn
+                                        ? 'Unit kerja & Wilayah asal'
+                                        : form.data.is_external_campus
+                                          ? 'Asal kampus & Wilayah asal'
+                                          : 'Program studi & Wilayah asal'}
                                 </dt>
                                 <dd>
-                                    {program?.name} · {city?.name},{' '}
-                                    {selectedProvince?.name}
+                                    {isAsn
+                                        ? `${form.data.unit_kerja || 'ASN / Dosen UNAND'} · ${city?.name}, ${selectedProvince?.name}`
+                                        : form.data.is_external_campus
+                                          ? `${form.data.external_campus_name} · ${city?.name}, ${selectedProvince?.name}`
+                                          : `${program?.name} · ${city?.name}, ${selectedProvince?.name}`}
                                 </dd>
                             </div>
                         </dl>

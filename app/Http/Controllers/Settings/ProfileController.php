@@ -53,6 +53,7 @@ class ProfileController extends Controller
                 'gender' => $user->gender ?? '',
                 ...($student ? [
                     'email_pribadi' => $student->email_pribadi ?? '',
+                    'no_hp_orang_tua' => $student->no_hp_orang_tua ?? '',
                     'agama' => $student->agama ?: 'islam',
                     'nik' => $student->nik ?? '',
                     'is_external_campus' => (bool) $student->is_external_campus,
@@ -130,6 +131,7 @@ class ProfileController extends Controller
                 $isAsn = $user->client_profile_category === ClientProfileCategory::Asn;
                 $studentUpdates = Arr::only($validated, array_filter([
                     'email_pribadi',
+                    $isAsn ? null : 'no_hp_orang_tua',
                     'agama',
                     'nik',
                     'city_id',

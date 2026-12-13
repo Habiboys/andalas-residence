@@ -53,6 +53,35 @@ class UnandSso
         return $user;
     }
 
+    /**
+     * Student SSO accounts use a @student.* email domain (e.g. @student.unand.ac.id).
+     */
+    public function isStudentEmail(?string $email): bool
+    {
+        $normalized = strtolower(trim((string) $email));
+
+        return $normalized !== '' && preg_match('/@student\./i', $normalized) === 1;
+    }
+
+    /**
+     * Checks whether the email belongs to an official Universitas Andalas domain.
+     */
+    public function isUnandEmail(?string $email): bool
+    {
+        $normalized = strtolower(trim((string) $email));
+
+        return $normalized !== '' && preg_match('/@(?:[a-z0-9-]+\.)*unand\.ac\.id$/iD', $normalized) === 1;
+    }
+
+    /**
+     * Non-@student.* UNAND SSO emails (e.g. @unand.ac.id, @eng.unand.ac.id, @lecturer.unand.ac.id)
+     * belong to Dosen / ASN rather than students.
+     */
+    public function isAsnEmail(?string $email): bool
+    {
+        return $this->isUnandEmail($email) && ! $this->isStudentEmail($email);
+    }
+
     /** @param array<string, mixed> $claims */
     public function identifier(array $claims): ?string
     {

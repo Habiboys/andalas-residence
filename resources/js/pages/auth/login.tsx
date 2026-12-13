@@ -52,24 +52,31 @@ export default function Login({
                  */}
                 {ssoUrl && (
                     <>
-                        <div className="mb-6 space-y-2.5">
+                        <div className="mb-6 space-y-2">
                             <a href={ssoUrl} className="btn btn-accent w-full">
                                 <KeyRound
                                     className="size-4"
                                     aria-hidden="true"
                                 />
-                                Masuk dengan SSO UNAND (Mahasiswa)
+                                Masuk dengan SSO UNAND
                             </a>
+                            <p className="text-muted text-center text-xs">
+                                Otomatis mengenali akun{' '}
+                                <strong>Mahasiswa</strong> (
+                                <code>@student.unand.ac.id</code>) dan{' '}
+                                <strong>Dosen / ASN</strong> (email UNAND
+                                non-student).
+                            </p>
                             {ssoAsnUrl && (
                                 <a
                                     href={ssoAsnUrl}
-                                    className="btn btn-outline btn-primary w-full"
+                                    className="btn btn-outline btn-primary btn-sm w-full"
                                 >
                                     <KeyRound
-                                        className="size-4"
+                                        className="size-3.5"
                                         aria-hidden="true"
                                     />
-                                    Masuk dengan SSO Dosen / ASN (Rusun ASN)
+                                    Masuk Khusus Rusun ASN (SSO Dosen / ASN)
                                 </a>
                             )}
                         </div>

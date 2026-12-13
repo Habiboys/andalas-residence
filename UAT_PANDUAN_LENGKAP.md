@@ -101,6 +101,8 @@ Seluruh akun aktif di bawah ditempatkan di gedung kewenangan `uat.fasilitator@un
 | **UAT-REG-03** | Login `uat.kipk`, lakukan pendaftaran jalur KIP-K hingga selesai berkas. | Tidak ditagih pembayaran di muka; kamar langsung berstatus **Terisi Administratif** dan penghuni menjadi **Aktif**. | `[ ]` |
 | **UAT-REG-04** | Login `uat.pengelola`, buka **Daftar Pengajuan**, klik **Atur Skema / Cicilan** untuk salah satu pendaftar lalu catat skema cicilan/penundaan (`0 DP`) beserta dasar persetujuan offline Pimpinan. | Skema pembiayaan tersimpan langsung oleh Pengelola (tanpa menunggu tombol ACC Pimpinan di sistem), dan jadwal termin muncul di tagihan penghuni. | `[ ]` |
 | **UAT-REG-05** | Login `uat.pengelola`, buka **Sewa Umum & Summer Course**. | Daftar penyewa umum dan tombol **Tambah Pengajuan** terpisah rapi (tidak bertumpuk dalam satu form panjang). | `[ ]` |
+| **UAT-REG-06** | Login SSO menggunakan email UNAND **non-student** (mis. `@unand.ac.id` / `@eng.unand.ac.id`, bukan `@student.unand.ac.id`) lalu lengkapi dan konfirmasi simpan **Data Hunian**. | Akun otomatis dikenali sebagai **ASN / Dosen (Rusun ASN)** (bukan Mahasiswa); pada halaman Data Hunian, modal konfirmasi simpan, dan profil tidak muncul label `Mahasiswa` maupun `Program studi`. | `[ ]` |
+| **UAT-REG-07** | Login akun mahasiswa (`uat.lokal`), buka **Data Hunian** (`/mahasiswa/data-hunian`), isi **Nomor HP / WA Orang Tua atau Wali** lalu simpan; cek kembali di **Profil Saya** dan **Data Penghuni** Admin (termasuk Export Excel). | Input `Nomor HP / WA Orang Tua atau Wali` tersedia khusus penghuni mahasiswa (tidak muncul untuk ASN), tersimpan rapi, tampil pada detail penghuni & Profil Saya, serta masuk kolom Export Excel Data Penghuni. | `[ ]` |
 
 ---
 
