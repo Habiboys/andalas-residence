@@ -55,6 +55,7 @@ use App\Services\AttendanceStatusResolver;
 use App\Services\DamageReportAccess;
 use App\Services\MasterDataService;
 use App\Services\MonthlyAttendanceRecapService;
+use App\Services\MonthlyLeaveAllowance;
 use App\Services\ResidenceBuildingAccess;
 use App\Services\ResidenceLifecycle;
 use App\Services\ResidencePolicyService;
@@ -1078,7 +1079,12 @@ class RolePageController extends Controller
             $this->authorizePermission($request, 'perizinan.review');
         }
         $monitor = $request->user()->hasRole('staff_admin');
-        $query = PengajuanIzinPulang::with(['mahasiswa.user', 'gedung', 'penyetuju:id,nama']);
+        $query = PengajuanIzinPulang::with([
+            'mahasiswa.user:id,nama,nim_nip,no_hp',
+            'mahasiswa.penempatanKamar' => fn ($q) => $q->where('status', 'aktif')->with('kamar:id,nomor_kamar'),
+            'gedung:id,kode_gedung,nama_gedung',
+            'penyetuju:id,nama',
+        ]);
         if ($reviewer && ! $request->user()->hasRole('superadmin')) {
             $query->whereIn('gedung_id', ResidenceBuildingAccess::ids($request->user()));
         } elseif (! $reviewer && ! $monitor) {
@@ -1095,15 +1101,28 @@ class RolePageController extends Controller
                 ->groupBy('gedung_id')
                 ->map(fn (Collection $rows): ?string => $rows->first()?->user?->nama);
 
-        $serializedLeaves = $leaves->map(function (PengajuanIzinPulang $leave) use ($facilitatorsByBuilding): array {
+        $studentIds = $leaves->pluck('mahasiswa_id');
+        if ($student) {
+            $studentIds = $studentIds->push($student->id);
+        }
+        $usedDaysByStudent = app(MonthlyLeaveAllowance::class)->usedDaysForStudents($studentIds);
+
+        $serializedLeaves = $leaves->map(function (PengajuanIzinPulang $leave) use ($facilitatorsByBuilding, $usedDaysByStudent): array {
+            $activePlacement = $leave->mahasiswa?->penempatanKamar?->first();
+
             return [
                 ...$leave->toArray(),
                 'facilitator_name' => $leave->penyetuju?->nama ?? $facilitatorsByBuilding->get($leave->gedung_id),
+                'kuota_terpakai_bulan_ini' => (int) ($usedDaysByStudent[$leave->mahasiswa_id] ?? 0),
+                'kamar_nomor' => $activePlacement?->kamar?->nomor_kamar,
+                'mahasiswa_nim' => $leave->mahasiswa?->user?->nim_nip,
+                'mahasiswa_no_hp' => $leave->mahasiswa?->user?->no_hp,
             ];
         })->values();
 
         return [
             'perizinan' => $serializedLeaves,
+            'student_used_days' => $student ? (int) ($usedDaysByStudent[$student->id] ?? 0) : 0,
             'reviewer' => $reviewer,
             'monitor' => $monitor,
             'canSubmit' => ! $reviewer && ! $monitor && $student && app(ResidenceLifecycle::class)->isBinaan($student) && $student->status_huni === 'aktif' && $student->penempatanKamar()->where('status', 'aktif')->exists(),
@@ -1373,7 +1392,7 @@ class RolePageController extends Controller
                 ? Aset::query()->reportableFor($placement->kamar)->with(['kamar.lantai.gedung', 'fasilitasUmum.gedung'])->orderBy('nama_aset')->get()
                 : [],
             'reports' => DamageReportAccess::query($request->user())
-                ->with(['aset.fasilitasUmum', 'kamar', 'photos', 'items.photos', 'statusHistories.actor', 'progress.user', 'assignments.technician'])->latest('tanggal_lapor')->limit(100)->get(),
+                ->with(['aset.fasilitasUmum', 'kamar', 'penilaian', 'photos', 'items.photos', 'statusHistories.actor', 'progress.user', 'assignments.technician'])->latest('tanggal_lapor')->limit(100)->get(),
             'notifications' => $request->user()->unreadNotifications()->where('type', SendDamageReportNotification::class)->latest()->limit(10)->get(['id', 'data']),
         ];
     }

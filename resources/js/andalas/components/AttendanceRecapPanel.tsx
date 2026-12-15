@@ -158,6 +158,7 @@ export type BuildingRecapPayload = {
         weekend_window: {
             is_open: boolean;
             today_date: string;
+            current_week_start?: string | null;
             current_saturday: string | null;
             current_sunday: string | null;
             next_saturday: string;
@@ -901,23 +902,29 @@ export default function AttendanceRecapPanel({
                                 />
                                 <div>
                                     <p className="font-semibold">
-                                        {weekendWindow.is_open
-                                            ? 'Absensi Ibadah Non-Muslim SEDANG DIBUKA (Sabtu & Minggu WIB)'
-                                            : 'Absensi Ibadah Non-Muslim Otomatis Dibuka Setiap Sabtu & Minggu (WIB)'}
+                                        Absensi Ibadah Non-Muslim Terbuka Setiap
+                                        Hari (Rekap 1x per Minggu)
                                     </p>
                                     <p className="text-base-content/70 mt-0.5 text-xs">
-                                        {weekendWindow.is_open
-                                            ? `Periode aktif: ${formatDateId(weekendWindow.current_saturday)} s.d. ${formatDateId(weekendWindow.current_sunday)}. Mahasiswa yang tidak mengirim bukti selfie & ringkasan ibadah hingga Minggu 23:59 WIB otomatis tercatat Alfa.`
-                                            : `Jadwal buka berikutnya: ${formatDateId(weekendWindow.next_saturday)} s.d. ${formatDateId(weekendWindow.next_sunday)}.`}
+                                        Periode minggu aktif:{' '}
+                                        {formatDateId(
+                                            weekendWindow.current_week_start ??
+                                                weekendWindow.current_saturday,
+                                        )}{' '}
+                                        s.d.{' '}
+                                        {formatDateId(
+                                            weekendWindow.current_sunday,
+                                        )}
+                                        . Mahasiswa dapat mengirim bukti selfie
+                                        &amp; ringkasan ibadah pada hari apa
+                                        saja dalam minggu berjalan (1x per
+                                        minggu); jika tidak mengirim hingga
+                                        Minggu 23:59 WIB otomatis tercatat Alfa.
                                     </p>
                                 </div>
                             </div>
-                            <Badge
-                                color={weekendWindow.is_open ? 'green' : 'blue'}
-                            >
-                                {weekendWindow.is_open
-                                    ? 'Terbuka Sekarang'
-                                    : 'Otomatis Akhir Pekan'}
+                            <Badge color="green">
+                                Terbuka Setiap Hari (1x/Minggu)
                             </Badge>
                         </div>
                     )}
@@ -931,8 +938,8 @@ export default function AttendanceRecapPanel({
                                 {recap.non_muslim.summary.total_students}
                             </p>
                             <p className="text-base-content/60 mt-0.5 text-xs">
-                                {recap.non_muslim.weekends.length} akhir pekan
-                                pada {recap.month_label}
+                                {recap.non_muslim.weekends.length} minggu pada{' '}
+                                {recap.month_label}
                             </p>
                         </Card>
                         <Card className="border-info/30 bg-info/5 p-4">
@@ -1348,7 +1355,7 @@ export default function AttendanceRecapPanel({
                         {!detailCell.week.attendance_id && (
                             <p className="text-base-content/70 text-xs">
                                 Belum ada kiriman bukti selfie dan ringkasan
-                                ibadah untuk akhir pekan ini.
+                                ibadah untuk minggu ini.
                             </p>
                         )}
 
@@ -1480,8 +1487,8 @@ export default function AttendanceRecapPanel({
                         Hanya mahasiswa binaan (mahasiswa baru lokal aktif) di
                         gedung ini yang tampil. Mahasiswa beragama Islam
                         mengikuti absensi QR harian; mahasiswa Non-Muslim
-                        mengikuti absensi ibadah akhir pekan (Sabtu &amp;
-                        Minggu).
+                        mengikuti absensi ibadah mingguan (terbuka setiap hari,
+                        rekap 1x per minggu).
                     </p>
                     <div className="max-h-96 overflow-y-auto">
                         <table className="table-sm table w-full">
@@ -1529,7 +1536,7 @@ export default function AttendanceRecapPanel({
                                                         }
                                                     >
                                                         {student.is_non_muslim
-                                                            ? 'Non-Muslim (Sabtu–Minggu)'
+                                                            ? 'Non-Muslim (Mingguan)'
                                                             : 'Muslim (QR Harian)'}
                                                     </Badge>
                                                 </td>

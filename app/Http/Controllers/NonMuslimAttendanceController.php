@@ -35,16 +35,11 @@ class NonMuslimAttendanceController extends Controller
 
         if (! $student->isNonMuslim()) {
             throw ValidationException::withMessages([
-                'selfie' => 'Absensi ibadah akhir pekan khusus mahasiswa binaan Non-Muslim. Mahasiswa Muslim menggunakan scan QR kegiatan.',
+                'selfie' => 'Absensi ibadah mingguan khusus mahasiswa binaan Non-Muslim. Mahasiswa Muslim menggunakan scan QR kegiatan.',
             ]);
         }
 
         $activeWeekend = $weekendWindow->activeWeekend();
-        if ($activeWeekend === null) {
-            throw ValidationException::withMessages([
-                'selfie' => 'Absensi ibadah Non-Muslim hanya dibuka otomatis setiap hari Sabtu dan Minggu (WIB).',
-            ]);
-        }
 
         $validated = $request->validate([
             'selfie' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
@@ -77,7 +72,7 @@ class NonMuslimAttendanceController extends Controller
 
             if ($alreadySubmitted) {
                 throw ValidationException::withMessages([
-                    'selfie' => 'Anda sudah mengirimkan absensi ibadah untuk akhir pekan ini.',
+                    'selfie' => 'Anda sudah mengirimkan absensi ibadah untuk minggu ini (1 kali per minggu).',
                 ]);
             }
 
@@ -99,7 +94,7 @@ class NonMuslimAttendanceController extends Controller
 
         return back()->with('toast', [
             'type' => 'success',
-            'message' => 'Absensi ibadah akhir pekan berhasil dikirim dan tercatat hadir.',
+            'message' => 'Absensi ibadah mingguan berhasil dikirim dan tercatat hadir.',
         ]);
     }
 

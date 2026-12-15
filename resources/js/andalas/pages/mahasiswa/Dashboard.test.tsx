@@ -47,3 +47,33 @@ it('lets legacy candidates choose housing or billing status without declaring th
     expect(html).toContain('Calon Penghuni');
     expect(html).not.toContain('Tahapan pendaftaran');
 });
+
+it('omits dormitory total occupancy info from the resident dashboard', () => {
+    const html = renderToStaticMarkup(
+        <AuthProvider
+            initialUser={{
+                nim: '2699000002',
+                nama: 'Penghuni Aktif',
+                role: 'mahasiswa',
+                angkatan: '2026',
+                status_huni: 'aktif',
+            }}
+        >
+            <Dashboard
+                stats={{
+                    pembayaran_pending: 0,
+                    tiket_aktif: 0,
+                    pengajuan_pending: 0,
+                    penghuni_aktif: 1,
+                    okupansi: {
+                        total_kamar: 798,
+                        penuh: 500,
+                        kosong: 298,
+                    },
+                }}
+            />
+        </AuthProvider>,
+    );
+    expect(html).not.toContain('Okupansi asrama');
+    expect(html).not.toContain('798 kamar total');
+});

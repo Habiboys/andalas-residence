@@ -56,3 +56,54 @@ it('does not block new applications after a historical medical leave period has 
     expect(html).toContain('Disetujui');
     expect(html).not.toContain('Izin Sedang Berjalan');
 });
+
+it('displays always-visible monthly leave quota and facilitator KPI summary', () => {
+    const studentHtml = renderToStaticMarkup(
+        <PerizinanPanel
+            canSubmit
+            student_used_days={3}
+            perizinan={[
+                {
+                    id: 'leave-quota',
+                    jenis: 'pulkam',
+                    status: 'sedang_izin',
+                    tanggal_mulai: '2099-12-15',
+                    tanggal_kembali: '2099-12-17',
+                    alasan: 'Pulang kampung',
+                    tujuan_alamat: 'Bukittinggi',
+                    kuota_terpakai_bulan_ini: 3,
+                },
+            ]}
+        />,
+    );
+    expect(studentHtml).toContain('Kuota Izin Bulan Ini');
+    expect(studentHtml).toContain('Terpakai 3 / 6 hari');
+    expect(studentHtml).toContain('Kuota Bulan Ini');
+
+    const facilitatorHtml = renderToStaticMarkup(
+        <PerizinanPanel
+            reviewer
+            perizinan={[
+                {
+                    id: 'leave-fac',
+                    jenis: 'pulkam',
+                    status: 'sedang_izin',
+                    tanggal_mulai: '2099-12-15',
+                    tanggal_kembali: '2099-12-17',
+                    alasan: 'Pulang kampung',
+                    tujuan_alamat: 'Bukittinggi',
+                    kamar_nomor: '1A.05',
+                    kuota_terpakai_bulan_ini: 3,
+                    mahasiswa: { user: { nama: 'Budi Binaan' } },
+                    gedung: { kode_gedung: 'A', nama_gedung: 'RPX' },
+                },
+            ]}
+        />,
+    );
+    expect(facilitatorHtml).toContain('Sedang Izin');
+    expect(facilitatorHtml).toContain('Sudah Sampai');
+    expect(facilitatorHtml).toContain('Selesai Kembali');
+    expect(facilitatorHtml).toContain('Total Pengajuan');
+    expect(facilitatorHtml).toContain('Kamar 1A.05');
+    expect(facilitatorHtml).toContain('3 / 6 hari');
+});

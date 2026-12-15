@@ -416,8 +416,8 @@ export default function DataHunian({
                                     <span className="text-base-content/60 block text-xs font-normal">
                                         Digunakan untuk menentukan jadwal
                                         absensi mahasiswa binaan (Muslim: QR
-                                        harian, Non-Muslim: ibadah Sabtu &amp;
-                                        Minggu).
+                                        harian, Non-Muslim: ibadah mingguan 1x
+                                        per minggu).
                                     </span>
                                 )}
                             </label>

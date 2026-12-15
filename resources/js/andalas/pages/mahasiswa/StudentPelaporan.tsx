@@ -7,6 +7,7 @@ import {
     MapPin,
     MessageSquarePlus,
     Search,
+    Star,
 } from 'lucide-react';
 import * as damageReport from '@/actions/App/Http/Controllers/DamageReportController';
 import * as tiket from '@/actions/App/Http/Controllers/TiketController';
@@ -14,7 +15,6 @@ import {
     Badge,
     Button,
     Card,
-    ConfirmDialog,
     EmptyState,
     PageHeader,
     StatusBadge,
@@ -24,6 +24,7 @@ import { formatDate } from '@/andalas/lib/format';
 import {
     ComplaintForm,
     MultiItemForm,
+    RatingModal,
     type DamageItem,
 } from '@/andalas/pages/teknisi/RevisionPanels';
 
@@ -53,6 +54,12 @@ type Complaint = {
     status?: string;
     created_at?: string;
 };
+type RatingSummary = {
+    id: string;
+    total_skor?: number | string | null;
+    catatan_umum?: string | null;
+    tanggal_penilaian?: string | null;
+};
 
 type Report = {
     id: string;
@@ -73,6 +80,7 @@ type Report = {
     } | null;
     fasilitas_umum?: { id: string; nama_fasilitas: string } | null;
     teknisi?: Option | null;
+    penilaian?: RatingSummary | null;
     photos: Photo[];
     items: (DamageItem & {
         photos?: Photo[];
@@ -138,7 +146,9 @@ export default function StudentPelaporan({
 }: Props) {
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('');
-    const [confirmTarget, setConfirmTarget] = useState<Report | null>(null);
+    const [openRatingTarget, setOpenRatingTarget] = useState<Report | null>(
+        null,
+    );
     const [openComplaintId, setOpenComplaintId] = useState<string | null>(null);
     const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -174,21 +184,13 @@ export default function StudentPelaporan({
         );
     };
 
-    const handleConfirmIncident = () => {
-        if (!confirmTarget) {
-            return;
-        }
-        setBusyId(confirmTarget.id);
-        router.post(
-            damageReport.confirm.url(confirmTarget.id),
-            {},
-            {
-                preserveScroll: true,
-                onSuccess: () => setConfirmTarget(null),
-                onFinish: () => setBusyId(null),
-            },
-        );
-    };
+    const unratedCompletedCount = useMemo(
+        () =>
+            (reports?.data ?? []).filter(
+                (r) => r.status === 'selesai' && !r.penilaian,
+            ).length,
+        [reports?.data],
+    );
 
     return (
         <div className="space-y-6">
@@ -196,8 +198,30 @@ export default function StudentPelaporan({
 
             <PageHeader
                 title="Permohonan Perbaikan Asrama"
-                subtitle="Laporkan kerusakan kamar atau fasilitas umum, pantau penanganan teknisi, dan kirim komplain atau rating."
+                subtitle="Laporkan kerusakan kamar atau fasilitas umum, pantau penanganan teknisi, beri rating hasil kerja, atau ajukan komplain jika perbaikan belum tuntas."
             />
+
+            {/* Top Highlighted Banner when Completed Repairs Await Rating (Gambar 9) */}
+            {can_complain && unratedCompletedCount > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-amber-300 bg-amber-50/90 p-4 text-amber-950 shadow-xs">
+                    <div className="flex items-start gap-3">
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-amber-400/25 text-amber-700">
+                            <Star className="size-5 fill-amber-400 text-amber-500" />
+                        </span>
+                        <div className="space-y-0.5 text-sm">
+                            <p className="font-bold">
+                                {unratedCompletedCount} perbaikan telah selesai
+                                — Yuk beri rating teknisi!
+                            </p>
+                            <p className="text-xs text-amber-900/80">
+                                Anda dapat langsung memberikan rating bintang
+                                pada laporan berstatus Selesai tanpa perlu
+                                mengajukan komplain.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Unread Notifications */}
             {notifications.length > 0 && (
@@ -363,19 +387,37 @@ export default function StudentPelaporan({
                                         </div>
                                     </div>
 
-                                    <div className="flex flex-wrap gap-2">
-                                        {r.abilities?.confirm && (
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant="secondary"
-                                                onClick={() =>
-                                                    setConfirmTarget(r)
-                                                }
-                                            >
-                                                Saya mengalami kejadian ini
-                                            </Button>
-                                        )}
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {can_complain &&
+                                            r.status === 'selesai' &&
+                                            (r.penilaian ? (
+                                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
+                                                    <Star className="size-3.5 fill-amber-400 text-amber-500" />
+                                                    {Math.round(
+                                                        Number(
+                                                            r.penilaian
+                                                                .total_skor ??
+                                                                5,
+                                                        ),
+                                                    )}
+                                                    /5 · Sudah Dinilai
+                                                </span>
+                                            ) : (
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    className="gap-1.5"
+                                                    onClick={() =>
+                                                        setOpenRatingTarget(r)
+                                                    }
+                                                >
+                                                    <Star
+                                                        className="size-4 fill-current"
+                                                        aria-hidden="true"
+                                                    />
+                                                    Beri Rating
+                                                </Button>
+                                            ))}
                                         {can_complain &&
                                             r.status === 'selesai' && (
                                                 <Button
@@ -390,7 +432,7 @@ export default function StudentPelaporan({
                                                         className="size-4"
                                                         aria-hidden="true"
                                                     />
-                                                    Komplain &amp; Beri Rating
+                                                    Ajukan Komplain
                                                 </Button>
                                             )}
                                     </div>
@@ -498,6 +540,73 @@ export default function StudentPelaporan({
                                     <div className="border-success/40 bg-success/10 rounded-lg border p-3 text-xs">
                                         <strong>Hasil penyelesaian:</strong>{' '}
                                         {r.catatan_penyelesaian}
+                                    </div>
+                                )}
+
+                                {/* Highlighted Rating Prompt or Submitted Rating Summary (Gambar 9) */}
+                                {can_complain &&
+                                    r.status === 'selesai' &&
+                                    !r.penilaian && (
+                                        <div className="flex flex-col gap-3 rounded-xl border-2 border-amber-300 bg-amber-50/85 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                                            <div className="flex items-start gap-2.5 text-xs text-amber-950">
+                                                <Star className="mt-0.5 size-4 shrink-0 fill-amber-400 text-amber-500" />
+                                                <div className="space-y-0.5">
+                                                    <p className="font-bold">
+                                                        Perbaikan selesai —
+                                                        Berikan rating hasil
+                                                        kerja teknisi
+                                                    </p>
+                                                    <p className="text-amber-900/80">
+                                                        Beri bintang 1–5
+                                                        langsung tanpa perlu
+                                                        mengisi komplain.
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                className="w-full shrink-0 gap-1.5 sm:w-auto"
+                                                onClick={() =>
+                                                    setOpenRatingTarget(r)
+                                                }
+                                            >
+                                                <Star className="size-3.5 fill-current" />
+                                                Beri Rating Sekarang
+                                            </Button>
+                                        </div>
+                                    )}
+
+                                {r.penilaian && (
+                                    <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-xs text-amber-950">
+                                        <div className="flex flex-wrap items-center gap-2 font-semibold">
+                                            <span className="inline-flex items-center gap-1">
+                                                <Star className="size-3.5 fill-amber-400 text-amber-500" />
+                                                Rating Anda:{' '}
+                                                {Math.round(
+                                                    Number(
+                                                        r.penilaian
+                                                            .total_skor ?? 5,
+                                                    ),
+                                                )}
+                                                /5
+                                            </span>
+                                            {r.penilaian.tanggal_penilaian && (
+                                                <span className="font-normal opacity-75">
+                                                    (
+                                                    {formatDate(
+                                                        r.penilaian
+                                                            .tanggal_penilaian,
+                                                    )}
+                                                    )
+                                                </span>
+                                            )}
+                                        </div>
+                                        {r.penilaian.catatan_umum && (
+                                            <p className="mt-1 text-amber-900/85">
+                                                “{r.penilaian.catatan_umum}”
+                                            </p>
+                                        )}
                                     </div>
                                 )}
 
@@ -626,14 +735,15 @@ export default function StudentPelaporan({
                 </div>
             )}
 
-            <ConfirmDialog
-                open={Boolean(confirmTarget)}
-                title="Konfirmasi Kejadian Sama"
-                message={`Konfirmasikan bahwa Anda juga mengalami kerusakan yang dilaporkan pada permohonan perbaikan ${confirmTarget?.nomor_tiket ?? ''}?`}
-                confirmLabel="Ya, Konfirmasi"
-                onConfirm={handleConfirmIncident}
-                onClose={() => setConfirmTarget(null)}
-            />
+            {openRatingTarget && (
+                <RatingModal
+                    open
+                    onClose={() => setOpenRatingTarget(null)}
+                    reportId={openRatingTarget.id}
+                    ticketNumber={openRatingTarget.nomor_tiket}
+                    technicianName={openRatingTarget.teknisi?.nama}
+                />
+            )}
         </div>
     );
 }

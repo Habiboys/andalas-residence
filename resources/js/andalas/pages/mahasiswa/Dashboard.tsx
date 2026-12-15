@@ -76,7 +76,6 @@ type ResidentDashboardData = {
 };
 
 export default function MahasiswaDashboard({
-    stats,
     pembayaran = [],
     billing = [],
     resident_dashboard,
@@ -146,7 +145,7 @@ export default function MahasiswaDashboard({
         {
             title: 'Scan QR / Absensi',
             description: currentUser?.is_non_muslim
-                ? 'Absensi ibadah akhir pekan & rekap'
+                ? 'Absensi ibadah mingguan & rekap'
                 : 'Pindai QR kegiatan & lihat rekap',
             href: absensi.url(),
             icon: QrCode,
@@ -384,7 +383,7 @@ export default function MahasiswaDashboard({
                             </h2>
                             <p className="text-base-content/60 text-xs">
                                 {monthlyAttendance.mode === 'non_muslim'
-                                    ? 'Absensi ibadah akhir pekan (Sabtu & Minggu)'
+                                    ? 'Absensi ibadah mingguan (buka setiap hari · 1x/minggu)'
                                     : 'Absensi kegiatan harian mahasiswa binaan'}
                             </p>
                         </div>
@@ -535,12 +534,6 @@ export default function MahasiswaDashboard({
                         </p>
                     </div>
                 </div>
-                {isActive && !activeRoom && (
-                    <p className="text-muted mt-2 text-xs">
-                        Okupansi asrama: {stats?.okupansi.total_kamar ?? 0}{' '}
-                        kamar total
-                    </p>
-                )}
             </Card>
         </div>
     );

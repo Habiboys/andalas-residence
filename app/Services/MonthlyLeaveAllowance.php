@@ -6,6 +6,7 @@ use App\Models\MahasiswaProfil;
 use App\Models\PengajuanIzinPulang;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
 class MonthlyLeaveAllowance
@@ -15,7 +16,7 @@ class MonthlyLeaveAllowance
         $start = Carbon::parse($startsAt)->startOfDay();
         $end = Carbon::parse($endsAt)->startOfDay();
         $existing = PengajuanIzinPulang::query()->where('mahasiswa_id', $student->id)
-            ->where('jenis', '!=', 'sakit')->where('status', '!=', 'ditolak')
+            ->where('jenis', '!=', 'sakit')->whereNotIn('status', ['ditolak', 'dibatalkan'])
             ->when($exceptId, fn ($query) => $query->whereKeyNot($exceptId))
             ->whereDate('tanggal_mulai', '<=', $end->copy()->endOfMonth())
             ->whereDate('tanggal_kembali', '>=', $start->copy()->startOfMonth())->get();
@@ -32,6 +33,53 @@ class MonthlyLeaveAllowance
                 throw ValidationException::withMessages(['tanggal_kembali' => 'Kuota izin maksimal 6 hari per bulan terlampaui pada '.$month->format('m/Y').'. Tanggal mulai dan kembali ikut dihitung.']);
             }
         }
+    }
+
+    /**
+     * Calculate used leave days in the given calendar month for a batch of students.
+     *
+     * @param  Collection<int, string>|array<int, string>  $studentIds
+     * @return array<string, int>
+     */
+    public function usedDaysForStudents(Collection|array $studentIds, ?CarbonInterface $referenceDate = null): array
+    {
+        $ids = collect($studentIds)->filter()->unique()->values()->all();
+        if ($ids === []) {
+            return [];
+        }
+
+        $tz = (string) config('residence.timezone', 'Asia/Jakarta');
+        $localRef = $referenceDate
+            ? Carbon::parse($referenceDate->toIso8601String())->timezone($tz)
+            : now($tz);
+        $monthStart = $localRef->copy()->startOfMonth()->startOfDay();
+        $monthEnd = $localRef->copy()->endOfMonth()->startOfDay();
+
+        $leaves = PengajuanIzinPulang::query()
+            ->whereIn('mahasiswa_id', $ids)
+            ->where('jenis', '!=', 'sakit')
+            ->whereNotIn('status', ['ditolak', 'dibatalkan'])
+            ->whereDate('tanggal_mulai', '<=', $monthEnd->toDateString())
+            ->whereDate('tanggal_kembali', '>=', $monthStart->toDateString())
+            ->get()
+            ->groupBy('mahasiswa_id');
+
+        $result = [];
+        foreach ($ids as $id) {
+            $days = [];
+            foreach ($leaves->get($id, collect()) as $leave) {
+                $leaveStart = $leave->tanggal_mulai->copy()->startOfDay();
+                $leaveEnd = $leave->kembali_pada
+                    ? $leave->tanggal_kembali->copy()->startOfDay()->min(
+                        Carbon::parse($leave->kembali_pada->copy()->timezone($tz)->toDateString())->startOfDay()
+                    )
+                    : $leave->tanggal_kembali->copy()->startOfDay();
+                $this->addDays($days, $leaveStart->max($monthStart), $leaveEnd->min($monthEnd));
+            }
+            $result[$id] = count($days);
+        }
+
+        return $result;
     }
 
     /** @param array<string, bool> $days */

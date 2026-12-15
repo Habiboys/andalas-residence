@@ -27,22 +27,35 @@ class CreateDamageReportFromFinding
             $room = $lockedFinding->inspection->checkoutRequest->placement->kamar;
             Kamar::whereKey($room->id)->lockForUpdate()->firstOrFail();
 
-            if ($lockedFinding->aset_id !== null) {
-                $existing = LaporanKerusakan::where('kamar_id', $room->id)
-                    ->where('aset_id', $lockedFinding->aset_id)
-                    ->whereNotIn('status', [LaporanKerusakanStatus::Selesai, LaporanKerusakanStatus::Dibatalkan])
-                    ->first();
-                if ($existing) {
-                    $lockedFinding->update(['laporan_kerusakan_id' => $existing->id]);
-                    $existing->statusHistories()->create([
-                        'from_status' => $existing->status,
-                        'to_status' => $existing->status,
-                        'changed_by' => $reporterId,
-                        'description' => 'Temuan checkout ditautkan ke kejadian aktif: '.$lockedFinding->description,
-                    ]);
+            $existing = LaporanKerusakan::where('kamar_id', $room->id)
+                ->whereNull('fasilitas_umum_id')
+                ->whereIn('status', [
+                    LaporanKerusakanStatus::MenungguTriage,
+                    LaporanKerusakanStatus::Didisposisikan,
+                    LaporanKerusakanStatus::SedangDikerjakan,
+                ])
+                ->orderBy('tanggal_lapor')
+                ->lockForUpdate()
+                ->first();
 
-                    return $existing;
-                }
+            if ($existing) {
+                $existing->items()->create([
+                    'aset_id' => $lockedFinding->aset_id,
+                    'reported_by' => $reporterId,
+                    'description' => $lockedFinding->description,
+                    'location_label' => 'Kamar '.$room->nomor_kamar,
+                    'is_new' => true,
+                ]);
+                $existing->touch();
+                $lockedFinding->update(['laporan_kerusakan_id' => $existing->id]);
+                $existing->statusHistories()->create([
+                    'from_status' => $existing->status,
+                    'to_status' => $existing->status,
+                    'changed_by' => $reporterId,
+                    'description' => 'Temuan checkout digabungkan ke laporan aktif kamar: '.$lockedFinding->description,
+                ]);
+
+                return $existing;
             }
 
             $report = LaporanKerusakan::create([

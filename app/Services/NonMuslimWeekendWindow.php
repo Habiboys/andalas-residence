@@ -21,62 +21,50 @@ class NonMuslimWeekendWindow
 
     public function isOpen(?CarbonInterface $at = null): bool
     {
-        $local = $this->nowLocal($at);
-
-        return $local->isSaturday() || $local->isSunday();
+        return true;
     }
 
     /**
-     * Return the Saturday and Sunday dates for the active weekend (when today is Saturday or Sunday WIB).
+     * Return the active weekly window (Monday–Sunday WIB, anchored on Sunday) so Non-Muslim
+     * students can submit once on any day of the week.
      *
-     * @return array{saturday: Carbon, sunday: Carbon}|null
+     * @return array{week_start: Carbon, saturday: Carbon, sunday: Carbon}
      */
-    public function activeWeekend(?CarbonInterface $at = null): ?array
+    public function activeWeekend(?CarbonInterface $at = null): array
     {
-        $local = $this->nowLocal($at);
-        if (! $this->isOpen($local)) {
-            return null;
-        }
-
-        $saturday = $local->isSaturday()
-            ? $local->copy()->startOfDay()
-            : $local->copy()->subDay()->startOfDay();
+        $local = $this->nowLocal($at)->startOfDay();
+        $sunday = $local->isSunday()
+            ? $local->copy()
+            : $local->copy()->next(CarbonInterface::SUNDAY)->startOfDay();
+        $saturday = $sunday->copy()->subDay()->startOfDay();
+        $weekStart = $sunday->copy()->subDays(6)->startOfDay();
 
         return [
+            'week_start' => $weekStart,
             'saturday' => $saturday,
-            'sunday' => $saturday->copy()->addDay()->startOfDay(),
+            'sunday' => $sunday,
         ];
     }
 
     /**
-     * Return the upcoming Saturday and Sunday dates (or the current weekend if open now).
+     * Return the current/upcoming weekly window dates.
      *
-     * @return array{saturday: Carbon, sunday: Carbon}
+     * @return array{week_start: Carbon, saturday: Carbon, sunday: Carbon}
      */
     public function nextWeekend(?CarbonInterface $at = null): array
     {
-        $active = $this->activeWeekend($at);
-        if ($active !== null) {
-            return $active;
-        }
-
-        $local = $this->nowLocal($at)->startOfDay();
-        $saturday = $local->copy()->next(CarbonInterface::SATURDAY)->startOfDay();
-
-        return [
-            'saturday' => $saturday,
-            'sunday' => $saturday->copy()->addDay()->startOfDay(),
-        ];
+        return $this->activeWeekend($at);
     }
 
     /**
-     * Describe the current weekend status for UI rendering.
+     * Describe the current weekly window status for UI rendering.
      *
      * @return array{
      *     is_open: bool,
      *     today_date: string,
-     *     current_saturday: string|null,
-     *     current_sunday: string|null,
+     *     current_week_start: string,
+     *     current_saturday: string,
+     *     current_sunday: string,
      *     next_saturday: string,
      *     next_sunday: string
      * }
@@ -85,23 +73,24 @@ class NonMuslimWeekendWindow
     {
         $local = $this->nowLocal($at);
         $active = $this->activeWeekend($local);
-        $next = $this->nextWeekend($local);
 
         return [
-            'is_open' => $active !== null,
+            'is_open' => true,
             'today_date' => $local->toDateString(),
-            'current_saturday' => $active !== null ? $active['saturday']->toDateString() : null,
-            'current_sunday' => $active !== null ? $active['sunday']->toDateString() : null,
-            'next_saturday' => $next['saturday']->toDateString(),
-            'next_sunday' => $next['sunday']->toDateString(),
+            'current_week_start' => $active['week_start']->toDateString(),
+            'current_saturday' => $active['saturday']->toDateString(),
+            'current_sunday' => $active['sunday']->toDateString(),
+            'next_saturday' => $active['saturday']->toDateString(),
+            'next_sunday' => $active['sunday']->toDateString(),
         ];
     }
 
     /**
-     * Enumerate every Saturday-Sunday weekend belonging to a calendar month (anchored by Sunday in that month).
+     * Enumerate every weekly window (Monday–Sunday WIB, anchored by Sunday in that calendar month).
      *
      * @return list<array{
      *     week_number: int,
+     *     week_start: string,
      *     saturday: string,
      *     sunday: string,
      *     label: string,
@@ -125,20 +114,21 @@ class NonMuslimWeekendWindow
         while ($cursor->lte($lastDay)) {
             $sunday = $cursor->copy()->startOfDay();
             $saturday = $sunday->copy()->subDay()->startOfDay();
-            $windowStart = $saturday->copy()->startOfDay();
+            $weekStart = $sunday->copy()->subDays(6)->startOfDay();
             $windowEnd = $sunday->copy()->endOfDay();
 
             $weekends[] = [
                 'week_number' => $weekNumber,
+                'week_start' => $weekStart->toDateString(),
                 'saturday' => $saturday->toDateString(),
                 'sunday' => $sunday->toDateString(),
                 'label' => sprintf(
                     'Minggu %d (%s–%s)',
                     $weekNumber,
-                    $saturday->format('d/m'),
+                    $weekStart->format('d/m'),
                     $sunday->format('d/m'),
                 ),
-                'is_open_now' => $nowLocal->betweenIncluded($windowStart, $windowEnd),
+                'is_open_now' => $nowLocal->betweenIncluded($weekStart, $windowEnd),
                 'is_elapsed' => $nowLocal->gt($windowEnd),
             ];
 

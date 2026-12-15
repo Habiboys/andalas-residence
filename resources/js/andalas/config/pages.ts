@@ -81,7 +81,7 @@ const FASILITATOR_PAGES: Record<string, string> = {
     'kelola-aset': 'Aset per Kamar',
     'jadwal-kegiatan': 'Kegiatan & Absensi',
     dashboard: 'Dashboard',
-    'pemetaan-kamar': 'Pemetaan Kamar',
+    'pemetaan-kamar': 'Monitoring Kamar',
     'monitoring-kamar': 'Monitoring Kamar',
     'checkout-approval': 'Finalisasi Check-out',
 };

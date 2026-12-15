@@ -10,6 +10,10 @@ import {
     Star,
     X,
 } from 'lucide-react';
+import {
+    complain as complainDamageReport,
+    rate as rateDamageReport,
+} from '@/routes/damage-reports';
 import { Badge, Button, Card, Modal, inputClass } from '../../components/ui';
 import { compressImageFiles } from '../../lib/compress-image';
 import { newDamageRequestKey } from '../../lib/damage-reports';
@@ -643,6 +647,142 @@ export function ItemCompletion({
     );
 }
 
+const RATING_LABELS: Record<number, string> = {
+    1: 'Sangat Kurang',
+    2: 'Kurang',
+    3: 'Cukup',
+    4: 'Puas',
+    5: 'Sangat Puas',
+};
+
+export function RatingModal({
+    open,
+    onClose,
+    reportId,
+    ticketNumber,
+    technicianName,
+}: {
+    open: boolean;
+    onClose: () => void;
+    reportId: string;
+    ticketNumber: string;
+    technicianName?: string | null;
+}) {
+    const form = useForm<{ rating: number; catatan: string }>({
+        rating: 5,
+        catatan: '',
+    });
+
+    function closeModal() {
+        if (form.processing) {
+            return;
+        }
+        form.clearErrors();
+        onClose();
+    }
+
+    return (
+        <Modal
+            open={open}
+            onClose={closeModal}
+            title="Beri Rating Hasil Perbaikan"
+            width="max-w-md"
+        >
+            <form
+                className="space-y-4"
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    form.post(rateDamageReport.url(reportId), {
+                        preserveScroll: true,
+                        onSuccess: () => {
+                            form.reset();
+                            onClose();
+                        },
+                    });
+                }}
+            >
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
+                    <p className="font-semibold">
+                        Laporan {ticketNumber}
+                        {technicianName ? ` · Teknisi: ${technicianName}` : ''}
+                    </p>
+                    <p className="mt-0.5 text-amber-900/80">
+                        Penilaian Anda membantu kami menjaga kualitas layanan
+                        perbaikan asrama tanpa perlu mengajukan komplain.
+                    </p>
+                </div>
+
+                <div className="space-y-2 text-center">
+                    <span className="text-base-content block text-xs font-semibold">
+                        Pilih Rating Bintang
+                    </span>
+                    <div className="flex items-center justify-center gap-1.5">
+                        {[1, 2, 3, 4, 5].map((value) => (
+                            <button
+                                key={value}
+                                type="button"
+                                aria-label={`Beri ${value} bintang`}
+                                onClick={() => form.setData('rating', value)}
+                                className="btn btn-ghost btn-sm px-1.5"
+                            >
+                                <Star
+                                    className={`size-8 transition-transform hover:scale-110 ${
+                                        value <= form.data.rating
+                                            ? 'fill-amber-400 text-amber-500'
+                                            : 'text-base-content/25'
+                                    }`}
+                                />
+                            </button>
+                        ))}
+                    </div>
+                    <p className="text-xs font-semibold text-amber-700">
+                        {form.data.rating}/5 —{' '}
+                        {RATING_LABELS[form.data.rating] ?? ''}
+                    </p>
+                </div>
+
+                <div className="space-y-1">
+                    <label className="text-base-content block text-xs font-medium">
+                        Ulasan / catatan untuk teknisi (opsional)
+                    </label>
+                    <textarea
+                        aria-label="Catatan rating"
+                        className={inputClass}
+                        rows={3}
+                        maxLength={1000}
+                        value={form.data.catatan}
+                        onChange={(e) =>
+                            form.setData('catatan', e.target.value)
+                        }
+                        placeholder="Contoh: Pengerjaan cepat, rapi, dan kerusakan sudah teratasi dengan baik."
+                    />
+                </div>
+
+                <ErrorList errors={form.errors} />
+
+                <div className="border-base-200 flex flex-wrap items-center justify-end gap-2 border-t pt-3">
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={form.processing}
+                        onClick={closeModal}
+                    >
+                        Batal
+                    </Button>
+                    <Button
+                        type="submit"
+                        disabled={form.processing}
+                        className="gap-1.5"
+                    >
+                        <Star className="size-4 fill-current" />
+                        {form.processing ? 'Mengirim...' : 'Kirim Rating'}
+                    </Button>
+                </div>
+            </form>
+        </Modal>
+    );
+}
+
 export function ComplaintForm({
     reportId,
     items,
@@ -661,14 +801,12 @@ export function ComplaintForm({
     const form = useForm<{
         reason: string;
         item_id: string;
-        rating: number;
         request_rework: boolean;
         photos: File[];
         request_key: string;
     }>({
         reason: '',
         item_id: '',
-        rating: 5,
         request_rework: true,
         photos: [],
         request_key: newDamageRequestKey(),
@@ -702,7 +840,7 @@ export function ComplaintForm({
                             className="size-3.5"
                             aria-hidden="true"
                         />
-                        Komplain &amp; Beri Rating
+                        Ajukan Komplain
                     </Button>
                 </div>
             )}
@@ -710,7 +848,7 @@ export function ComplaintForm({
             <Modal
                 open={isOpen}
                 onClose={closeModal}
-                title="Ajukan Komplain Ulang &amp; Penilaian Perbaikan"
+                title="Ajukan Komplain & Perbaikan Ulang"
                 width="max-w-lg"
             >
                 <form
@@ -718,14 +856,13 @@ export function ComplaintForm({
                     onSubmit={(e) => {
                         e.preventDefault();
                         setPhotoError('');
-                        form.post(`/pelaporan/${reportId}/complaints`, {
+                        form.post(complainDamageReport.url(reportId), {
                             forceFormData: true,
                             preserveScroll: true,
                             onSuccess: () => {
                                 form.setData({
                                     reason: '',
                                     item_id: '',
-                                    rating: 5,
                                     request_rework: true,
                                     photos: [],
                                     request_key: newDamageRequestKey(),
@@ -740,41 +877,11 @@ export function ComplaintForm({
                     }}
                 >
                     <p className="border-base-300 bg-base-200/50 text-muted rounded-lg border p-3 text-xs">
-                        Berikan penilaian atas hasil perbaikan teknisi. Jika
-                        masih ditemukan kerusakan, centang pengajuan perbaikan
-                        ulang agar teknisi segera menindaklanjuti dengan laporan
-                        baru tanpa menghapus riwayat selesai sebelumnya.
+                        Gunakan formulir ini hanya jika hasil perbaikan masih
+                        bermasalah atau belum tuntas. Untuk memberikan rating
+                        hasil kerja teknisi saja, gunakan tombol{' '}
+                        <strong>Beri Rating</strong>.
                     </p>
-
-                    <div className="space-y-1.5">
-                        <span className="text-base-content block text-xs font-medium">
-                            Rating Hasil Perbaikan
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                            {[1, 2, 3, 4, 5].map((value) => (
-                                <button
-                                    key={value}
-                                    type="button"
-                                    aria-label={`Beri ${value} bintang`}
-                                    onClick={() =>
-                                        form.setData('rating', value)
-                                    }
-                                    className="btn btn-ghost btn-xs px-1.5"
-                                >
-                                    <Star
-                                        className={`size-5 ${
-                                            value <= form.data.rating
-                                                ? 'fill-amber-400 text-amber-500'
-                                                : 'text-base-content/30'
-                                        }`}
-                                    />
-                                </button>
-                            ))}
-                            <span className="text-muted ml-1 text-xs">
-                                ({form.data.rating}/5)
-                            </span>
-                        </div>
-                    </div>
 
                     <div className="space-y-1">
                         <label className="text-base-content block text-xs font-medium">
@@ -799,7 +906,7 @@ export function ComplaintForm({
 
                     <div className="space-y-1">
                         <label className="text-base-content block text-xs font-medium">
-                            Catatan / Alasan komplain{' '}
+                            Alasan komplain / kendala yang masih terjadi{' '}
                             <span className="text-error">*</span>
                         </label>
                         <textarea
@@ -811,7 +918,7 @@ export function ComplaintForm({
                                 form.setData('reason', e.target.value)
                             }
                             required
-                            placeholder="Jelaskan hasil perbaikan atau kerusakan yang masih terjadi"
+                            placeholder="Jelaskan kerusakan yang masih terjadi agar teknisi dapat segera menindaklanjuti"
                         />
                     </div>
 
@@ -829,8 +936,9 @@ export function ComplaintForm({
                                 Ajukan permohonan perbaikan ulang ke teknisi
                             </strong>
                             <span className="text-muted block text-xs">
-                                Otomatis menerbitkan permohonan perbaikan baru
-                                dengan tanda BARU untuk teknisi.
+                                Otomatis meneruskan keluhan ke teknisi (atau
+                                digabungkan ke permohonan aktif kamar jika masih
+                                berjalan).
                             </span>
                         </span>
                     </label>
@@ -865,8 +973,8 @@ export function ComplaintForm({
                             {form.processing
                                 ? 'Mengirim...'
                                 : form.data.request_rework
-                                  ? 'Kirim Komplain & Ajukan Perbaikan Ulang'
-                                  : 'Kirim Komplain & Rating'}
+                                  ? 'Kirim Komplain & Perbaikan Ulang'
+                                  : 'Kirim Komplain'}
                         </Button>
                     </div>
                 </form>

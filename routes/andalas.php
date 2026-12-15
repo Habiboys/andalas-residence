@@ -74,6 +74,7 @@ Route::middleware(['auth', 'verified', EnsureResidenceAccountAccess::class])->gr
     Route::get('/pelaporan/logbook/foto/{photo}', [DamageReportController::class, 'logbookPhoto'])->name('damage-reports.logbook.photo');
     Route::post('/pelaporan/items/{item}/complete', [DamageReportController::class, 'completeItem'])->name('damage-reports.items.complete');
     Route::post('/pelaporan/{laporan}/complaints', [DamageReportController::class, 'complain'])->name('damage-reports.complain');
+    Route::post('/pelaporan/{laporan}/rate', [DamageReportController::class, 'rate'])->name('damage-reports.rate');
     Route::post('/pelaporan/notifications/{notification}/read', [DamageReportController::class, 'readNotification'])->name('damage-reports.notifications.read');
     Route::post('/pekerjaan-teknisi', [DamageReportController::class, 'order'])->name('damage-reports.order');
     require __DIR__.'/role-pages.php';
@@ -301,6 +302,7 @@ Route::middleware(['auth', 'verified', EnsureResidenceAccountAccess::class])->gr
         Route::post('/pengajuan/bebas-asrama', [PengajuanController::class, 'storeBebas'])->name('pengajuan.bebas');
         Route::post('/perizinan', [PerizinanController::class, 'store'])->name('perizinan.store');
         Route::post('/perizinan/{perizinan}/review', [PerizinanController::class, 'review'])->name('perizinan.review');
+        Route::post('/perizinan/{perizinan}/cancel', [PerizinanController::class, 'cancel'])->name('perizinan.cancel');
         Route::post('/perizinan/{perizinan}/bukti/{kind}', [PerizinanController::class, 'proof'])->name('perizinan.proof');
         Route::get('/perizinan/{perizinan}/bukti/{kind}', [PerizinanController::class, 'evidence'])->name('perizinan.evidence');
         Route::post('/pengajuan/bebas-asrama/{pengajuan}/approve', [PengajuanController::class, 'approveBebas'])->name('pengajuan.bebas.approve');

@@ -134,3 +134,28 @@ it('removes Pelaporan Kerusakan from GO role navigation', () => {
     expect(html).toContain('Pemetaan Kamar');
     expect(html).not.toContain('Pelaporan Kerusakan');
 });
+
+it('merges facilitator Pemetaan Kamar into a single Monitoring Kamar item and removes Jadwal from mahasiswa sidebar', () => {
+    const fasHtml = renderToStaticMarkup(
+        <Sidebar
+            role="fasilitator"
+            currentPage="pemetaan-kamar"
+            setPage={() => {}}
+        />,
+    );
+    expect(fasHtml).toContain('Monitoring Kamar');
+    expect(fasHtml).not.toContain('Pemetaan Kamar');
+    expect(fasHtml.match(/Monitoring Kamar/g)?.length).toBe(1);
+
+    const mhsHtml = renderToStaticMarkup(
+        <Sidebar
+            role="mahasiswa"
+            currentPage="absensi"
+            setPage={() => {}}
+            attendanceEligible
+            activeResident
+        />,
+    );
+    expect(mhsHtml).toContain('Scan QR / Absensi');
+    expect(mhsHtml).not.toContain('>Jadwal<');
+});

@@ -39,16 +39,20 @@ type QuickFilter =
     | 'checkout'
     | 'damage';
 
+const ALL_FLOORS_KEY = '__all__';
+
 export default function PemetaanKamar({
     gedung = [],
     can_update_room_status = false,
+    role,
 }: {
     gedung?: Gedung[];
     can_update_room_status?: boolean;
+    role?: string;
 }) {
     const [selectedGedung, setSelectedGedung] = useState(gedung[0]?.id ?? '');
     const [selectedLantai, setSelectedLantai] = useState(
-        gedung[0]?.lantai?.[0]?.id ?? '',
+        gedung[0]?.lantai?.[0]?.id ?? ALL_FLOORS_KEY,
     );
     const [quickFilter, setQuickFilter] = useState<QuickFilter>('all');
     const [roomQuery, setRoomQuery] = useState('');
@@ -57,7 +61,7 @@ export default function PemetaanKamar({
     useEffect(() => {
         if (gedung?.length && !selectedGedung) {
             setSelectedGedung(gedung[0].id);
-            setSelectedLantai(gedung[0].lantai?.[0]?.id ?? '');
+            setSelectedLantai(gedung[0].lantai?.[0]?.id ?? ALL_FLOORS_KEY);
         }
     }, [gedung, selectedGedung]);
 
@@ -71,15 +75,39 @@ export default function PemetaanKamar({
         [activeBuilding],
     );
 
+    const isAllFloors = selectedLantai === ALL_FLOORS_KEY;
+
+    const totalBuildingRooms = useMemo(
+        () =>
+            lantaiForGedung.reduce(
+                (sum, floor) => sum + (floor.kamar?.length ?? 0),
+                0,
+            ),
+        [lantaiForGedung],
+    );
+
     const floorRooms = useMemo(() => {
+        if (isAllFloors) {
+            return lantaiForGedung.flatMap((l) =>
+                (l.kamar ?? []).map((k) => ({
+                    ...k,
+                    okupansi: k.penempatan_kamar?.length ?? 0,
+                    _floorId: l.id,
+                    _floorName: l.nama_lantai ?? `Lantai ${l.nomor_lantai}`,
+                })),
+            );
+        }
         const lantai =
             lantaiForGedung.find((l) => l.id === selectedLantai) ??
             lantaiForGedung[0];
         return (lantai?.kamar ?? []).map((k) => ({
             ...k,
             okupansi: k.penempatan_kamar?.length ?? 0,
+            _floorId: lantai?.id ?? '',
+            _floorName:
+                lantai?.nama_lantai ?? `Lantai ${lantai?.nomor_lantai ?? ''}`,
         }));
-    }, [lantaiForGedung, selectedLantai]);
+    }, [isAllFloors, lantaiForGedung, selectedLantai]);
 
     const activeRoom = useMemo(
         () => floorRooms.find((r) => r.id === selectedRoomId) ?? null,
@@ -157,14 +185,30 @@ export default function PemetaanKamar({
         });
     }, [floorRooms, quickFilter, roomQuery]);
 
+    const groupedByFloor = useMemo(() => {
+        if (!isAllFloors) {
+            return [];
+        }
+        return lantaiForGedung
+            .map((floor) => ({
+                id: floor.id,
+                label: floor.nama_lantai ?? `Lantai ${floor.nomor_lantai}`,
+                rooms: filteredKamar.filter((r) => r._floorId === floor.id),
+            }))
+            .filter((group) => group.rooms.length > 0);
+    }, [isAllFloors, lantaiForGedung, filteredKamar]);
+
     function toggleStatusFilter(target: QuickFilter) {
         setQuickFilter((current) => (current === target ? 'all' : target));
     }
 
+    const pageHeading =
+        role === 'fasilitator' ? 'Monitoring Kamar' : 'Pemetaan Kamar';
+
     return (
         <div className="space-y-5">
             <PageHeader
-                title="Pemetaan Kamar"
+                title={pageHeading}
                 subtitle={
                     can_update_room_status
                         ? 'Pantau okupansi tiap kamar dan klik kartu kamar untuk melihat penghuni atau mengubah status perbaikan (maintenance).'
@@ -181,7 +225,7 @@ export default function PemetaanKamar({
                                 Detail Gedung
                             </Link>
                         )}
-                        {selectedLantai && (
+                        {selectedLantai && !isAllFloors && (
                             <Link
                                 className="btn btn-outline btn-sm gap-1.5"
                                 href={floorShow.url(selectedLantai)}
@@ -210,7 +254,7 @@ export default function PemetaanKamar({
                                 const first = gedung?.find(
                                     (g) => g.id === e.target.value,
                                 )?.lantai?.[0];
-                                setSelectedLantai(first?.id ?? '');
+                                setSelectedLantai(first?.id ?? ALL_FLOORS_KEY);
                                 setQuickFilter('all');
                             }}
                         >
@@ -225,7 +269,9 @@ export default function PemetaanKamar({
                     <div className="flex items-center gap-3">
                         <div className="text-right text-xs">
                             <p className="text-base-content/60">
-                                Okupansi Lantai Ini
+                                {isAllFloors
+                                    ? 'Okupansi Seluruh Lantai'
+                                    : 'Okupansi Lantai Ini'}
                             </p>
                             <p className="font-semibold">
                                 {stats.occupiedBeds}/{stats.totalBeds} tempat (
@@ -241,16 +287,34 @@ export default function PemetaanKamar({
                     </div>
                 </div>
 
-                {/* Floor Pills */}
+                {/* Floor Pills (with Semua Lantai option) */}
                 {lantaiForGedung.length > 0 && (
                     <div className="border-base-200 flex flex-wrap items-center gap-2 border-t pt-3">
                         <span className="text-base-content/60 mr-1 text-xs font-medium">
                             Lantai:
                         </span>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setSelectedLantai(ALL_FLOORS_KEY);
+                                setQuickFilter('all');
+                            }}
+                            className={`btn btn-xs rounded-full px-3 ${
+                                isAllFloors
+                                    ? 'btn-primary'
+                                    : 'btn-ghost border-base-300 border'
+                            }`}
+                        >
+                            Semua Lantai
+                            <span className="opacity-70">
+                                ({totalBuildingRooms})
+                            </span>
+                        </button>
                         {lantaiForGedung.map((l) => {
                             const active =
+                                !isAllFloors &&
                                 (selectedLantai || lantaiForGedung[0]?.id) ===
-                                l.id;
+                                    l.id;
                             return (
                                 <button
                                     key={l.id}
@@ -415,10 +479,43 @@ export default function PemetaanKamar({
                     </div>
                 </div>
 
-                <RoomGridMap
-                    rooms={filteredKamar}
-                    onSelect={(room) => setSelectedRoomId(room.id)}
-                />
+                {isAllFloors ? (
+                    groupedByFloor.length === 0 ? (
+                        <RoomGridMap
+                            rooms={[]}
+                            onSelect={(room) => setSelectedRoomId(room.id)}
+                        />
+                    ) : (
+                        <div className="space-y-6">
+                            {groupedByFloor.map((group) => (
+                                <div key={group.id} className="space-y-2.5">
+                                    <div className="border-base-200 flex items-center justify-between border-b pb-1.5">
+                                        <div className="flex items-center gap-2">
+                                            <Layers className="text-primary size-4" />
+                                            <h3 className="text-sm font-bold">
+                                                {group.label}
+                                            </h3>
+                                        </div>
+                                        <span className="text-base-content/60 text-xs font-medium">
+                                            {group.rooms.length} kamar
+                                        </span>
+                                    </div>
+                                    <RoomGridMap
+                                        rooms={group.rooms}
+                                        onSelect={(room) =>
+                                            setSelectedRoomId(room.id)
+                                        }
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    )
+                ) : (
+                    <RoomGridMap
+                        rooms={filteredKamar}
+                        onSelect={(room) => setSelectedRoomId(room.id)}
+                    />
+                )}
             </Card>
 
             <RoomQuickActionModal

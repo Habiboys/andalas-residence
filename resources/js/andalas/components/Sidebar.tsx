@@ -95,7 +95,6 @@ const MAHASISWA_NAV: NavGroup[] = [
     {
         group: 'Kegiatan',
         items: [
-            { label: 'Jadwal', page: 'jadwal', icon: Calendar },
             { label: 'Scan QR / Absensi', page: 'absensi', icon: QrCode },
         ],
     },
@@ -216,8 +215,7 @@ const FASILITATOR_NAV: NavGroup[] = [
     },
     {
         items: [
-            { label: 'Pemetaan Kamar', page: 'pemetaan-kamar', icon: Map },
-            { label: 'Monitoring Kamar', page: 'monitoring-kamar', icon: Eye },
+            { label: 'Monitoring Kamar', page: 'pemetaan-kamar', icon: Map },
             { label: 'Monitoring Perizinan', page: 'perizinan', icon: Inbox },
             { label: 'Aset per Kamar', page: 'kelola-aset', icon: Package },
             {

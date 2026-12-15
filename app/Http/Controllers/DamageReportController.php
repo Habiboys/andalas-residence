@@ -169,6 +169,22 @@ class DamageReportController extends Controller
         ]);
     }
 
+    public function rate(Request $request, LaporanKerusakan $laporan, DamageReportRevision $revision): RedirectResponse
+    {
+        Gate::authorize('view', $laporan);
+        $data = $request->validate([
+            'rating' => ['required', 'integer', 'min:1', 'max:5'],
+            'catatan' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $revision->rate($laporan, $request->user(), (int) $data['rating'], $data['catatan'] ?? null);
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'message' => 'Terima kasih! Rating hasil perbaikan berhasil disimpan.',
+        ]);
+    }
+
     public function readNotification(Request $request, string $notification): RedirectResponse
     {
         $request->user()->notifications()->whereKey($notification)->firstOrFail()->markAsRead();

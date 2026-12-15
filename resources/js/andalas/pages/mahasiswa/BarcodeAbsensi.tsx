@@ -91,6 +91,7 @@ type StudentNonMuslimRecap = {
     weekend_window: {
         is_open: boolean;
         today_date: string;
+        current_week_start?: string | null;
         current_saturday: string | null;
         current_sunday: string | null;
         next_saturday: string;
@@ -483,11 +484,12 @@ export default function BarcodeAbsensi({
         const win = recap.weekend_window;
         const currentSub = recap.current_weekend_submission;
         const summary = recap.summary;
+        const weekStartIso = win.current_week_start ?? win.current_saturday;
 
         return (
             <div className="space-y-5">
                 <PageHeader
-                    title="Absensi Ibadah Akhir Pekan (Non-Muslim)"
+                    title="Absensi Ibadah Mingguan (Non-Muslim)"
                     subtitle={`Mahasiswa Binaan · Agama: ${recap.agama_label}${recap.gedung ? ` · ${recap.gedung.nama_gedung}` : ''}`}
                 />
 
@@ -496,40 +498,19 @@ export default function BarcodeAbsensi({
                         <div className="flex items-center gap-2">
                             <Calendar className="text-primary size-5" />
                             <h2 className="font-semibold">
-                                Absensi Ibadah Sabtu &amp; Minggu
+                                Absensi Ibadah Mingguan
                             </h2>
                         </div>
-                        <Badge color={win.is_open ? 'green' : 'blue'}>
-                            {win.is_open
-                                ? 'Sedang Dibuka (Sabtu–Minggu WIB)'
-                                : 'Dibuka Otomatis Setiap Sabtu & Minggu'}
+                        <Badge color="green">
+                            Terbuka Setiap Hari (1x / Minggu)
                         </Badge>
                     </div>
 
-                    {!win.is_open ? (
-                        <div className="border-info/30 bg-info/5 space-y-1.5 rounded-xl border p-4 text-sm">
-                            <p className="font-medium">
-                                Absensi ibadah akhir pekan belum dibuka hari
-                                ini.
-                            </p>
-                            <p className="text-base-content/70 text-xs leading-relaxed">
-                                Sistem selalu membuka absensi secara otomatis
-                                setiap hari <strong>Sabtu dan Minggu</strong>{' '}
-                                (WIB). Jadwal buka berikutnya:{' '}
-                                <strong>
-                                    {formatDateId(win.next_saturday)}
-                                </strong>{' '}
-                                s.d.{' '}
-                                <strong>{formatDateId(win.next_sunday)}</strong>
-                                .
-                            </p>
-                        </div>
-                    ) : currentSub ? (
+                    {currentSub ? (
                         <div className="border-success/40 bg-success/10 space-y-3 rounded-xl border p-4">
                             <div className="text-success flex items-center gap-2 text-sm font-semibold">
                                 <CheckCircle2 className="size-5" />
-                                Absensi ibadah akhir pekan ini sudah tercatat
-                                Hadir!
+                                Absensi ibadah minggu ini sudah tercatat Hadir!
                             </div>
                             <div className="grid gap-4 sm:grid-cols-[12rem_1fr]">
                                 {currentSub.selfie_url && (
@@ -540,7 +521,7 @@ export default function BarcodeAbsensi({
                                     >
                                         <img
                                             src={currentSub.selfie_url}
-                                            alt="Foto selfie ibadah akhir pekan"
+                                            alt="Foto selfie ibadah mingguan"
                                             className="border-base-300 h-44 w-full rounded-lg border object-cover"
                                         />
                                     </a>
@@ -568,18 +549,17 @@ export default function BarcodeAbsensi({
                     ) : (
                         <form onSubmit={submitNonMuslim} className="space-y-4">
                             <div className="border-success/30 bg-success/5 rounded-lg border p-3 text-xs leading-relaxed">
-                                Periode akhir pekan aktif:{' '}
-                                <strong>
-                                    {formatDateId(win.current_saturday)}
-                                </strong>{' '}
+                                Periode minggu aktif:{' '}
+                                <strong>{formatDateId(weekStartIso)}</strong>{' '}
                                 s.d.{' '}
                                 <strong>
                                     {formatDateId(win.current_sunday)}
                                 </strong>
-                                . Unggah foto selfie bukti sedang di tempat
-                                ibadah beserta ringkasan kegiatan ibadah hari
-                                ini. Mahasiswa yang tidak mengirim hingga Minggu
-                                23:59 WIB otomatis tercatat{' '}
+                                . Absensi terbuka setiap hari (1 kali kirim per
+                                minggu). Unggah foto selfie bukti sedang di
+                                tempat ibadah beserta ringkasan kegiatan ibadah
+                                Anda. Jika tidak mengirim hingga Minggu 23:59
+                                WIB, status minggu ini otomatis tercatat{' '}
                                 <strong>Alfa</strong>.
                             </div>
 
@@ -838,7 +818,7 @@ export default function BarcodeAbsensi({
                         },
                     ]}
                     data={recap.history}
-                    emptyMessage="Belum ada riwayat absensi ibadah akhir pekan."
+                    emptyMessage="Belum ada riwayat absensi ibadah mingguan."
                 />
 
                 <Modal
@@ -851,8 +831,7 @@ export default function BarcodeAbsensi({
                         <div className="space-y-3 text-sm">
                             <div className="flex items-center justify-between">
                                 <span className="text-base-content/70 text-xs">
-                                    {formatDateId(viewingWeek.weekend_saturday)}{' '}
-                                    – {formatDateId(viewingWeek.weekend_sunday)}
+                                    {viewingWeek.label}
                                 </span>
                                 <span
                                     className={`rounded px-2.5 py-0.5 text-xs ${codeChipClass(viewingWeek.code)}`}
@@ -884,8 +863,7 @@ export default function BarcodeAbsensi({
                                 </div>
                             ) : (
                                 <p className="text-base-content/60 text-xs">
-                                    Belum ada kiriman absensi pada akhir pekan
-                                    ini.
+                                    Belum ada kiriman absensi pada minggu ini.
                                 </p>
                             )}
                             {viewingWeek.correction_reason && (

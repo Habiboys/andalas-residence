@@ -40,7 +40,7 @@ class PerizinanController extends Controller
             }
             $today = now(config('residence.timezone'))->toDateString();
             if (PengajuanIzinPulang::where('mahasiswa_id', $student->id)
-                ->whereNotIn('status', ['ditolak', 'selesai_kembali'])
+                ->whereNotIn('status', ['ditolak', 'selesai_kembali', 'dibatalkan'])
                 ->where(fn ($query) => $query
                     ->where('status', StatusIzinPulang::Diajukan)
                     ->orWhereDate('tanggal_kembali', '>=', $today))
@@ -123,6 +123,27 @@ class PerizinanController extends Controller
         });
 
         return back()->with('toast', ['type' => 'success', 'message' => 'Foto, waktu, dan lokasi bukti berhasil dicatat.']);
+    }
+
+    public function cancel(Request $request, PengajuanIzinPulang $perizinan): RedirectResponse
+    {
+        $this->authorizePermission($request, 'pengajuan.submit');
+        abort_unless($request->user()->mahasiswaProfil?->id === $perizinan->mahasiswa_id, 403);
+
+        DB::transaction(function () use ($perizinan): void {
+            $perizinan = PengajuanIzinPulang::query()->lockForUpdate()->findOrFail($perizinan->id);
+            if ($perizinan->status !== StatusIzinPulang::SedangIzin || $perizinan->sampai_foto_path !== null) {
+                throw ValidationException::withMessages([
+                    'status' => 'Pengajuan izin hanya dapat dibatalkan selama berstatus sedang izin dan belum mengunggah bukti sampai.',
+                ]);
+            }
+
+            $perizinan->update([
+                'status' => StatusIzinPulang::Dibatalkan,
+            ]);
+        });
+
+        return back()->with('toast', ['type' => 'success', 'message' => 'Pengajuan izin berhasil dibatalkan. Kuota izin bulan ini telah dikembalikan.']);
     }
 
     public function evidence(Request $request, PengajuanIzinPulang $perizinan, string $kind): StreamedResponse

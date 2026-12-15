@@ -247,31 +247,58 @@ class DamageReportRevision
                 $report->loadMissing('gedung', 'kamar.lantai.gedung', 'fasilitasUmum');
                 $targetItem = $itemId ? $report->items()->whereKey($itemId)->first() : null;
                 $reworkDescription = '[Perbaikan Ulang] '.trim($reason);
-                $rework = LaporanKerusakan::create([
-                    'nomor_tiket' => LaporanKerusakan::generateReportNumber($report->gedung, $report->kamar, $report->fasilitasUmum),
-                    'gedung_id' => $report->gedung_id,
-                    'kamar_id' => $report->kamar_id,
-                    'fasilitas_umum_id' => $report->fasilitas_umum_id,
-                    'aset_id' => $targetItem?->aset_id ?? $report->aset_id,
-                    'dilaporkan_oleh' => $actor->id,
-                    'source' => 'resident',
-                    'location_label' => $targetItem?->location_label ?? $report->location_label,
-                    'deskripsi' => $reworkDescription,
-                    'status' => Status::MenungguTriage,
-                    'tanggal_lapor' => now(),
-                ]);
-                $reworkItem = $rework->items()->create([
-                    'aset_id' => $targetItem?->aset_id ?? $report->aset_id,
-                    'reported_by' => $actor->id,
-                    'description' => $reworkDescription,
-                    'location_label' => $targetItem?->location_label ?? $report->location_label,
-                    'is_new' => true,
-                ]);
-                foreach ($paths as $path) {
-                    $this->privatePath($path);
-                    $rework->photos()->create(['item_id' => $reworkItem->id, 'path' => $path, 'type' => 'before', 'uploaded_by' => $actor->id]);
+
+                // Merge into any existing open ticket for the same room/facility so technicians don't collide.
+                $openTarget = LaporanKerusakan::where('kamar_id', $report->kamar_id)
+                    ->where('fasilitas_umum_id', $report->fasilitas_umum_id)
+                    ->where('gedung_id', $report->gedung_id)
+                    ->whereIn('status', [Status::MenungguTriage, Status::Didisposisikan, Status::SedangDikerjakan])
+                    ->orderBy('tanggal_lapor')
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($openTarget !== null) {
+                    $rework = $openTarget;
+                    $reworkItem = $rework->items()->create([
+                        'aset_id' => $targetItem?->aset_id ?? $report->aset_id,
+                        'reported_by' => $actor->id,
+                        'description' => $reworkDescription,
+                        'location_label' => $targetItem?->location_label ?? $report->location_label,
+                        'is_new' => true,
+                    ]);
+                    foreach ($paths as $path) {
+                        $this->privatePath($path);
+                        $rework->photos()->create(['item_id' => $reworkItem->id, 'path' => $path, 'type' => 'before', 'uploaded_by' => $actor->id]);
+                    }
+                    $rework->touch();
+                    app(DamageReportWorkflow::class)->history($rework, $actor, $rework->status, $rework->status, 'Keluhan perbaikan ulang dari '.$report->nomor_tiket.' digabungkan ke laporan berjalan.');
+                } else {
+                    $rework = LaporanKerusakan::create([
+                        'nomor_tiket' => LaporanKerusakan::generateReportNumber($report->gedung, $report->kamar, $report->fasilitasUmum),
+                        'gedung_id' => $report->gedung_id,
+                        'kamar_id' => $report->kamar_id,
+                        'fasilitas_umum_id' => $report->fasilitas_umum_id,
+                        'aset_id' => $targetItem?->aset_id ?? $report->aset_id,
+                        'dilaporkan_oleh' => $actor->id,
+                        'source' => 'resident',
+                        'location_label' => $targetItem?->location_label ?? $report->location_label,
+                        'deskripsi' => $reworkDescription,
+                        'status' => Status::MenungguTriage,
+                        'tanggal_lapor' => now(),
+                    ]);
+                    $reworkItem = $rework->items()->create([
+                        'aset_id' => $targetItem?->aset_id ?? $report->aset_id,
+                        'reported_by' => $actor->id,
+                        'description' => $reworkDescription,
+                        'location_label' => $targetItem?->location_label ?? $report->location_label,
+                        'is_new' => true,
+                    ]);
+                    foreach ($paths as $path) {
+                        $this->privatePath($path);
+                        $rework->photos()->create(['item_id' => $reworkItem->id, 'path' => $path, 'type' => 'before', 'uploaded_by' => $actor->id]);
+                    }
+                    app(DamageReportWorkflow::class)->history($rework, $actor, null, Status::MenungguTriage, 'Permohonan perbaikan ulang dari '.$report->nomor_tiket.'.');
                 }
-                app(DamageReportWorkflow::class)->history($rework, $actor, null, Status::MenungguTriage, 'Permohonan perbaikan ulang dari '.$report->nomor_tiket.'.');
                 $reworkId = $rework->id;
             }
             $complaint = $report->complaints()->create([
@@ -310,6 +337,85 @@ class DamageReportRevision
             app(DamageReportWorkflow::class)->history($report, $actor, $report->status, $report->status, 'Komplain ulang diajukan: '.trim($reason));
 
             return $complaint;
+        }, 3);
+    }
+
+    public function rate(LaporanKerusakan $report, User $actor, int $rating, ?string $note = null): PenilaianTeknisi
+    {
+        return DB::transaction(function () use ($report, $actor, $rating, $note): PenilaianTeknisi {
+            $report = app(DamageReportWorkflow::class)->locked($report);
+            Gate::forUser($actor)->authorize('view', $report);
+            abort_unless($actor->status === 'aktif' && $actor->hasRole('mahasiswa') && $report->status === Status::Selesai, 403);
+
+            if ($rating < 1 || $rating > 5) {
+                throw ValidationException::withMessages(['rating' => 'Rating harus antara 1 sampai 5 bintang.']);
+            }
+            if ($report->penilaian()->exists()) {
+                throw ValidationException::withMessages(['rating' => 'Anda sudah memberikan rating untuk perbaikan ini.']);
+            }
+
+            $technicianId = $report->teknisi_id ?? $report->assignments()->latest('assigned_at')->value('technician_id');
+            if (! $technicianId) {
+                throw ValidationException::withMessages(['rating' => 'Belum ada teknisi yang tercatat pada perbaikan ini.']);
+            }
+
+            $kuesioner = Kuesioner::where('status', 'aktif')->where('jenis', 'penilaian_teknisi')->with('pertanyaan')->first();
+            if (! $kuesioner) {
+                $kuesioner = Kuesioner::create([
+                    'kode' => 'K-RATING-'.Str::upper(Str::random(6)),
+                    'nama' => 'Penilaian Hasil Perbaikan Teknisi',
+                    'jenis' => 'penilaian_teknisi',
+                    'versi' => 1,
+                    'status' => 'aktif',
+                    'dibuat_oleh' => $actor->id,
+                ]);
+            }
+            if ($kuesioner->pertanyaan->isEmpty()) {
+                $kuesioner->pertanyaan()->create([
+                    'kode_pertanyaan' => 'Q1',
+                    'teks_pertanyaan' => 'Kualitas hasil perbaikan teknisi',
+                    'tipe_jawaban' => 'skala',
+                    'bobot' => 1,
+                    'skor_minimal' => 1,
+                    'skor_maksimal' => 5,
+                    'wajib' => true,
+                    'urutan' => 1,
+                ]);
+                $kuesioner->load('pertanyaan');
+            }
+
+            $trimmedNote = filled($note) ? trim((string) $note) : null;
+            $answers = [];
+            foreach ($kuesioner->pertanyaan as $question) {
+                if ($question->tipe_jawaban === 'skala') {
+                    $min = (float) ($question->skor_minimal ?? 1);
+                    $max = (float) ($question->skor_maksimal ?? 5);
+                    $answers[$question->id] = ['nilai_skor' => round($min + (($rating - 1) / 4) * ($max - $min), 2)];
+                } else {
+                    $answers[$question->id] = ['jawaban_teks' => $trimmedNote ?? 'Penilaian bintang '.$rating.'/5'];
+                }
+            }
+
+            $penilaian = PenilaianTeknisi::create([
+                'laporan_kerusakan_id' => $report->id,
+                'kuesioner_id' => $kuesioner->id,
+                'teknisi_id' => $technicianId,
+                'dinilai_oleh' => $actor->id,
+                'status' => 'draft',
+                'catatan_umum' => $trimmedNote,
+            ]);
+            $penilaian->setRelation('kuesioner', $kuesioner);
+            $final = app(QuestionnaireScoringService::class)->finalize($penilaian, $answers);
+
+            app(DamageReportWorkflow::class)->history(
+                $report,
+                $actor,
+                $report->status,
+                $report->status,
+                'Penghuni memberikan rating '.$rating.'/5 bintang'.($trimmedNote ? ': '.$trimmedNote : '.'),
+            );
+
+            return $final;
         }, 3);
     }
 

@@ -4,6 +4,8 @@ import {
     AlertTriangle,
     ArrowLeft,
     ArrowRight,
+    Ban,
+    Building2,
     Calendar,
     Camera,
     CheckCircle2,
@@ -13,9 +15,11 @@ import {
     Image as ImageIcon,
     Loader2,
     MapPin,
+    Phone,
     Plus,
     Search,
     Upload,
+    User as UserIcon,
 } from 'lucide-react';
 import {
     Badge,
@@ -32,7 +36,14 @@ import {
     StatusBadge,
 } from './ui';
 import { compressImageFile } from '../lib/compress-image';
-import { store, review, proof, evidence } from '@/routes/andalas/perizinan';
+import { formatBuildingLabel } from '../lib/format';
+import {
+    store,
+    review,
+    cancel,
+    proof,
+    evidence,
+} from '@/routes/andalas/perizinan';
 
 type Leave = {
     id: string;
@@ -56,9 +67,22 @@ type Leave = {
     sampai_accuracy?: string | null;
     kembali_accuracy?: string | null;
     facilitator_name?: string | null;
+    kuota_terpakai_bulan_ini?: number;
+    kamar_nomor?: string | null;
+    mahasiswa_nim?: string | null;
+    mahasiswa_no_hp?: string | null;
     penyetuju?: { nama?: string } | null;
-    mahasiswa?: { user?: { nama?: string } };
-    gedung?: { nama_gedung?: string };
+    mahasiswa?: {
+        user?: {
+            nama?: string;
+            nim_nip?: string | null;
+            no_hp?: string | null;
+        };
+    };
+    gedung?: {
+        kode_gedung?: string | null;
+        nama_gedung?: string | null;
+    };
 };
 
 const statuses: Record<string, string> = {
@@ -68,6 +92,7 @@ const statuses: Record<string, string> = {
     sudah_sampai: 'Sudah sampai',
     selesai_kembali: 'Selesai kembali',
     ditolak: 'Ditolak',
+    dibatalkan: 'Dibatalkan',
 };
 
 const leaveTypeUpper = (jenis: string): string => {
@@ -125,18 +150,32 @@ function statusPillSoft(status: string): string {
             return 'border-amber-200 bg-amber-50 text-amber-700';
         case 'ditolak':
             return 'border-rose-200 bg-rose-50 text-rose-700';
+        case 'dibatalkan':
+            return 'border-slate-200 bg-slate-100 text-slate-600';
         default:
             return 'border-slate-200 bg-slate-100 text-slate-700';
     }
 }
 
+function quotaPillClass(days: number): string {
+    if (days >= 6) {
+        return 'border-rose-200 bg-rose-50 text-rose-700';
+    }
+    if (days >= 4) {
+        return 'border-amber-200 bg-amber-50 text-amber-700';
+    }
+    return 'border-sky-200 bg-sky-50 text-sky-700';
+}
+
 export default function PerizinanPanel({
     perizinan = [],
+    student_used_days,
     reviewer = false,
     monitor = false,
     canSubmit = false,
 }: {
     perizinan?: Leave[];
+    student_used_days?: number;
     reviewer?: boolean;
     monitor?: boolean;
     canSubmit?: boolean;
@@ -152,7 +191,7 @@ export default function PerizinanPanel({
         null,
     );
 
-    // Mobile list search/filter
+    // Search/filter state (mobile + quick KPI filter)
     const [mobileSearch, setMobileSearch] = useState('');
     const [mobileStatus, setMobileStatus] = useState('');
 
@@ -174,8 +213,10 @@ export default function PerizinanPanel({
         dokumen: null as File | null,
     });
     const approval = useForm({ status: 'disetujui', catatan_verifikasi: '' });
+    const cancelForm = useForm({});
     const [approveConfirm, setApproveConfirm] = useState(false);
     const [rejectConfirm, setRejectConfirm] = useState(false);
+    const [cancelConfirm, setCancelConfirm] = useState(false);
     const evidenceForm = useForm({ foto: null as File | null });
 
     useEffect(() => {
@@ -188,8 +229,12 @@ export default function PerizinanPanel({
 
     const todayIso = new Date().toISOString().slice(0, 10);
     const currentMonthKey = todayIso.slice(0, 7);
-    const usedMonthDays = perizinan.reduce((total, leave) => {
-        if (leave.jenis === 'sakit' || leave.status === 'ditolak') {
+    const computedUsedMonthDays = perizinan.reduce((total, leave) => {
+        if (
+            leave.jenis === 'sakit' ||
+            leave.status === 'ditolak' ||
+            leave.status === 'dibatalkan'
+        ) {
             return total;
         }
         const monthStart = new Date(`${currentMonthKey}-01T00:00:00`);
@@ -214,11 +259,19 @@ export default function PerizinanPanel({
         );
     }, 0);
 
+    const usedMonthDays =
+        typeof student_used_days === 'number'
+            ? student_used_days
+            : computedUsedMonthDays;
+    const remainingMonthDays = Math.max(0, 6 - usedMonthDays);
+
     const activeLeave = useMemo(
         () =>
             perizinan.find(
                 (leave) =>
-                    !['selesai_kembali', 'ditolak'].includes(leave.status) &&
+                    !['selesai_kembali', 'ditolak', 'dibatalkan'].includes(
+                        leave.status,
+                    ) &&
                     (leave.status === 'diajukan' ||
                         new Date(
                             leave.tanggal_kembali.slice(0, 10) +
@@ -230,7 +283,24 @@ export default function PerizinanPanel({
 
     const pending = activeLeave !== null;
 
-    const filteredMobileLeaves = useMemo(() => {
+    const facilitatorStats = useMemo(() => {
+        let sedangIzin = 0;
+        let sudahSampai = 0;
+        let selesaiKembali = 0;
+        for (const row of perizinan) {
+            if (row.status === 'sedang_izin') sedangIzin += 1;
+            else if (row.status === 'sudah_sampai') sudahSampai += 1;
+            else if (row.status === 'selesai_kembali') selesaiKembali += 1;
+        }
+        return {
+            sedangIzin,
+            sudahSampai,
+            selesaiKembali,
+            total: perizinan.length,
+        };
+    }, [perizinan]);
+
+    const filteredLeaves = useMemo(() => {
         const q = mobileSearch.trim().toLowerCase();
         return perizinan.filter((row) => {
             const matchQ =
@@ -238,6 +308,8 @@ export default function PerizinanPanel({
                 (row.alasan ?? '').toLowerCase().includes(q) ||
                 (row.tujuan_alamat ?? '').toLowerCase().includes(q) ||
                 (row.mahasiswa?.user?.nama ?? '').toLowerCase().includes(q) ||
+                (row.kamar_nomor ?? '').toLowerCase().includes(q) ||
+                (row.mahasiswa_nim ?? '').toLowerCase().includes(q) ||
                 leaveTypeLabel(row.jenis).toLowerCase().includes(q);
             const matchStatus = !mobileStatus || row.status === mobileStatus;
             return matchQ && matchStatus;
@@ -256,15 +328,23 @@ export default function PerizinanPanel({
         setSelectedId(leave.id);
         clearSelectedProof();
         approval.resetAndClearErrors();
+        cancelForm.resetAndClearErrors();
         setApproveConfirm(false);
         setRejectConfirm(false);
+        setCancelConfirm(false);
         setLocationError('');
     };
 
     const close = () => {
-        if (!locating && !evidenceForm.processing && !approval.processing) {
+        if (
+            !locating &&
+            !evidenceForm.processing &&
+            !approval.processing &&
+            !cancelForm.processing
+        ) {
             setApproveConfirm(false);
             setRejectConfirm(false);
+            setCancelConfirm(false);
             clearSelectedProof();
             setSelectedId(null);
         }
@@ -293,6 +373,17 @@ export default function PerizinanPanel({
                 setSelectedId(null);
             },
             preserveScroll: true,
+        });
+    }
+
+    function handleCancelLeave() {
+        if (!selected) return;
+        cancelForm.post(cancel.url(selected.id), {
+            preserveScroll: true,
+            onSuccess: () => {
+                setCancelConfirm(false);
+                setSelectedId(null);
+            },
         });
     }
 
@@ -386,6 +477,20 @@ export default function PerizinanPanel({
         selected!.status === 'sudah_sampai' &&
         !selected!.kembali_foto_path;
 
+    const canCancelSelected =
+        Boolean(selected) &&
+        !reviewer &&
+        !monitor &&
+        selected!.status === 'sedang_izin' &&
+        !selected!.sampai_foto_path;
+
+    const desktopLeaves = useMemo(() => {
+        if (!mobileStatus) {
+            return perizinan;
+        }
+        return perizinan.filter((row) => row.status === mobileStatus);
+    }, [perizinan, mobileStatus]);
+
     return (
         <div className="space-y-5">
             <PageHeader
@@ -402,6 +507,107 @@ export default function PerizinanPanel({
                           : 'Ajukan izin pulang kampung atau kegiatan. Izin yang aktif otomatis tercatat di rekap absensi bulanan.'
                 }
             />
+
+            {/* Facilitator / Monitor KPI Summary Strip (Gambar 2: Mobile 2x2 & Desktop 4-col) */}
+            {(reviewer || monitor) && (
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    {[
+                        {
+                            key: 'sedang_izin',
+                            label: 'Sedang Izin',
+                            count: facilitatorStats.sedangIzin,
+                            tone: 'border-amber-200 bg-amber-50/70 text-amber-800',
+                            activeRing: 'ring-2 ring-amber-400',
+                        },
+                        {
+                            key: 'sudah_sampai',
+                            label: 'Sudah Sampai',
+                            count: facilitatorStats.sudahSampai,
+                            tone: 'border-sky-200 bg-sky-50/70 text-sky-800',
+                            activeRing: 'ring-2 ring-sky-400',
+                        },
+                        {
+                            key: 'selesai_kembali',
+                            label: 'Selesai Kembali',
+                            count: facilitatorStats.selesaiKembali,
+                            tone: 'border-emerald-200 bg-emerald-50/70 text-emerald-800',
+                            activeRing: 'ring-2 ring-emerald-400',
+                        },
+                        {
+                            key: '',
+                            label: 'Total Pengajuan',
+                            count: facilitatorStats.total,
+                            tone: 'border-base-300 bg-base-100 text-base-content',
+                            activeRing: 'ring-2 ring-primary/40',
+                        },
+                    ].map((item) => {
+                        const isActive = mobileStatus === item.key;
+                        return (
+                            <button
+                                key={item.label}
+                                type="button"
+                                onClick={() =>
+                                    setMobileStatus(
+                                        isActive && item.key !== ''
+                                            ? ''
+                                            : item.key,
+                                    )
+                                }
+                                className={`rounded-2xl border p-3.5 text-left transition ${item.tone} ${
+                                    isActive ? item.activeRing : 'hover:shadow-xs'
+                                }`}
+                            >
+                                <p className="text-[11px] font-semibold tracking-wide uppercase opacity-80">
+                                    {item.label}
+                                </p>
+                                <p className="mt-1 text-2xl font-bold tabular-nums">
+                                    {item.count}
+                                </p>
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
+
+            {/* Student Always-Visible Monthly Leave Quota Card (Gambar 5) */}
+            {!reviewer && !monitor && (
+                <Card className="p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <p className="text-base-content/60 text-[11px] font-semibold tracking-wider uppercase">
+                                Kuota Izin Bulan Ini
+                            </p>
+                            <p className="mt-0.5 text-sm font-bold">
+                                Terpakai {usedMonthDays} / 6 hari{' '}
+                                <span className="text-base-content/60 font-normal">
+                                    · Sisa {remainingMonthDays} hari
+                                </span>
+                            </p>
+                        </div>
+                        <span
+                            className={`rounded-full border px-3 py-1 text-xs font-semibold ${quotaPillClass(usedMonthDays)}`}
+                        >
+                            {usedMonthDays >= 6
+                                ? 'Kuota Penuh (6/6)'
+                                : `${usedMonthDays} / 6 hari terpakai`}
+                        </span>
+                    </div>
+                    <div className="bg-base-200 mt-2.5 h-2 w-full overflow-hidden rounded-full">
+                        <div
+                            className={`h-full rounded-full transition-all ${
+                                usedMonthDays >= 6
+                                    ? 'bg-rose-500'
+                                    : usedMonthDays >= 4
+                                      ? 'bg-amber-500'
+                                      : 'bg-primary'
+                            }`}
+                            style={{
+                                width: `${Math.min(100, Math.round((usedMonthDays / 6) * 100))}%`,
+                            }}
+                        />
+                    </div>
+                </Card>
+            )}
 
             {/* Student Top Action / Create Section (Gambar 15) */}
             {!reviewer && !monitor && (
@@ -836,7 +1042,7 @@ export default function PerizinanPanel({
                 </>
             )}
 
-            {/* Mobile-Friendly Perizinan Card List (Gambar 15) */}
+            {/* Mobile-Friendly Perizinan Card List (Gambar 2, 5, 15) */}
             <div className="space-y-3 md:hidden">
                 <Card className="p-3">
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -844,7 +1050,11 @@ export default function PerizinanPanel({
                             <Search className="text-base-content/40 pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
                             <input
                                 type="search"
-                                placeholder="Cari tujuan, alasan, nama..."
+                                placeholder={
+                                    reviewer || monitor
+                                        ? 'Cari nama, kamar, tujuan...'
+                                        : 'Cari tujuan, alasan...'
+                                }
                                 className={`${inputClass} pl-9`}
                                 value={mobileSearch}
                                 onChange={(e) =>
@@ -867,16 +1077,20 @@ export default function PerizinanPanel({
                     </div>
                 </Card>
 
-                {filteredMobileLeaves.length === 0 ? (
+                {filteredLeaves.length === 0 ? (
                     <Card className="text-base-content/60 p-6 text-center text-sm">
                         Belum ada data perizinan.
                     </Card>
                 ) : (
-                    filteredMobileLeaves.map((row) => {
+                    filteredLeaves.map((row) => {
                         const days = countDaysInclusive(
                             row.tanggal_mulai,
                             row.tanggal_kembali,
                         );
+                        const rowQuota =
+                            typeof row.kuota_terpakai_bulan_ini === 'number'
+                                ? row.kuota_terpakai_bulan_ini
+                                : usedMonthDays;
                         const needsProof =
                             !reviewer &&
                             !monitor &&
@@ -888,16 +1102,30 @@ export default function PerizinanPanel({
                                 <div className="flex items-start justify-between gap-2">
                                     <div className="min-w-0">
                                         {(reviewer || monitor) && (
-                                            <p className="text-base-content/60 text-xs font-medium">
-                                                {row.mahasiswa?.user?.nama ??
-                                                    '—'}
-                                                {row.gedung?.nama_gedung
-                                                    ? ` · ${row.gedung.nama_gedung}`
-                                                    : ''}
-                                            </p>
+                                            <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                                                <p className="text-sm font-bold">
+                                                    {row.mahasiswa?.user
+                                                        ?.nama ?? '—'}
+                                                </p>
+                                                {row.kamar_nomor && (
+                                                    <span className="border-base-300 bg-base-200/70 rounded-md border px-1.5 py-0.5 text-[11px] font-semibold">
+                                                        Kamar {row.kamar_nomor}
+                                                    </span>
+                                                )}
+                                            </div>
                                         )}
-                                        <p className="text-sm font-bold">
+                                        <p
+                                            className={
+                                                reviewer || monitor
+                                                    ? 'text-base-content/75 text-xs font-semibold'
+                                                    : 'text-sm font-bold'
+                                            }
+                                        >
                                             {leaveTypeUpper(row.jenis)}
+                                            {(reviewer || monitor) &&
+                                            row.gedung?.nama_gedung
+                                                ? ` · ${formatBuildingLabel(row.gedung)}`
+                                                : ''}
                                         </p>
                                         <p className="text-base-content/65 mt-0.5 flex items-center gap-1 text-xs">
                                             <Calendar className="size-3.5 shrink-0" />
@@ -932,32 +1160,40 @@ export default function PerizinanPanel({
                                     </div>
                                 )}
 
-                                {row.jenis !== 'sakit' && (
-                                    <div className="flex flex-wrap gap-1.5 text-[11px]">
-                                        <span
-                                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium ${
-                                                row.sampai_foto_path
-                                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                                                    : 'border-amber-200 bg-amber-50 text-amber-700'
-                                            }`}
-                                        >
-                                            {row.sampai_foto_path
-                                                ? '✓ Bukti Sampai'
-                                                : '• Belum Bukti Sampai'}
-                                        </span>
-                                        <span
-                                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium ${
-                                                row.kembali_foto_path
-                                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                                                    : 'border-slate-200 bg-slate-100 text-slate-600'
-                                            }`}
-                                        >
-                                            {row.kembali_foto_path
-                                                ? '✓ Bukti Kembali'
-                                                : '• Belum Bukti Kembali'}
-                                        </span>
-                                    </div>
-                                )}
+                                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                                    <span
+                                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-semibold ${quotaPillClass(rowQuota)}`}
+                                    >
+                                        Kuota bulan ini: {rowQuota} / 6 hari
+                                    </span>
+                                    {row.jenis !== 'sakit' &&
+                                        row.status !== 'dibatalkan' && (
+                                            <>
+                                                <span
+                                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium ${
+                                                        row.sampai_foto_path
+                                                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                                            : 'border-amber-200 bg-amber-50 text-amber-700'
+                                                    }`}
+                                                >
+                                                    {row.sampai_foto_path
+                                                        ? '✓ Bukti Sampai'
+                                                        : '• Belum Bukti Sampai'}
+                                                </span>
+                                                <span
+                                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium ${
+                                                        row.kembali_foto_path
+                                                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                                            : 'border-slate-200 bg-slate-100 text-slate-600'
+                                                    }`}
+                                                >
+                                                    {row.kembali_foto_path
+                                                        ? '✓ Bukti Kembali'
+                                                        : '• Belum Bukti Kembali'}
+                                                </span>
+                                            </>
+                                        )}
+                                </div>
 
                                 <button
                                     type="button"
@@ -991,10 +1227,12 @@ export default function PerizinanPanel({
             {/* Desktop DataTable */}
             <Card className="hidden md:block">
                 <DataTable
-                    data={perizinan}
+                    data={desktopLeaves}
                     searchKeys={[
                         'alasan',
                         'tujuan_alamat',
+                        'kamar_nomor',
+                        'mahasiswa_nim',
                         'mahasiswa.user.nama',
                     ]}
                     columns={[
@@ -1003,14 +1241,28 @@ export default function PerizinanPanel({
                                   {
                                       key: 'nama',
                                       label: 'Mahasiswa',
-                                      render: (row: Leave) =>
-                                          row.mahasiswa?.user?.nama ?? '—',
-                                  },
-                                  {
-                                      key: 'gedung',
-                                      label: 'Gedung',
-                                      value: (row: Leave) =>
-                                          row.gedung?.nama_gedung ?? '—',
+                                      render: (row: Leave) => (
+                                          <div>
+                                              <p className="font-semibold">
+                                                  {row.mahasiswa?.user?.nama ??
+                                                      '—'}
+                                              </p>
+                                              <p className="text-muted text-xs">
+                                                  {[
+                                                      row.kamar_nomor
+                                                          ? `Kamar ${row.kamar_nomor}`
+                                                          : null,
+                                                      row.gedung?.nama_gedung
+                                                          ? formatBuildingLabel(
+                                                                row.gedung,
+                                                            )
+                                                          : null,
+                                                  ]
+                                                      .filter(Boolean)
+                                                      .join(' · ') || '—'}
+                                              </p>
+                                          </div>
+                                      ),
                                   },
                               ]
                             : []),
@@ -1030,18 +1282,100 @@ export default function PerizinanPanel({
                                         : []),
                                 ],
                             },
-                            render: (row) => leaveTypeLabel(row.jenis),
+                            render: (row) => (
+                                <div>
+                                    <p className="font-medium">
+                                        {leaveTypeLabel(row.jenis)}
+                                    </p>
+                                    {row.tujuan_alamat && (
+                                        <p className="text-muted max-w-[180px] truncate text-xs">
+                                            {row.tujuan_alamat}
+                                        </p>
+                                    )}
+                                </div>
+                            ),
                         },
                         {
                             key: 'tanggal_mulai',
-                            label: 'Mulai',
-                            render: (row) => row.tanggal_mulai.slice(0, 10),
+                            label: 'Periode Izin',
+                            render: (row) => (
+                                <div className="text-xs">
+                                    <p className="font-medium">
+                                        {row.tanggal_mulai.slice(0, 10)} s.d.{' '}
+                                        {row.tanggal_kembali.slice(0, 10)}
+                                    </p>
+                                    <p className="text-muted">
+                                        {countDaysInclusive(
+                                            row.tanggal_mulai,
+                                            row.tanggal_kembali,
+                                        )}{' '}
+                                        hari
+                                    </p>
+                                </div>
+                            ),
                         },
                         {
-                            key: 'tanggal_kembali',
-                            label: 'Rencana Kembali',
-                            render: (row) => row.tanggal_kembali.slice(0, 10),
+                            key: 'kuota_terpakai_bulan_ini',
+                            label: 'Kuota Bulan Ini',
+                            value: (row) =>
+                                typeof row.kuota_terpakai_bulan_ini === 'number'
+                                    ? row.kuota_terpakai_bulan_ini
+                                    : usedMonthDays,
+                            render: (row) => {
+                                const q =
+                                    typeof row.kuota_terpakai_bulan_ini ===
+                                    'number'
+                                        ? row.kuota_terpakai_bulan_ini
+                                        : usedMonthDays;
+                                return (
+                                    <span
+                                        className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold tabular-nums ${quotaPillClass(q)}`}
+                                    >
+                                        {q} / 6 hari
+                                    </span>
+                                );
+                            },
                         },
+                        ...(reviewer || monitor
+                            ? [
+                                  {
+                                      key: 'bukti',
+                                      label: 'Bukti Foto',
+                                      render: (row: Leave) =>
+                                          row.jenis === 'sakit' ||
+                                          row.status === 'dibatalkan' ? (
+                                              <span className="text-muted text-xs">
+                                                  —
+                                              </span>
+                                          ) : (
+                                              <div className="flex flex-wrap gap-1 text-[11px]">
+                                                  <span
+                                                      className={`rounded-full border px-2 py-0.5 font-medium ${
+                                                          row.sampai_foto_path
+                                                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                                              : 'border-amber-200 bg-amber-50 text-amber-700'
+                                                      }`}
+                                                  >
+                                                      {row.sampai_foto_path
+                                                          ? '✓ Sampai'
+                                                          : '• Sampai'}
+                                                  </span>
+                                                  <span
+                                                      className={`rounded-full border px-2 py-0.5 font-medium ${
+                                                          row.kembali_foto_path
+                                                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                                              : 'border-slate-200 bg-slate-100 text-slate-600'
+                                                      }`}
+                                                  >
+                                                      {row.kembali_foto_path
+                                                          ? '✓ Kembali'
+                                                          : '• Kembali'}
+                                                  </span>
+                                              </div>
+                                          ),
+                                  },
+                              ]
+                            : []),
                         {
                             key: 'status',
                             label: 'Status',
@@ -1106,6 +1440,76 @@ export default function PerizinanPanel({
                             }}
                         />
 
+                        {/* Facilitator / Monitor Student Summary Card (Gambar 2) */}
+                        {(reviewer || monitor) && (
+                            <div className="border-base-200 bg-base-100 rounded-2xl border p-4 shadow-xs">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                    <div className="flex items-start gap-2.5">
+                                        <span className="bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center rounded-xl">
+                                            <UserIcon className="size-4" />
+                                        </span>
+                                        <div>
+                                            <p className="text-base-content/50 text-[11px] font-semibold tracking-wider uppercase">
+                                                DATA MAHASISWA
+                                            </p>
+                                            <h3 className="text-sm font-bold">
+                                                {selected.mahasiswa?.user
+                                                    ?.nama ?? '—'}
+                                            </h3>
+                                            <p className="text-base-content/65 text-xs">
+                                                {[
+                                                    selected.mahasiswa_nim ??
+                                                        selected.mahasiswa?.user
+                                                            ?.nim_nip,
+                                                    selected.kamar_nomor
+                                                        ? `Kamar ${selected.kamar_nomor}`
+                                                        : null,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(' · ') || '—'}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <span
+                                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${quotaPillClass(
+                                            typeof selected.kuota_terpakai_bulan_ini ===
+                                                'number'
+                                                ? selected.kuota_terpakai_bulan_ini
+                                                : 0,
+                                        )}`}
+                                    >
+                                        Kuota bulan ini:{' '}
+                                        {selected.kuota_terpakai_bulan_ini ?? 0}{' '}
+                                        / 6 hari
+                                    </span>
+                                </div>
+
+                                <div className="border-base-200 mt-3 grid grid-cols-1 gap-2 border-t pt-3 text-xs sm:grid-cols-2">
+                                    <div className="flex items-center gap-1.5">
+                                        <Building2 className="text-base-content/50 size-3.5 shrink-0" />
+                                        <span className="truncate font-medium">
+                                            {selected.gedung?.nama_gedung
+                                                ? formatBuildingLabel(
+                                                      selected.gedung,
+                                                  )
+                                                : '—'}
+                                        </span>
+                                    </div>
+                                    {(selected.mahasiswa_no_hp ||
+                                        selected.mahasiswa?.user?.no_hp) && (
+                                        <a
+                                            href={`tel:${selected.mahasiswa_no_hp || selected.mahasiswa?.user?.no_hp}`}
+                                            className="text-primary inline-flex items-center gap-1.5 font-medium underline"
+                                        >
+                                            <Phone className="size-3.5 shrink-0" />
+                                            {selected.mahasiswa_no_hp ||
+                                                selected.mahasiswa?.user?.no_hp}
+                                        </a>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
                         {/* CARD 1: INFO PENGAJUAN (Gambar 14 exact structure) */}
                         <div className="border-base-200 bg-base-100 divide-base-200/80 divide-y rounded-2xl border shadow-xs">
                             <div className="p-4">
@@ -1123,18 +1527,6 @@ export default function PerizinanPanel({
                                             selected.status}
                                     </span>
                                 </div>
-                                {(reviewer || monitor) &&
-                                    selected.mahasiswa?.user?.nama && (
-                                        <p className="text-base-content/70 mt-1 text-xs">
-                                            Pemohon:{' '}
-                                            <strong>
-                                                {selected.mahasiswa.user.nama}
-                                            </strong>
-                                            {selected.gedung?.nama_gedung
-                                                ? ` · ${selected.gedung.nama_gedung}`
-                                                : ''}
-                                        </p>
-                                    )}
                             </div>
 
                             <div className="p-4">
@@ -1716,6 +2108,48 @@ export default function PerizinanPanel({
                             </div>
                         )}
 
+                        {/* Student Cancel Leave Action (Gambar 1: allowed while status is sedang_izin & before arrival proof) */}
+                        {canCancelSelected && (
+                            <div className="rounded-2xl border border-rose-200 bg-rose-50/60 p-4">
+                                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                    <div className="space-y-0.5">
+                                        <p className="text-xs font-bold text-rose-800">
+                                            Batalkan Pengajuan Izin
+                                        </p>
+                                        <p className="text-xs text-rose-700/85">
+                                            Jika batal berangkat, batalkan izin
+                                            ini agar kuota izin bulan ini
+                                            kembali utuh.
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        disabled={
+                                            cancelForm.processing ||
+                                            locating ||
+                                            evidenceForm.processing
+                                        }
+                                        onClick={() => setCancelConfirm(true)}
+                                        className="btn btn-outline btn-error btn-sm w-full shrink-0 gap-1.5 sm:w-auto"
+                                    >
+                                        <Ban className="size-3.5" />
+                                        Batalkan Pengajuan Izin
+                                    </button>
+                                </div>
+                                {Object.entries(cancelForm.errors).map(
+                                    ([key, error]) => (
+                                        <p
+                                            key={key}
+                                            role="alert"
+                                            className="text-error mt-2 text-xs font-medium"
+                                        >
+                                            {String(error)}
+                                        </p>
+                                    ),
+                                )}
+                            </div>
+                        )}
+
                         {/* Facilitator Decision Actions (for any pending verification items) */}
                         {reviewer && selected.status === 'diajukan' && (
                             <div className="border-base-200 bg-base-100 space-y-3 rounded-2xl border p-4">
@@ -1763,6 +2197,23 @@ export default function PerizinanPanel({
                 )}
             </Drawer>
 
+            {cancelConfirm && (
+                <ConfirmDialog
+                    open={cancelConfirm}
+                    title="Batalkan Pengajuan Izin"
+                    message="Yakin ingin membatalkan pengajuan izin ini? Status akan berubah menjadi Dibatalkan dan kuota izin bulan ini akan dikembalikan."
+                    confirmLabel={
+                        cancelForm.processing
+                            ? 'Membatalkan...'
+                            : 'Ya, Batalkan Izin'
+                    }
+                    loading={cancelForm.processing}
+                    onConfirm={handleCancelLeave}
+                    onClose={() =>
+                        !cancelForm.processing && setCancelConfirm(false)
+                    }
+                />
+            )}
             {approveConfirm && (
                 <ConfirmDialog
                     open={approveConfirm}

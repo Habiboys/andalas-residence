@@ -243,18 +243,11 @@ it('calculates Muslim monthly recap with Reward, Bebas Iqob, Menerima Iqob, leav
         ->assertForbidden();
 });
 
-it('auto-opens Non-Muslim worship attendance on Saturday and Sunday only, requires selfie and summary, and flags Alfa > 1 as Menerima Iqob', function () {
+it('keeps Non-Muslim worship attendance open every day for 1x weekly submission, requires selfie and summary, and flags Alfa > 1 as Menerima Iqob', function () {
     $goodNonMuslim = createBinaanResident($this->building, 'Josya Hadir', 'kristen');
     $iqobNonMuslim = createBinaanResident($this->building, 'Agustinus Iqob', 'katolik');
     $muslimStudent = createBinaanResident($this->building, 'Hasan Muslim', 'islam');
     $seniorNonMuslim = createBinaanResident($this->building, 'Senior Nonis', 'kristen', '2024');
-
-    // Wednesday Oct 7, 2026 WIB -> CLOSED
-    $this->travelTo(Carbon::parse('2026-10-07 10:00:00', 'Asia/Jakarta')->utc());
-    $this->actingAs($goodNonMuslim->user)->post(route('andalas.absensi.non-muslim.store'), [
-        'selfie' => UploadedFile::fake()->image('gereja.jpg'),
-        'ringkasan_ibadah' => 'Ibadah tengah minggu di gereja.',
-    ])->assertSessionHasErrors('selfie');
 
     // Saturday Oct 3, 2026 (Week 1) -> OPEN
     $this->travelTo(Carbon::parse('2026-10-03 18:30:00', 'Asia/Jakarta')->utc());
@@ -281,7 +274,7 @@ it('auto-opens Non-Muslim worship attendance on Saturday and Sunday only, requir
     $record = NonMuslimWorshipAttendance::firstOrFail();
     Storage::disk('local')->assertExists($record->selfie_path);
 
-    // Duplicate submission on Sunday of the SAME weekend (Oct 4) rejected
+    // Duplicate submission on Sunday of the SAME week (Oct 4) rejected
     $this->travelTo(Carbon::parse('2026-10-04 10:00:00', 'Asia/Jakarta')->utc());
     $this->actingAs($goodNonMuslim->user)->post(route('andalas.absensi.non-muslim.store'), [
         'selfie' => UploadedFile::fake()->image('dup.jpg'),
@@ -294,14 +287,26 @@ it('auto-opens Non-Muslim worship attendance on Saturday and Sunday only, requir
     $this->actingAs($iqobNonMuslim->user)->get(route('andalas.absensi.non-muslim.selfie', $record))->assertForbidden();
     $this->actingAs($this->otherFacilitator)->get(route('andalas.absensi.non-muslim.selfie', $record))->assertForbidden();
 
-    // Good Non-Muslim also submits Week 2 (Oct 11) and Week 3 (Oct 18), misses Week 4 (Oct 25) -> 3 H, 1 A -> Bebas Iqob
-    foreach (['2026-10-11 10:00:00', '2026-10-18 10:00:00'] as $dt) {
-        $this->travelTo(Carbon::parse($dt, 'Asia/Jakarta')->utc());
-        $this->actingAs($goodNonMuslim->user)->post(route('andalas.absensi.non-muslim.store'), [
-            'selfie' => UploadedFile::fake()->image('ibadah.jpg'),
-            'ringkasan_ibadah' => 'Ibadah Minggu pagi dan persekutuan jemaat.',
-        ])->assertSessionHasNoErrors();
-    }
+    // Weekday submission on Wednesday Oct 7, 2026 (Week 2) -> ALLOWED (open every day, 1x per week)
+    $this->travelTo(Carbon::parse('2026-10-07 10:00:00', 'Asia/Jakarta')->utc());
+    $this->actingAs($goodNonMuslim->user)->post(route('andalas.absensi.non-muslim.store'), [
+        'selfie' => UploadedFile::fake()->image('gereja.jpg'),
+        'ringkasan_ibadah' => 'Ibadah tengah minggu di gereja bersama persekutuan.',
+    ])->assertSessionHasNoErrors();
+
+    // Duplicate submission on Sunday Oct 11 of the SAME Mon-Sun week rejected
+    $this->travelTo(Carbon::parse('2026-10-11 10:00:00', 'Asia/Jakarta')->utc());
+    $this->actingAs($goodNonMuslim->user)->post(route('andalas.absensi.non-muslim.store'), [
+        'selfie' => UploadedFile::fake()->image('dup-week2.jpg'),
+        'ringkasan_ibadah' => 'Coba kirim kedua di minggu yang sama.',
+    ])->assertSessionHasErrors('selfie');
+
+    // Good Non-Muslim also submits Week 3 (Oct 18), misses Week 4 (Oct 25) -> 3 H, 1 A -> Bebas Iqob
+    $this->travelTo(Carbon::parse('2026-10-18 10:00:00', 'Asia/Jakarta')->utc());
+    $this->actingAs($goodNonMuslim->user)->post(route('andalas.absensi.non-muslim.store'), [
+        'selfie' => UploadedFile::fake()->image('ibadah.jpg'),
+        'ringkasan_ibadah' => 'Ibadah Minggu pagi dan persekutuan jemaat.',
+    ])->assertSessionHasNoErrors();
 
     // Iqob Non-Muslim submits Week 1 & Week 2 only, misses Week 3 & Week 4 -> 2 H, 2 A (> 1) -> Menerima Iqob
     foreach (['2026-10-04 09:30:00', '2026-10-11 09:30:00'] as $dt) {

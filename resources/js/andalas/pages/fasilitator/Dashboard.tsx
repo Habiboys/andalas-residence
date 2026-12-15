@@ -88,7 +88,7 @@ export default function FasilitatorDashboard({
             tone: 'bg-sky-50 text-sky-700',
         },
         {
-            title: 'Pemetaan Kamar',
+            title: 'Monitoring Kamar',
             desc: 'Lihat penghuni & ubah status kamar',
             href: pemetaanKamar.url(),
             icon: LayoutGrid,
