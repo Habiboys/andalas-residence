@@ -76,20 +76,41 @@ it('accepts GPS above fifty meters within the chosen radius and keeps the sessio
     expect((float) $session->maximum_accuracy_meters)->toBe(100.0);
 });
 
-it('edits attendance with an audit trail without fabricating a GPS scan', function () {
+it('edits attendance with an audit trail without fabricating a GPS scan or requiring a reason', function () {
     $student = unifiedResident($this->building, 2);
     $this->actingAs($this->facilitator)->post(route('andalas.kegiatan.store'), $this->payload)->assertSessionHasNoErrors();
     $session = AttendanceSession::firstOrFail();
     $url = route('andalas.absensi.sesi.correct', [$session, $student]);
-    $this->put($url, ['is_present' => true])->assertSessionHasErrors('reason');
-    $this->put($url, ['is_present' => true, 'reason' => 'Kamera mahasiswa bermasalah'])->assertSessionHasNoErrors();
+    $this->put($url, ['status' => 'hadir'])->assertSessionHasNoErrors();
     $record = ActivityAttendance::firstOrFail();
-    expect($record->is_present)->toBeTrue()->and($record->attendance_attempt_id)->toBeNull()->and($record->corrected_by)->toBe($this->facilitator->id);
-    $this->getJson(route('andalas.absensi.sesi.show', $session))->assertJsonPath('participants.0.scanned', false)->assertJsonPath('participants.0.is_present', true);
-    $this->put($url, ['is_present' => false, 'reason' => 'Salah memilih peserta saat koreksi'])->assertSessionHasNoErrors();
-    expect($record->fresh()->is_present)->toBeFalse();
-    expect(AuditLog::where('event', 'attendance.corrected')->count())->toBe(2);
-    $this->actingAs($student->user)->put($url, ['is_present' => true, 'reason' => 'Tidak berhak mengoreksi'])->assertForbidden();
+    expect($record->is_present)->toBeTrue()
+        ->and($record->attendance_status)->toBe('hadir')
+        ->and($record->attendance_attempt_id)->toBeNull()
+        ->and($record->corrected_by)->toBe($this->facilitator->id);
+    $this->getJson(route('andalas.absensi.sesi.show', $session))
+        ->assertJsonPath('participants.0.scanned', false)
+        ->assertJsonPath('participants.0.is_present', true)
+        ->assertJsonPath('participants.0.attendance_status', 'hadir');
+
+    $this->put($url, ['status' => 'pulkam'])->assertSessionHasNoErrors();
+    expect($record->fresh()->is_present)->toBeFalse()
+        ->and($record->fresh()->attendance_status)->toBe('pulkam');
+    $this->getJson(route('andalas.absensi.sesi.show', $session))
+        ->assertJsonPath('participants.0.attendance_status', 'pulkam');
+
+    $this->put($url, ['status' => 'sakit'])->assertSessionHasNoErrors();
+    $this->getJson(route('andalas.absensi.sesi.show', $session))
+        ->assertJsonPath('participants.0.attendance_status', 'sakit');
+
+    $this->put($url, ['status' => 'izin'])->assertSessionHasNoErrors();
+    $this->getJson(route('andalas.absensi.sesi.show', $session))
+        ->assertJsonPath('participants.0.attendance_status', 'izin');
+
+    $this->put($url, ['is_present' => false])->assertSessionHasNoErrors();
+    expect($record->fresh()->is_present)->toBeFalse()
+        ->and($record->fresh()->attendance_status)->toBe('alfa');
+    expect(AuditLog::where('event', 'attendance.corrected')->count())->toBe(5);
+    $this->actingAs($student->user)->put($url, ['status' => 'hadir'])->assertForbidden();
 });
 
 it('denies foreign facilitators preview correction and session closure', function () {

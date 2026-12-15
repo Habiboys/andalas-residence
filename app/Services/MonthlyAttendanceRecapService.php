@@ -735,7 +735,8 @@ class MonthlyAttendanceRecapService
             'hadir' => 'H',
             'alfa' => 'A',
             'sakit' => 'S',
-            'izin' => $leaveJenis === 'kegiatan' ? 'I' : 'P',
+            'pulkam' => 'P',
+            'izin' => $leaveJenis === 'pulkam' ? 'P' : 'I',
             'belum_absen' => 'OPEN',
             default => '',
         };

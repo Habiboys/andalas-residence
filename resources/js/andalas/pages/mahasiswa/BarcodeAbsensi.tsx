@@ -9,19 +9,26 @@ import {
     type NonMuslimWeekendMeta,
 } from '../../components/AttendanceRecapPanel';
 import { parseAttendanceQr } from '../../lib/attendance-qr';
+import { compressImageFile } from '../../lib/compress-image';
 import { absensi as attendancePage } from '@/routes/mahasiswa';
 import { show as recapShow } from '@/routes/andalas/absensi/rekap';
 import { store as nonMuslimStore } from '@/routes/andalas/absensi/non-muslim';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useForm } from '@inertiajs/react';
 import {
+    AlertTriangle,
     Calendar,
     Camera,
     CheckCircle2,
     Clock,
     Eye,
+    Loader2,
+    MapPin,
+    MapPinOff,
+    RefreshCw,
     ShieldAlert,
     Sparkles,
+    XCircle,
 } from 'lucide-react';
 import { recordActivity } from '@/actions/App/Http/Controllers/AbsensiController';
 import {
@@ -39,6 +46,7 @@ type Attendance = {
     attended_at?: string | null;
     attendance_status?: string;
     status_source?: string;
+    leave_jenis?: string | null;
     is_present: boolean;
     corrected_at?: string | null;
     correction_reason?: string | null;
@@ -48,6 +56,8 @@ type Attendance = {
 type Attempt = {
     rejection_reason?: string | null;
     distance_meters?: number | null;
+    radius_meters?: number | null;
+    activity_title?: string | null;
 };
 
 type StudentMuslimRecap = {
@@ -106,21 +116,95 @@ type Props = {
     };
 };
 
-const rejectionMessages: Record<string, string> = {
-    session_not_open: 'Sesi belum dibuka atau sudah ditutup.',
-    token_expired: 'Masa berlaku QR sudah habis.',
-    token_invalid: 'QR tidak valid. Pindai QR terbaru.',
-    ineligible:
-        'Absensi hanya untuk mahasiswa binaan (mahasiswa baru lokal) sesuai jalur agamanya.',
-    location_inaccurate: 'Lokasi kurang akurat. Aktifkan GPS dan coba lagi.',
-    outside_radius: 'Anda berada di luar radius kegiatan.',
-    wrong_building:
-        'Kegiatan ini khusus penghuni gedung lain. Gunakan QR kegiatan untuk gedung Anda.',
-    facilitator_unavailable:
-        'Fasilitator berada di luar radius atau lokasinya belum diperbarui.',
-    duplicate:
-        'Absensi Anda sudah memiliki catatan. Hubungi fasilitator jika perlu koreksi.',
+type ScanResultView = {
+    tone: 'success' | 'expired' | 'outside' | 'error';
+    title: string;
+    description: string;
 };
+
+function describeAttempt(attempt: Attempt): ScanResultView {
+    const reason = attempt.rejection_reason ?? null;
+    if (!reason) {
+        return {
+            tone: 'success',
+            title: 'Kehadiran Berhasil Dicatat',
+            description: attempt.activity_title
+                ? `Anda telah tercatat hadir pada kegiatan ${attempt.activity_title}.`
+                : 'Kehadiran Anda pada kegiatan ini telah berhasil dicatat.',
+        };
+    }
+
+    if (reason === 'token_expired' || reason === 'session_not_open') {
+        return {
+            tone: 'expired',
+            title: 'Absensi Sudah Selesai',
+            description:
+                'Durasi QR absensi untuk kegiatan ini telah berakhir sehingga tidak dapat lagi digunakan.',
+        };
+    }
+
+    if (reason === 'outside_radius') {
+        const dist =
+            attempt.distance_meters !== null &&
+            attempt.distance_meters !== undefined
+                ? Math.round(Number(attempt.distance_meters))
+                : null;
+        const radius = attempt.radius_meters ?? null;
+        const extra =
+            dist !== null && radius !== null
+                ? ` Jarak perangkat Anda sekitar ${dist} meter dari lokasi kegiatan (maksimal ${radius} meter).`
+                : ' Pastikan Anda berada di dalam area kegiatan bersama fasilitator.';
+        return {
+            tone: 'outside',
+            title: 'Anda tidak berada dalam lokasi absensi',
+            description: `Lokasi Anda terdeteksi di luar radius geofencing kegiatan.${extra}`,
+        };
+    }
+
+    const messages: Record<string, { title: string; description: string }> = {
+        token_invalid: {
+            title: 'QR Tidak Valid',
+            description:
+                'QR absensi tidak dikenali. Pastikan Anda memindai QR terbaru yang ditampilkan fasilitator.',
+        },
+        ineligible: {
+            title: 'Tidak Termasuk Peserta Sesi',
+            description:
+                'Absensi ini hanya berlaku untuk mahasiswa binaan Muslim di gedung kegiatan terkait.',
+        },
+        location_inaccurate: {
+            title: 'Sinyal GPS Kurang Akurat',
+            description:
+                'Akurasi lokasi perangkat masih rendah. Aktifkan GPS presisi tinggi lalu coba pindai kembali.',
+        },
+        wrong_building: {
+            title: 'Gedung Kegiatan Tidak Sesuai',
+            description:
+                'QR kegiatan ini khusus penghuni gedung lain. Pindai QR kegiatan untuk gedung Anda.',
+        },
+        facilitator_unavailable: {
+            title: 'Lokasi Fasilitator Belum Tersedia',
+            description:
+                'Lokasi fasilitator pembuat kegiatan belum diperbarui di area absensi. Coba pindai beberapa saat lagi.',
+        },
+        duplicate: {
+            title: 'Kehadiran Sudah Tercatat',
+            description:
+                'Anda sudah melakukan absensi pada kegiatan ini sebelumnya.',
+        },
+    };
+
+    const matched = messages[reason] ?? {
+        title: 'Absensi Tidak Dapat Diterima',
+        description:
+            'Terjadi kendala saat mencatat kehadiran. Silakan coba pindai ulang.',
+    };
+
+    return {
+        tone: 'error',
+        ...matched,
+    };
+}
 
 function formatDateId(iso?: string | null): string {
     if (!iso) return '—';
@@ -132,6 +216,53 @@ function formatDateId(iso?: string | null): string {
         month: 'long',
         year: 'numeric',
     });
+}
+
+function statusMetaForHistory(row: Attendance): {
+    label: string;
+    badgeClass: string;
+} {
+    const raw = row.attendance_status ?? '';
+    const effective =
+        raw === 'izin' && row.leave_jenis === 'pulkam' ? 'pulkam' : raw;
+    if (effective === 'hadir' || (!effective && row.is_present)) {
+        return {
+            label: 'Hadir',
+            badgeClass:
+                'border-emerald-200 bg-emerald-100 text-emerald-800 font-semibold',
+        };
+    }
+    if (effective === 'pulkam') {
+        return {
+            label: 'Pulang Kampung',
+            badgeClass: 'border-sky-200 bg-sky-100 text-sky-800 font-semibold',
+        };
+    }
+    if (effective === 'izin') {
+        return {
+            label: 'Izin',
+            badgeClass:
+                'border-indigo-200 bg-indigo-100 text-indigo-800 font-semibold',
+        };
+    }
+    if (effective === 'sakit') {
+        return {
+            label: 'Sakit',
+            badgeClass:
+                'border-amber-200 bg-amber-100 text-amber-800 font-semibold',
+        };
+    }
+    if (effective === 'alfa') {
+        return {
+            label: 'Alfa',
+            badgeClass:
+                'border-rose-200 bg-rose-100 text-rose-800 font-semibold',
+        };
+    }
+    return {
+        label: 'Belum absen',
+        badgeClass: 'border-slate-200 bg-slate-100 text-slate-600 font-medium',
+    };
 }
 
 export default function BarcodeAbsensi({
@@ -174,16 +305,20 @@ export default function BarcodeAbsensi({
         }
     }, []);
 
-    // Muslim QR state
+    // Muslim QR state (auto-submit immediately after QR scan)
     const [locationError, setLocationError] = useState('');
     const [locationBusy, setLocationBusy] = useState(false);
+    const [dismissedAttempt, setDismissedAttempt] = useState(false);
     const qrForm = useForm({
         token: '',
         latitude: 0,
         longitude: 0,
         accuracy_meters: 0,
     });
-    const [scanned, setScanned] = useState(() =>
+    const [pendingScan, setPendingScan] = useState<{
+        sessionId: string;
+        token: string;
+    } | null>(() =>
         typeof window === 'undefined'
             ? null
             : parseAttendanceQr(
@@ -192,11 +327,87 @@ export default function BarcodeAbsensi({
                   attendancePage.url(),
               ),
     );
-    const sessionId = scanned?.sessionId;
-    const token = scanned?.token;
+    const autoSubmittedKeyRef = useRef<string | null>(null);
+
+    const submitScannedQr = useCallback(
+        (target: { sessionId: string; token: string }) => {
+            if (!navigator.geolocation) {
+                setLocationError(
+                    'Perangkat tidak mendukung GPS. Gunakan ponsel dengan lokasi aktif.',
+                );
+                return;
+            }
+            setLocationBusy(true);
+            setLocationError('');
+            setDismissedAttempt(false);
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    qrForm.transform(() => ({
+                        token: target.token,
+                        latitude: position.coords.latitude,
+                        longitude: position.coords.longitude,
+                        accuracy_meters: position.coords.accuracy,
+                    }));
+                    qrForm.post(
+                        recordActivity.url({ session: target.sessionId }),
+                        {
+                            preserveScroll: true,
+                            onFinish: () => {
+                                setLocationBusy(false);
+                                setPendingScan(null);
+                            },
+                        },
+                    );
+                },
+                () => {
+                    setLocationBusy(false);
+                    setLocationError(
+                        'Lokasi perangkat belum dapat diambil. Izinkan akses lokasi dan aktifkan GPS lalu coba lagi.',
+                    );
+                },
+                { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 },
+            );
+        },
+        [qrForm],
+    );
+
+    // Auto-submit once if student arrived via native camera QR URL (?session_id=...&token=...)
+    useEffect(() => {
+        if (!pendingScan || attendance_attempt || isNonMuslim) {
+            return;
+        }
+        const key = `${pendingScan.sessionId}:${pendingScan.token}`;
+        if (autoSubmittedKeyRef.current === key) {
+            return;
+        }
+        autoSubmittedKeyRef.current = key;
+        submitScannedQr(pendingScan);
+    }, [pendingScan, attendance_attempt, isNonMuslim, submitScannedQr]);
+
+    function handleQrRead(parsed: { sessionId: string; token: string }) {
+        const key = `${parsed.sessionId}:${parsed.token}`;
+        autoSubmittedKeyRef.current = key;
+        setPendingScan(parsed);
+        submitScannedQr(parsed);
+    }
+
+    function resetForRescan() {
+        setDismissedAttempt(true);
+        setPendingScan(null);
+        setLocationError('');
+        autoSubmittedKeyRef.current = null;
+        qrForm.clearErrors();
+        if (
+            typeof window !== 'undefined' &&
+            window.location.search.includes('session_id=')
+        ) {
+            window.history.replaceState({}, '', attendancePage.url());
+        }
+    }
 
     // Non-Muslim selfie form state
     const [selfiePreview, setSelfiePreview] = useState<string | null>(null);
+    const [compressingSelfie, setCompressingSelfie] = useState(false);
     const [viewingWeek, setViewingWeek] = useState<NonMuslimWeekCell | null>(
         null,
     );
@@ -214,35 +425,26 @@ export default function BarcodeAbsensi({
         };
     }, [selfiePreview]);
 
-    function submitQr() {
-        if (!sessionId || !token || !navigator.geolocation) {
-            setLocationError(
-                'Pindai QR fasilitator dan izinkan akses lokasi pada perangkat Anda.',
-            );
+    async function handleSelfiePicked(file: File | null) {
+        if (!file) {
+            nonMuslimForm.setData('selfie', null);
+            if (selfiePreview) {
+                URL.revokeObjectURL(selfiePreview);
+            }
+            setSelfiePreview(null);
             return;
         }
-        setLocationBusy(true);
-        setLocationError('');
-        navigator.geolocation.getCurrentPosition(
-            (position) => {
-                qrForm.transform(() => ({
-                    token,
-                    latitude: position.coords.latitude,
-                    longitude: position.coords.longitude,
-                    accuracy_meters: position.coords.accuracy,
-                }));
-                qrForm.post(recordActivity.url({ session: sessionId }), {
-                    onFinish: () => setLocationBusy(false),
-                });
-            },
-            () => {
-                setLocationBusy(false);
-                setLocationError(
-                    'Lokasi tidak dapat diambil. Izinkan akses lokasi dan aktifkan GPS.',
-                );
-            },
-            { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 },
-        );
+        setCompressingSelfie(true);
+        try {
+            const compressed = await compressImageFile(file);
+            nonMuslimForm.setData('selfie', compressed);
+            if (selfiePreview) {
+                URL.revokeObjectURL(selfiePreview);
+            }
+            setSelfiePreview(URL.createObjectURL(compressed));
+        } finally {
+            setCompressingSelfie(false);
+        }
     }
 
     function submitNonMuslim(event: FormEvent) {
@@ -289,7 +491,6 @@ export default function BarcodeAbsensi({
                     subtitle={`Mahasiswa Binaan · Agama: ${recap.agama_label}${recap.gedung ? ` · ${recap.gedung.nama_gedung}` : ''}`}
                 />
 
-                {/* Weekend Submission Card */}
                 <Card className="space-y-4 p-5 md:p-6">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -391,28 +592,15 @@ export default function BarcodeAbsensi({
                                         capture="user"
                                         className={inputClass}
                                         onChange={(e) => {
-                                            const file =
-                                                e.target.files?.[0] ?? null;
-                                            nonMuslimForm.setData(
-                                                'selfie',
-                                                file,
-                                            );
-                                            if (selfiePreview) {
-                                                URL.revokeObjectURL(
-                                                    selfiePreview,
-                                                );
-                                            }
-                                            setSelfiePreview(
-                                                file
-                                                    ? URL.createObjectURL(file)
-                                                    : null,
+                                            void handleSelfiePicked(
+                                                e.target.files?.[0] ?? null,
                                             );
                                         }}
                                     />
                                     <p className="text-base-content/60 mt-1 text-xs">
-                                        Ambil foto selfie langsung atau pilih
-                                        foto dari galeri (JPG/PNG/WebP, maks. 5
-                                        MB).
+                                        {compressingSelfie
+                                            ? 'Mengoptimalkan ukuran foto…'
+                                            : 'Ambil foto selfie langsung atau pilih foto dari galeri (otomatis dikompres agar cepat).'}
                                     </p>
                                 </FormField>
 
@@ -481,7 +669,10 @@ export default function BarcodeAbsensi({
                             <div className="flex justify-end">
                                 <Button
                                     type="submit"
-                                    disabled={nonMuslimForm.processing}
+                                    disabled={
+                                        nonMuslimForm.processing ||
+                                        compressingSelfie
+                                    }
                                     className="gap-2"
                                 >
                                     <Camera className="size-4" />
@@ -494,7 +685,6 @@ export default function BarcodeAbsensi({
                     )}
                 </Card>
 
-                {/* Personal Non-Muslim Monthly Recap Card */}
                 <Card className="space-y-4 p-5 md:p-6">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
@@ -533,7 +723,7 @@ export default function BarcodeAbsensi({
                         </p>
                     )}
 
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid grid-cols-2 gap-3">
                         <div className="border-success/30 bg-success/5 rounded-xl border p-3.5">
                             <p className="text-base-content/60 text-xs">
                                 Jumlah Hadir ({recap.month_label})
@@ -562,7 +752,7 @@ export default function BarcodeAbsensi({
                         </div>
                     </div>
 
-                    <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+                    <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-5">
                         {summary.weeks.map((week) => (
                             <button
                                 key={week.weekend_sunday}
@@ -596,7 +786,6 @@ export default function BarcodeAbsensi({
                     </div>
                 </Card>
 
-                {/* Non-Muslim History Table */}
                 <Table
                     columns={[
                         {
@@ -712,9 +901,13 @@ export default function BarcodeAbsensi({
         );
     }
 
-    // ── MUSLIM STUDENT EXPERIENCE ────────────────────────────────────────────
+    // ── MUSLIM STUDENT EXPERIENCE (Gambar 10 & 11) ───────────────────────────
     const muslimRecap = recap?.mode === 'muslim' ? recap : null;
     const muslimSummary = muslimRecap?.summary;
+    const isProcessingScan = locationBusy || qrForm.processing;
+    const visibleAttempt =
+        attendance_attempt && !dismissedAttempt ? attendance_attempt : null;
+    const attemptView = visibleAttempt ? describeAttempt(visibleAttempt) : null;
 
     return (
         <div className="space-y-5">
@@ -723,64 +916,138 @@ export default function BarcodeAbsensi({
                 subtitle="Kehadiran mahasiswa binaan Muslim melalui QR kegiatan dengan validasi lokasi."
             />
 
-            <Card className="space-y-4 p-6">
-                {!scanned && <AttendanceQrScanner onRead={setScanned} />}
-                <p>
-                    {sessionId && token
-                        ? 'QR berhasil dibaca. Konfirmasi kehadiran dengan lokasi perangkat Anda.'
-                        : 'Pastikan GPS aktif dan Anda berada di lokasi kegiatan bersama fasilitator.'}
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                        disabled={
-                            !sessionId ||
-                            !token ||
-                            locationBusy ||
-                            qrForm.processing
-                        }
-                        onClick={submitQr}
+            {/* Clean QR Scanner & Instant Auto-Submit Result Card (Gambar 10 & 11) */}
+            <Card className="space-y-4 p-5 sm:p-6">
+                {isProcessingScan ? (
+                    <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
+                        <Loader2 className="text-primary size-10 animate-spin" />
+                        <div className="space-y-1">
+                            <p className="text-sm font-semibold">
+                                Memverifikasi Lokasi &amp; Mencatat Kehadiran…
+                            </p>
+                            <p className="text-base-content/60 text-xs">
+                                Mohon tunggu sebentar dan pastikan GPS aktif.
+                            </p>
+                        </div>
+                    </div>
+                ) : attemptView ? (
+                    <div
+                        role="status"
+                        className={`space-y-4 rounded-2xl border p-5 text-center ${
+                            attemptView.tone === 'success'
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
+                                : attemptView.tone === 'expired'
+                                  ? 'border-amber-300 bg-amber-50 text-amber-950'
+                                  : 'border-rose-200 bg-rose-50 text-rose-950'
+                        }`}
                     >
-                        {locationBusy || qrForm.processing
-                            ? 'Memeriksa lokasi...'
-                            : 'Konfirmasi Kehadiran'}
-                    </Button>
-                    {scanned && (
-                        <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            disabled={locationBusy || qrForm.processing}
-                            onClick={() => {
-                                setScanned(null);
-                                qrForm.clearErrors();
-                            }}
-                        >
-                            Pindai QR lain
-                        </button>
-                    )}
-                </div>
-                {locationError && (
-                    <p role="alert" className="text-error text-sm">
-                        {locationError}
-                    </p>
+                        <div className="flex justify-center">
+                            {attemptView.tone === 'success' ? (
+                                <div className="flex size-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                                    <CheckCircle2 className="size-8" />
+                                </div>
+                            ) : attemptView.tone === 'expired' ? (
+                                <div className="flex size-14 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                                    <Clock className="size-8" />
+                                </div>
+                            ) : attemptView.tone === 'outside' ? (
+                                <div className="flex size-14 items-center justify-center rounded-full bg-rose-100 text-rose-700">
+                                    <MapPinOff className="size-8" />
+                                </div>
+                            ) : (
+                                <div className="flex size-14 items-center justify-center rounded-full bg-rose-100 text-rose-700">
+                                    <XCircle className="size-8" />
+                                </div>
+                            )}
+                        </div>
+                        <div className="space-y-1">
+                            <h2 className="text-base font-bold sm:text-lg">
+                                {attemptView.title}
+                            </h2>
+                            <p className="mx-auto max-w-md text-xs leading-relaxed opacity-85 sm:text-sm">
+                                {attemptView.description}
+                            </p>
+                        </div>
+                        <div className="flex justify-center">
+                            <Button
+                                type="button"
+                                variant={
+                                    attemptView.tone === 'success'
+                                        ? 'secondary'
+                                        : 'primary'
+                                }
+                                onClick={resetForRescan}
+                                className="gap-1.5"
+                            >
+                                <RefreshCw className="size-4" />
+                                {attemptView.tone === 'success'
+                                    ? 'Pindai QR Kegiatan Lain'
+                                    : 'Coba Pindai Lagi'}
+                            </Button>
+                        </div>
+                    </div>
+                ) : locationError ? (
+                    <div
+                        role="alert"
+                        className="space-y-4 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-center text-amber-950"
+                    >
+                        <div className="flex justify-center">
+                            <div className="flex size-14 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                                <AlertTriangle className="size-8" />
+                            </div>
+                        </div>
+                        <div className="space-y-1">
+                            <h2 className="text-base font-bold">
+                                Gagal Mengambil Lokasi GPS
+                            </h2>
+                            <p className="mx-auto max-w-md text-xs leading-relaxed opacity-85 sm:text-sm">
+                                {locationError}
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap justify-center gap-2">
+                            {pendingScan && (
+                                <Button
+                                    type="button"
+                                    onClick={() => submitScannedQr(pendingScan)}
+                                    className="gap-1.5"
+                                >
+                                    <MapPin className="size-4" />
+                                    Coba Ambil Lokasi Lagi
+                                </Button>
+                            )}
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={resetForRescan}
+                            >
+                                Pindai QR Lain
+                            </Button>
+                        </div>
+                    </div>
+                ) : (
+                    <>
+                        <AttendanceQrScanner
+                            onRead={handleQrRead}
+                            disabled={isProcessingScan}
+                        />
+                        <p className="text-base-content/60 flex items-center justify-center gap-1.5 text-center text-xs">
+                            <MapPin className="size-3.5 shrink-0" />
+                            Pastikan GPS aktif dan Anda berada di lokasi
+                            kegiatan.
+                        </p>
+                    </>
                 )}
+
                 {Object.entries(qrForm.errors).map(([key, error]) => (
-                    <p role="alert" key={key} className="text-error text-sm">
+                    <p
+                        role="alert"
+                        key={key}
+                        className="border-error/30 bg-error/5 text-error rounded-xl border px-3.5 py-2.5 text-xs font-medium"
+                    >
                         {error}
                     </p>
                 ))}
             </Card>
-
-            {attendance_attempt && (
-                <Card className="p-5">
-                    <p>
-                        {attendance_attempt.rejection_reason
-                            ? (rejectionMessages[
-                                  attendance_attempt.rejection_reason
-                              ] ?? 'Absensi tidak dapat diterima.')
-                            : 'Kehadiran berhasil dicatat.'}
-                    </p>
-                </Card>
-            )}
 
             {/* Personal Monthly Recap Card (Muslim) */}
             {muslimRecap && muslimSummary && (
@@ -948,82 +1215,131 @@ export default function BarcodeAbsensi({
                 </Card>
             )}
 
-            <Table
-                columns={[
-                    {
-                        key: 'session.kegiatan.judul',
-                        label: 'Kegiatan',
-                        render: (row: Attendance) =>
-                            row.session?.kegiatan?.judul ?? '-',
-                    },
-                    {
-                        key: 'session.opens_at',
-                        label: 'Waktu kegiatan',
-                        render: (row: Attendance) =>
-                            row.session?.opens_at
-                                ? new Date(row.session.opens_at).toLocaleString(
-                                      'id-ID',
-                                  )
-                                : '-',
-                    },
-                    {
-                        key: 'attended_at',
-                        label: 'Waktu pencatatan',
-                        render: (row: Attendance) =>
-                            row.attended_at
-                                ? new Date(row.attended_at).toLocaleString(
-                                      'id-ID',
-                                  )
-                                : 'Tidak melakukan scan',
-                    },
-                    {
-                        key: 'is_present',
-                        label: 'Kehadiran',
-                        render: (row: Attendance) => {
-                            const status = row.attendance_status ?? '';
-                            const label =
-                                ({
-                                    hadir: 'Hadir',
-                                    izin: 'Izin',
-                                    sakit: 'Sakit',
-                                    alfa: 'Alfa',
-                                    belum_absen: 'Belum absen',
-                                })[status] ??
-                                (row.is_present ? 'Hadir' : 'Tidak hadir');
-                            const color =
-                                status === 'hadir' ||
-                                (!status && row.is_present)
-                                    ? 'green'
-                                    : status === 'izin' || status === 'sakit'
-                                      ? 'blue'
-                                      : status === 'alfa'
-                                        ? 'red'
-                                        : 'gray';
-                            return <Badge color={color}>{label}</Badge>;
-                        },
-                    },
-                    {
-                        key: 'corrected_at',
-                        label: 'Pencatatan',
-                        render: (row: Attendance) =>
-                            row.corrected_at
-                                ? 'Koreksi manual'
-                                : row.status_source === 'leave'
-                                  ? 'Izin/sakit disetujui'
-                                  : row.attended_at
-                                    ? 'Scan QR'
-                                    : 'Status sesi',
-                    },
-                    {
-                        key: 'correction_reason',
-                        label: 'Alasan koreksi',
-                        render: (row: Attendance) =>
-                            row.correction_reason ?? '—',
-                    },
-                ]}
-                data={absensi}
-                emptyMessage="Belum ada riwayat kehadiran kegiatan."
-            />
+            {/* Mobile-Friendly Attendance History */}
+            <Card className="overflow-hidden">
+                <div className="border-base-200 border-b px-4 py-3 text-sm font-semibold">
+                    Riwayat Kehadiran Kegiatan
+                </div>
+
+                <div className="divide-base-200 divide-y md:hidden">
+                    {absensi.length === 0 ? (
+                        <p className="text-base-content/60 px-4 py-8 text-center text-sm">
+                            Belum ada riwayat kehadiran kegiatan.
+                        </p>
+                    ) : (
+                        absensi.map((row, idx) => {
+                            const meta = statusMetaForHistory(row);
+                            return (
+                                <div
+                                    key={idx}
+                                    className="flex items-start justify-between gap-3 p-3.5"
+                                >
+                                    <div className="min-w-0 space-y-0.5">
+                                        <p className="text-sm font-semibold">
+                                            {row.session?.kegiatan?.judul ??
+                                                'Kegiatan'}
+                                        </p>
+                                        <p className="text-base-content/60 text-xs">
+                                            {row.session?.opens_at
+                                                ? new Date(
+                                                      row.session.opens_at,
+                                                  ).toLocaleString('id-ID')
+                                                : '—'}
+                                        </p>
+                                        <p className="text-base-content/55 text-[11px]">
+                                            {row.corrected_at
+                                                ? 'Diperbarui fasilitator'
+                                                : row.status_source === 'leave'
+                                                  ? 'Perizinan aktif'
+                                                  : row.attended_at
+                                                    ? `Scan QR · ${new Date(row.attended_at).toLocaleTimeString('id-ID')}`
+                                                    : 'Tidak melakukan scan'}
+                                        </p>
+                                    </div>
+                                    <span
+                                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] ${meta.badgeClass}`}
+                                    >
+                                        {meta.label}
+                                    </span>
+                                </div>
+                            );
+                        })
+                    )}
+                </div>
+
+                <div className="hidden overflow-x-auto md:block">
+                    <table className="table-sm table w-full">
+                        <thead>
+                            <tr className="bg-base-200/70 text-xs">
+                                <th className="w-10 text-center">No</th>
+                                <th>Kegiatan</th>
+                                <th>Waktu Kegiatan</th>
+                                <th>Waktu Pencatatan</th>
+                                <th>Kehadiran</th>
+                                <th>Pencatatan</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {absensi.length === 0 ? (
+                                <tr>
+                                    <td
+                                        colSpan={6}
+                                        className="text-base-content/60 py-8 text-center text-sm"
+                                    >
+                                        Belum ada riwayat kehadiran kegiatan.
+                                    </td>
+                                </tr>
+                            ) : (
+                                absensi.map((row, idx) => {
+                                    const meta = statusMetaForHistory(row);
+                                    return (
+                                        <tr key={idx}>
+                                            <td className="text-base-content/60 text-center text-xs">
+                                                {idx + 1}
+                                            </td>
+                                            <td className="font-medium">
+                                                {row.session?.kegiatan?.judul ??
+                                                    '-'}
+                                            </td>
+                                            <td className="text-xs whitespace-nowrap">
+                                                {row.session?.opens_at
+                                                    ? new Date(
+                                                          row.session.opens_at,
+                                                      ).toLocaleString('id-ID')
+                                                    : '-'}
+                                            </td>
+                                            <td className="text-xs whitespace-nowrap">
+                                                {row.attended_at
+                                                    ? new Date(
+                                                          row.attended_at,
+                                                      ).toLocaleString('id-ID')
+                                                    : 'Tidak melakukan scan'}
+                                            </td>
+                                            <td>
+                                                <span
+                                                    className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs ${meta.badgeClass}`}
+                                                >
+                                                    {meta.label}
+                                                </span>
+                                            </td>
+                                            <td className="text-xs">
+                                                {row.corrected_at
+                                                    ? 'Diperbarui fasilitator'
+                                                    : row.status_source ===
+                                                        'leave'
+                                                      ? 'Perizinan aktif'
+                                                      : row.attended_at
+                                                        ? 'Scan QR'
+                                                        : 'Otomatis sesi'}
+                                            </td>
+                                        </tr>
+                                    );
+                                })
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </Card>
         </div>
     );
 }

@@ -41,12 +41,12 @@ class RecordAttendanceAttempt
                 ! $session->kegiatan->allowsStudent($student) => AttendanceRejectionReason::WrongBuilding,
                 $session->kegiatan->gedung_id !== null && ! $session->participants()->where('mahasiswa_id', $student->id)->exists() => AttendanceRejectionReason::Ineligible,
                 ! $this->validCoordinates($latitude, $longitude) || ! is_finite($accuracyMeters) || $accuracyMeters < 0 || $accuracyMeters > $session->maximum_accuracy_meters => AttendanceRejectionReason::LocationInaccurate,
-                $session->facilitator_located_at === null
+                ! $session->manual_location && ($session->facilitator_located_at === null
                     || $session->facilitator_located_at->lt($now->copy()->subSeconds(60))
                     || $session->facilitator_accuracy_meters === null
                     || $session->facilitator_accuracy_meters > $session->maximum_accuracy_meters
                     || $session->facilitator_latitude === null || $session->facilitator_longitude === null
-                    || $this->distance->meters($session->anchor_latitude, $session->anchor_longitude, $session->facilitator_latitude, $session->facilitator_longitude) > $session->radius_meters => AttendanceRejectionReason::FacilitatorUnavailable,
+                    || $this->distance->meters($session->anchor_latitude, $session->anchor_longitude, $session->facilitator_latitude, $session->facilitator_longitude) > $session->radius_meters) => AttendanceRejectionReason::FacilitatorUnavailable,
                 $distanceMeters > $session->radius_meters => AttendanceRejectionReason::OutsideRadius,
                 $session->attendances()->where('mahasiswa_id', $student->id)->exists() => AttendanceRejectionReason::Duplicate,
                 default => null,

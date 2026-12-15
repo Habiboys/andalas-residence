@@ -16,7 +16,7 @@ class AttendanceSession extends BaseModel
     protected $fillable = [
         'kegiatan_id', 'facilitator_id', 'qr_token_hash', 'qr_token', 'opens_at', 'expires_at', 'closed_at',
         'facilitator_latitude', 'facilitator_longitude', 'facilitator_accuracy_meters', 'facilitator_located_at',
-        'anchor_latitude', 'anchor_longitude', 'radius_meters', 'maximum_accuracy_meters',
+        'anchor_latitude', 'anchor_longitude', 'radius_meters', 'maximum_accuracy_meters', 'manual_location',
     ];
 
     protected $hidden = ['qr_token', 'qr_token_hash'];
@@ -42,6 +42,7 @@ class AttendanceSession extends BaseModel
             'anchor_longitude' => 'float',
             'radius_meters' => 'integer',
             'maximum_accuracy_meters' => 'integer',
+            'manual_location' => 'boolean',
         ];
     }
 

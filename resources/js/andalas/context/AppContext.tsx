@@ -42,10 +42,14 @@ export interface User {
     no_hp?: string;
     prodi?: string;
     angkatan?: string;
+    unit_kerja?: string | null;
     student_stage?: string;
     needs_service_selection?: boolean;
     barcode_code?: string;
     status_huni?: string;
+    agama?: string | null;
+    agama_label?: string | null;
+    is_non_muslim?: boolean;
     client_profile_category?: string | null;
     attendance_eligible?: boolean;
     foto_profil?: string;

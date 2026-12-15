@@ -19,12 +19,15 @@ class AttendanceStatusResolver
         $sessionDate = $session->opens_at->copy()->timezone(config('residence.timezone'))->toDateString();
         $approvedLeaves ??= PengajuanIzinPulang::query()
             ->whereIn('mahasiswa_id', $session->participants->pluck('mahasiswa_id'))
-            ->where('gedung_id', $session->kegiatan->gedung_id)
+            ->where(function ($query) use ($session): void {
+                $query->where('gedung_id', $session->kegiatan->gedung_id)
+                    ->orWhereNull('gedung_id');
+            })
             ->whereIn('status', [StatusIzinPulang::Disetujui, StatusIzinPulang::SedangIzin, StatusIzinPulang::SudahSampai, StatusIzinPulang::SelesaiKembali])
             ->whereDate('tanggal_mulai', '<=', $sessionDate)
             ->whereDate('tanggal_kembali', '>=', $sessionDate)
             ->orderByDesc('created_at')->get();
-        $leaves = $approvedLeaves->filter(fn (PengajuanIzinPulang $leave): bool => $leave->gedung_id === $session->kegiatan->gedung_id
+        $leaves = $approvedLeaves->filter(fn (PengajuanIzinPulang $leave): bool => ($leave->gedung_id === null || $leave->gedung_id === $session->kegiatan->gedung_id)
             && $leave->tanggal_mulai->toDateString() <= $sessionDate
             && $leave->tanggal_kembali->toDateString() >= $sessionDate)->groupBy('mahasiswa_id');
 
@@ -33,17 +36,20 @@ class AttendanceStatusResolver
             $leave = ($leaves->get($participant->mahasiswa_id) ?? collect())->first(
                 fn (PengajuanIzinPulang $candidate): bool => $candidate->kembali_pada === null || $candidate->kembali_pada->gt($session->opens_at)
             );
+            $manualStatus = $record?->corrected_at !== null
+                ? ($record->attendance_status ?: ($record->is_present ? 'hadir' : 'alfa'))
+                : null;
             $status = match (true) {
-                $record?->corrected_at !== null => $record->is_present ? 'hadir' : 'alfa',
+                $manualStatus !== null => $manualStatus,
                 (bool) $record?->is_present => 'hadir',
                 $leave !== null => $leave->jenis === 'sakit' ? 'sakit' : 'izin',
                 $session->closed_at !== null || now()->gte($session->expires_at) => 'alfa',
                 default => 'belum_absen',
             };
             $source = match (true) {
-                $record?->corrected_at !== null => 'manual',
+                $manualStatus !== null => 'manual',
                 (bool) $record?->is_present => 'scan',
-                in_array($status, ['izin', 'sakit'], true) => 'leave',
+                in_array($status, ['izin', 'sakit', 'pulkam'], true) => 'leave',
                 default => 'session',
             };
 
@@ -56,8 +62,8 @@ class AttendanceStatusResolver
                 'is_present' => $status === 'hadir',
                 'attendance_status' => $status,
                 'status_source' => $source,
-                'leave_id' => $source === 'leave' ? $leave->id : null,
-                'leave_jenis' => $source === 'leave' ? $leave->jenis : null,
+                'leave_id' => $source === 'leave' ? $leave?->id : null,
+                'leave_jenis' => $source === 'leave' ? $leave?->jenis : ($status === 'pulkam' ? 'pulkam' : null),
                 'scanned' => $record?->attendance_attempt_id !== null,
                 'attended_at' => $record?->attended_at,
                 'correction_reason' => $record?->correction_reason,

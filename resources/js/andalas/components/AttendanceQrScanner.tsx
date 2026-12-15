@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, CameraOff, Link2, QrCode } from 'lucide-react';
+import { Camera, CameraOff, QrCode } from 'lucide-react';
 import { absensi } from '@/routes/mahasiswa';
 import { parseAttendanceQr } from '../lib/attendance-qr';
 
@@ -13,8 +13,10 @@ type DetectorConstructor = {
 
 export default function AttendanceQrScanner({
     onRead,
+    disabled = false,
 }: {
     onRead: (value: { sessionId: string; token: string }) => void;
+    disabled?: boolean;
 }) {
     const video = useRef<HTMLVideoElement>(null);
     const stream = useRef<MediaStream | null>(null);
@@ -24,7 +26,6 @@ export default function AttendanceQrScanner({
     const [running, setRunning] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    const [link, setLink] = useState('');
 
     function stop() {
         stopped.current = true;
@@ -72,13 +73,13 @@ export default function AttendanceQrScanner({
         ).BarcodeDetector;
         if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
             setError(
-                'Kamera memerlukan HTTPS atau localhost. Anda juga dapat memindai melalui kamera ponsel dan membuka tautan QR.',
+                'Kamera memerlukan koneksi aman (HTTPS). Anda juga dapat memindai QR langsung melalui kamera ponsel.',
             );
             return;
         }
         if (!BarcodeDetector) {
             setError(
-                'Pemindai langsung belum didukung browser ini. Gunakan kamera bawaan ponsel untuk membuka QR, atau tempel tautannya di bawah.',
+                'Pemindai kamera langsung belum didukung browser ini. Pindai QR menggunakan kamera bawaan ponsel Anda.',
             );
             return;
         }
@@ -127,14 +128,14 @@ export default function AttendanceQrScanner({
             stop();
             if (mounted.current)
                 setError(
-                    'Kamera tidak dapat dibuka. Periksa izin kamera, atau gunakan kamera ponsel dan tempel tautan QR di bawah.',
+                    'Kamera tidak dapat dibuka. Periksa izin kamera pada browser Anda.',
                 );
         }
     }
 
     return (
-        <div className="space-y-4">
-            <div className="border-primary/30 bg-base-200/50 overflow-hidden rounded-2xl border border-dashed p-5">
+        <div className="space-y-3">
+            <div className="border-primary/30 bg-base-200/40 overflow-hidden rounded-2xl border border-dashed p-5">
                 <video
                     ref={video}
                     playsInline
@@ -146,12 +147,20 @@ export default function AttendanceQrScanner({
                     }
                 />
                 {!running && !busy && (
-                    <div className="flex flex-col items-center gap-3 py-6 text-center">
-                        <QrCode className="text-primary size-12" />
-                        <p className="text-base-content/60 max-w-xs text-sm">
-                            Arahkan kamera ke QR kegiatan yang ditampilkan
-                            fasilitator.
-                        </p>
+                    <div className="flex flex-col items-center gap-3 py-5 text-center">
+                        <div className="bg-primary/10 text-primary flex size-16 items-center justify-center rounded-2xl">
+                            <QrCode className="size-9" />
+                        </div>
+                        <div className="space-y-1">
+                            <p className="text-sm font-semibold">
+                                Siap Memindai QR Kegiatan
+                            </p>
+                            <p className="text-base-content/60 max-w-xs text-xs leading-relaxed">
+                                Arahkan kamera ke QR yang ditampilkan
+                                fasilitator. Kehadiran dicatat otomatis setelah
+                                QR terbaca.
+                            </p>
+                        </div>
                     </div>
                 )}
                 <div className="mt-4 flex justify-center gap-2">
@@ -167,6 +176,7 @@ export default function AttendanceQrScanner({
                         <button
                             className="btn btn-primary gap-2"
                             type="button"
+                            disabled={disabled}
                             onClick={() => void start()}
                         >
                             <Camera className="size-4" /> Buka kamera / Scan QR
@@ -174,39 +184,11 @@ export default function AttendanceQrScanner({
                     )}
                 </div>
             </div>
-            <form
-                className="space-y-2"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    accept(link);
-                }}
-            >
-                <label
-                    htmlFor="attendance-qr-link"
-                    className="text-xs font-medium"
-                >
-                    Sudah memindai dengan kamera ponsel? Tempel tautan QR
-                </label>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                    <input
-                        id="attendance-qr-link"
-                        className="input input-bordered w-full"
-                        type="text"
-                        value={link}
-                        onChange={(event) => setLink(event.target.value)}
-                        placeholder="Tautan absensi dari QR fasilitator"
-                        required
-                    />
-                    <button
-                        className="btn btn-outline shrink-0 gap-2"
-                        type="submit"
-                    >
-                        <Link2 className="size-4" /> Baca tautan
-                    </button>
-                </div>
-            </form>
             {error && (
-                <p className="text-error text-sm" role="alert">
+                <p
+                    className="border-error/30 bg-error/5 text-error rounded-xl border px-3.5 py-2.5 text-xs font-medium"
+                    role="alert"
+                >
                     {error}
                 </p>
             )}

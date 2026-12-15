@@ -11,7 +11,7 @@ class Kegiatan extends BaseModel
     protected $table = 'kegiatan';
 
     protected $fillable = [
-        'judul', 'deskripsi', 'tanggal_mulai', 'tanggal_selesai',
+        'judul', 'lokasi', 'deskripsi', 'tanggal_mulai', 'tanggal_selesai',
         'dibuat_oleh', 'gedung_id', 'jenis_kegiatan_id',
     ];
 

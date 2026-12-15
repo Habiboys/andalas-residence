@@ -3,6 +3,8 @@ import { router, useForm } from '@inertiajs/react';
 import {
     Calendar,
     CheckCircle2,
+    ChevronDown,
+    ChevronUp,
     Eye,
     FileSpreadsheet,
     Pencil,
@@ -11,6 +13,7 @@ import {
     Users,
 } from 'lucide-react';
 import { Badge, Button, Card, FormField, inputClass, Modal } from './ui';
+import { formatBuildingLabel } from '../lib/format';
 import {
     show as recapShow,
     exportMethod as recapExport,
@@ -255,6 +258,7 @@ export default function AttendanceRecapPanel({
     const [statusFilter, setStatusFilter] = useState('');
     const [rosterModalOpen, setRosterModalOpen] = useState(false);
     const [religionBusyId, setReligionBusyId] = useState<string | null>(null);
+    const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
     const [detailCell, setDetailCell] = useState<{
         student: NonMuslimRecapRow;
         week: NonMuslimWeekCell;
@@ -368,9 +372,9 @@ export default function AttendanceRecapPanel({
 
     return (
         <div className="space-y-4">
-            <Card className="p-4">
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                    <div className="flex flex-wrap items-end gap-3">
+            <Card className="p-3.5 sm:p-4">
+                <div className="space-y-3">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                         <FormField label="Bulan Rekap">
                             <input
                                 type="month"
@@ -390,7 +394,7 @@ export default function AttendanceRecapPanel({
                                 >
                                     {gedung.map((item) => (
                                         <option key={item.id} value={item.id}>
-                                            {item.nama_gedung}
+                                            {formatBuildingLabel(item)}
                                         </option>
                                     ))}
                                 </select>
@@ -399,7 +403,7 @@ export default function AttendanceRecapPanel({
                         <FormField label="Cari Mahasiswa">
                             <input
                                 type="search"
-                                placeholder="Nama, NIM, kamar..."
+                                placeholder="Nama atau kamar..."
                                 className={inputClass}
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
@@ -429,23 +433,22 @@ export default function AttendanceRecapPanel({
                             </select>
                         </FormField>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
                         {canManage && (
                             <Button
                                 type="button"
                                 variant="secondary"
                                 onClick={() => setRosterModalOpen(true)}
-                                className="gap-1.5"
+                                className="flex-1 gap-1.5 sm:flex-none"
                             >
                                 <Users className="size-4" />
-                                Atur Agama Binaan (
-                                {recap?.binaan_roster.length ?? 0})
+                                Atur Agama ({recap?.binaan_roster.length ?? 0})
                             </Button>
                         )}
                         {recap?.gedung && (
                             <a
                                 href={exportUrl}
-                                className="btn btn-primary btn-sm gap-1.5"
+                                className="btn btn-primary btn-sm flex-1 gap-1.5 sm:flex-none"
                             >
                                 <FileSpreadsheet className="size-4" />
                                 Unduh Excel (.xlsx)
@@ -467,53 +470,52 @@ export default function AttendanceRecapPanel({
 
             {mode === 'muslim' && recap && (
                 <>
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                        <Card className="p-4">
+                    <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
+                        <Card className="p-3.5 sm:p-4">
                             <p className="text-base-content/60 text-xs font-medium">
                                 Total Binaan Muslim
                             </p>
                             <p className="mt-1 text-2xl font-bold">
                                 {recap.muslim.summary.total_students}
                             </p>
-                            <p className="text-base-content/60 mt-0.5 text-xs">
-                                {recap.muslim.total_session_days} hari sesi pada{' '}
-                                {recap.month_label}
+                            <p className="text-base-content/60 mt-0.5 text-[11px]">
+                                {recap.muslim.total_session_days} hari sesi
                             </p>
                         </Card>
-                        <Card className="border-success/30 bg-success/5 p-4">
+                        <Card className="border-success/30 bg-success/5 p-3.5 sm:p-4">
                             <div className="text-success flex items-center gap-1.5 text-xs font-semibold">
-                                <Sparkles className="size-4" />
-                                Reward (Full Hadir)
+                                <Sparkles className="size-3.5 shrink-0" />
+                                <span>Reward (Full)</span>
                             </div>
                             <p className="text-success mt-1 text-2xl font-bold">
                                 {recap.muslim.summary.reward_count}
                             </p>
-                            <p className="text-base-content/60 mt-0.5 text-xs">
-                                Hadir penuh tanpa alfa, sakit, maupun izin
+                            <p className="text-base-content/60 mt-0.5 text-[11px]">
+                                Hadir penuh sebulan
                             </p>
                         </Card>
-                        <Card className="border-info/30 bg-info/5 p-4">
+                        <Card className="border-info/30 bg-info/5 p-3.5 sm:p-4">
                             <div className="text-info flex items-center gap-1.5 text-xs font-semibold">
-                                <CheckCircle2 className="size-4" />
-                                Bebas Iqob
+                                <CheckCircle2 className="size-3.5 shrink-0" />
+                                <span>Bebas Iqob</span>
                             </div>
                             <p className="text-info mt-1 text-2xl font-bold">
                                 {recap.muslim.summary.bebas_iqob_count}
                             </p>
-                            <p className="text-base-content/60 mt-0.5 text-xs">
-                                Alfa 0–6 hari pada bulan ini
+                            <p className="text-base-content/60 mt-0.5 text-[11px]">
+                                Alfa 0–6 hari
                             </p>
                         </Card>
-                        <Card className="border-error/40 bg-error/5 p-4">
+                        <Card className="border-error/40 bg-error/5 p-3.5 sm:p-4">
                             <div className="text-error flex items-center gap-1.5 text-xs font-semibold">
-                                <ShieldAlert className="size-4" />
-                                Menerima Iqob (Alfa &gt; 6 Hari)
+                                <ShieldAlert className="size-3.5 shrink-0" />
+                                <span>Menerima Iqob</span>
                             </div>
                             <p className="text-error mt-1 text-2xl font-bold">
                                 {recap.muslim.summary.dapat_iqob_count}
                             </p>
-                            <p className="text-base-content/60 mt-0.5 text-xs">
-                                Wajib ditindaklanjuti pada akhir bulan
+                            <p className="text-base-content/60 mt-0.5 text-[11px]">
+                                Alfa &gt; 6 hari
                             </p>
                         </Card>
                     </div>
@@ -522,10 +524,10 @@ export default function AttendanceRecapPanel({
                         <div className="border-base-200 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 text-xs">
                             <p className="font-semibold">
                                 Rekap Harian Muslim —{' '}
-                                {recap.gedung?.nama_gedung} ({recap.month_label}
-                                )
+                                {formatBuildingLabel(recap.gedung)} (
+                                {recap.month_label})
                             </p>
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="bg-success/15 text-success rounded px-1.5 py-0.5 font-semibold">
                                     H = Hadir
                                 </span>
@@ -539,12 +541,181 @@ export default function AttendanceRecapPanel({
                                     P = Pulkam
                                 </span>
                                 <span className="bg-primary/15 text-primary rounded px-1.5 py-0.5 font-semibold">
-                                    I = Izin Kegiatan
+                                    I = Izin
                                 </span>
                             </div>
                         </div>
 
-                        <div className="overflow-x-auto">
+                        {/* Mobile-Friendly Resident Recap Cards (Gambar 6) */}
+                        <div className="divide-base-200 divide-y md:hidden">
+                            {muslimRows.length === 0 ? (
+                                <p className="text-base-content/60 px-4 py-8 text-center text-sm">
+                                    Belum ada data mahasiswa binaan Muslim untuk
+                                    filter ini.
+                                </p>
+                            ) : (
+                                muslimRows.map((row) => {
+                                    const expanded = Boolean(
+                                        expandedIds[row.mahasiswa_id],
+                                    );
+                                    const activeDays = recap.muslim.days.filter(
+                                        (d) =>
+                                            d.has_session ||
+                                            Boolean(row.days[d.day]),
+                                    );
+                                    return (
+                                        <div
+                                            key={row.mahasiswa_id}
+                                            className={`space-y-3 p-3.5 ${
+                                                row.status_key === 'dapat_iqob'
+                                                    ? 'bg-error/5'
+                                                    : row.status_key ===
+                                                        'reward'
+                                                      ? 'bg-success/5'
+                                                      : ''
+                                            }`}
+                                        >
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div className="min-w-0">
+                                                    <p className="text-sm font-semibold">
+                                                        {row.no}. {row.nama}
+                                                    </p>
+                                                    <p className="text-base-content/60 text-xs">
+                                                        Kamar {row.room}
+                                                    </p>
+                                                </div>
+                                                <span
+                                                    className={statusPillClass(
+                                                        row.status_key,
+                                                    )}
+                                                >
+                                                    {row.status_label}
+                                                </span>
+                                            </div>
+
+                                            <div className="grid grid-cols-4 gap-1.5 text-center">
+                                                <div className="border-success/30 bg-success/10 rounded-lg border px-2 py-1.5">
+                                                    <p className="text-success text-[10px] font-medium">
+                                                        Hadir
+                                                    </p>
+                                                    <p className="text-success text-sm font-bold">
+                                                        {row.hadir}
+                                                    </p>
+                                                </div>
+                                                <div className="border-error/30 bg-error/10 rounded-lg border px-2 py-1.5">
+                                                    <p className="text-error text-[10px] font-medium">
+                                                        Alfa
+                                                    </p>
+                                                    <p className="text-error text-sm font-bold">
+                                                        {row.alfa}
+                                                    </p>
+                                                </div>
+                                                <div className="border-warning/30 bg-warning/10 rounded-lg border px-2 py-1.5">
+                                                    <p className="text-warning-content text-[10px] font-medium">
+                                                        Sakit
+                                                    </p>
+                                                    <p className="text-sm font-bold">
+                                                        {row.sakit}
+                                                    </p>
+                                                </div>
+                                                <div className="border-info/30 bg-info/10 rounded-lg border px-2 py-1.5">
+                                                    <p className="text-info text-[10px] font-medium">
+                                                        P / I
+                                                    </p>
+                                                    <p className="text-info text-sm font-bold">
+                                                        {row.pulkam_izin}
+                                                    </p>
+                                                </div>
+                                            </div>
+
+                                            {activeDays.length > 0 && (
+                                                <div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setExpandedIds(
+                                                                (prev) => ({
+                                                                    ...prev,
+                                                                    [row.mahasiswa_id]:
+                                                                        !prev[
+                                                                            row
+                                                                                .mahasiswa_id
+                                                                        ],
+                                                                }),
+                                                            )
+                                                        }
+                                                        className="text-primary inline-flex items-center gap-1 text-xs font-medium"
+                                                    >
+                                                        {expanded ? (
+                                                            <>
+                                                                <ChevronUp className="size-3.5" />
+                                                                Sembunyikan
+                                                                rincian harian
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <ChevronDown className="size-3.5" />
+                                                                Lihat rincian
+                                                                harian (
+                                                                {
+                                                                    activeDays.length
+                                                                }{' '}
+                                                                tgl)
+                                                            </>
+                                                        )}
+                                                    </button>
+                                                    {expanded && (
+                                                        <div className="mt-2 grid grid-cols-6 gap-1.5">
+                                                            {activeDays.map(
+                                                                (dayMeta) => {
+                                                                    const code =
+                                                                        row
+                                                                            .days[
+                                                                            dayMeta
+                                                                                .day
+                                                                        ] ?? '';
+                                                                    return (
+                                                                        <div
+                                                                            key={
+                                                                                dayMeta.day
+                                                                            }
+                                                                            className={`flex flex-col items-center rounded-lg px-1 py-1 text-center ${
+                                                                                code
+                                                                                    ? codeChipClass(
+                                                                                          code,
+                                                                                      )
+                                                                                    : 'border-base-200 bg-base-200/40 text-base-content/40 border'
+                                                                            }`}
+                                                                        >
+                                                                            <span className="text-[10px] opacity-75">
+                                                                                Tgl{' '}
+                                                                                {
+                                                                                    dayMeta.day
+                                                                                }
+                                                                            </span>
+                                                                            <span className="text-xs font-bold">
+                                                                                {code ===
+                                                                                'OPEN'
+                                                                                    ? '•'
+                                                                                    : code ||
+                                                                                      '—'}
+                                                                            </span>
+                                                                        </div>
+                                                                    );
+                                                                },
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })
+                            )}
+                        </div>
+
+                        {/* Desktop Full 1-31 Spreadsheet Matrix */}
+                        <div className="hidden overflow-x-auto md:block">
                             <table className="table-xs table w-full">
                                 <thead>
                                     <tr className="bg-base-200/70">
@@ -788,15 +959,88 @@ export default function AttendanceRecapPanel({
                         <div className="border-base-200 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 text-xs">
                             <p className="font-semibold">
                                 Rekap Bulanan Non-Muslim —{' '}
-                                {recap.gedung?.nama_gedung} ({recap.month_label}
-                                )
+                                {formatBuildingLabel(recap.gedung)} (
+                                {recap.month_label})
                             </p>
                             <p className="text-base-content/60">
-                                Klik sel minggu untuk melihat bukti selfie,
+                                Ketuk minggu untuk melihat bukti selfie,
                                 ringkasan ibadah, atau koreksi manual.
                             </p>
                         </div>
-                        <div className="overflow-x-auto">
+
+                        {/* Mobile Non-Muslim Recap Cards */}
+                        <div className="divide-base-200 divide-y md:hidden">
+                            {nonMuslimRows.length === 0 ? (
+                                <p className="text-base-content/60 px-4 py-8 text-center text-sm">
+                                    Belum ada mahasiswa binaan Non-Muslim
+                                    terdata di gedung ini.
+                                </p>
+                            ) : (
+                                nonMuslimRows.map((row) => (
+                                    <div
+                                        key={row.mahasiswa_id}
+                                        className={`space-y-2.5 p-3.5 ${
+                                            row.status_key === 'dapat_iqob'
+                                                ? 'bg-error/5'
+                                                : ''
+                                        }`}
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <p className="text-sm font-semibold">
+                                                    {row.no}. {row.nama}
+                                                </p>
+                                                <p className="text-base-content/60 text-xs">
+                                                    {row.agama_label} · Kamar{' '}
+                                                    {row.room}
+                                                </p>
+                                            </div>
+                                            <span
+                                                className={statusPillClass(
+                                                    row.status_key,
+                                                )}
+                                            >
+                                                {row.status_label}
+                                            </span>
+                                        </div>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {row.weeks.map((week) => (
+                                                <button
+                                                    key={week.weekend_sunday}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setDetailCell({
+                                                            student: row,
+                                                            week,
+                                                        })
+                                                    }
+                                                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs transition hover:opacity-80 ${codeChipClass(week.code)}`}
+                                                >
+                                                    <span>
+                                                        M{week.week_number}:
+                                                    </span>
+                                                    <strong>
+                                                        {week.code === 'OPEN'
+                                                            ? 'Dibuka'
+                                                            : week.code || '—'}
+                                                    </strong>
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <div className="flex items-center gap-3 text-xs">
+                                            <span className="text-success font-semibold">
+                                                Hadir: {row.hadir}
+                                            </span>
+                                            <span className="text-error font-semibold">
+                                                Alfa: {row.alfa}
+                                            </span>
+                                        </div>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+
+                        <div className="hidden overflow-x-auto md:block">
                             <table className="table-sm table w-full">
                                 <thead>
                                     <tr className="bg-base-200/70">

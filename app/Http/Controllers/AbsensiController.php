@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Actions\Attendance\CloseAttendanceSession;
 use App\Actions\Attendance\RecordAttendanceAttempt;
+use App\Enums\AttendanceRejectionReason;
 use App\Models\ActivityAttendance;
 use App\Models\AttendanceSession;
 use App\Models\AuditLog;
@@ -34,13 +35,21 @@ class AbsensiController extends Controller
             : null;
 
         return response()->json([
-            'id' => $session->id, 'activity' => $session->kegiatan->judul,
+            'id' => $session->id,
+            'activity' => $session->kegiatan->judul,
+            'lokasi' => $session->kegiatan->lokasi,
             'building' => $session->kegiatan->gedung?->nama_gedung ?? 'Arsip kegiatan lama',
             'facilitator' => $session->facilitator->nama,
             'is_owner' => $session->facilitator_id === $request->user()->id,
-            'active' => $active, 'opens_at' => $session->opens_at, 'expires_at' => $session->expires_at,
-            'latitude' => $session->anchor_latitude, 'longitude' => $session->anchor_longitude,
-            'radius_meters' => $session->radius_meters, 'qr_code' => $qr,
+            'manual_location' => (bool) $session->manual_location,
+            'active' => $active,
+            'opens_at' => $session->opens_at,
+            'expires_at' => $session->expires_at,
+            'server_now' => now()->toIso8601String(),
+            'latitude' => $session->anchor_latitude,
+            'longitude' => $session->anchor_longitude,
+            'radius_meters' => $session->radius_meters,
+            'qr_code' => $qr,
             'participants' => app(AttendanceStatusResolver::class)->forSession($session),
         ])->header('Cache-Control', 'private, no-store');
     }
@@ -49,20 +58,40 @@ class AbsensiController extends Controller
     {
         $this->authorizeSession($request, $session);
         abort_unless($session->participants()->where('mahasiswa_id', $student->id)->exists(), 404);
-        $data = $request->validate(['is_present' => 'required|boolean', 'reason' => 'required|string|min:5|max:2000']);
-        DB::transaction(function () use ($request, $session, $student, $data): void {
+        $data = $request->validate([
+            'status' => ['required_without:is_present', 'nullable', 'in:hadir,alfa,izin,sakit,pulkam'],
+            'is_present' => ['required_without:status', 'nullable', 'boolean'],
+            'reason' => ['nullable', 'string', 'max:2000'],
+        ]);
+        $status = (string) ($data['status'] ?? ((bool) ($data['is_present'] ?? false) ? 'hadir' : 'alfa'));
+        $isPresent = $status === 'hadir';
+        $reason = filled($data['reason'] ?? null) ? trim((string) $data['reason']) : null;
+
+        DB::transaction(function () use ($request, $session, $student, $status, $isPresent, $reason): void {
             AttendanceSession::whereKey($session->id)->lockForUpdate()->firstOrFail();
             $record = ActivityAttendance::firstOrNew(['attendance_session_id' => $session->id, 'mahasiswa_id' => $student->id]);
             $old = $record->toArray();
-            $record->fill(['is_present' => $data['is_present'], 'correction_reason' => $data['reason'], 'corrected_by' => $request->user()->id, 'corrected_at' => now()]);
+            $record->fill([
+                'is_present' => $isPresent,
+                'attendance_status' => $status,
+                'correction_reason' => $reason,
+                'corrected_by' => $request->user()->id,
+                'corrected_at' => now(),
+            ]);
             $record->attended_at ??= now();
             $record->save();
-            AuditLog::create(['user_id' => $request->user()->id, 'event' => 'attendance.corrected',
-                'auditable_type' => ActivityAttendance::class, 'auditable_id' => $record->id,
-                'old_values' => $old, 'new_values' => $record->toArray(), 'ip_address' => $request->ip()]);
+            AuditLog::create([
+                'user_id' => $request->user()->id,
+                'event' => 'attendance.corrected',
+                'auditable_type' => ActivityAttendance::class,
+                'auditable_id' => $record->id,
+                'old_values' => $old,
+                'new_values' => $record->toArray(),
+                'ip_address' => $request->ip(),
+            ]);
         });
 
-        return back()->with('toast', ['type' => 'success', 'message' => 'Koreksi absensi tersimpan beserta jejak audit.']);
+        return back()->with('toast', ['type' => 'success', 'message' => 'Status kehadiran berhasil diperbarui.']);
     }
 
     public function updateLocation(Request $request, AttendanceSession $session): RedirectResponse|JsonResponse
@@ -101,6 +130,28 @@ class AbsensiController extends Controller
         abort_unless($request->user()->mahasiswaProfil, 403);
         $attempt = $record->handle($session, $request->user()->mahasiswaProfil, $validated['token'], (float) $validated['latitude'], (float) $validated['longitude'], (float) $validated['accuracy_meters']);
 
-        return back()->with('attendance_attempt', $attempt)->with('toast', ['type' => $attempt->rejection_reason ? 'error' : 'success', 'message' => $attempt->rejection_reason?->value ?? 'Absensi berhasil dicatat.']);
+        $session->loadMissing('kegiatan');
+        $toastMessage = match ($attempt->rejection_reason) {
+            null => 'Kehadiran berhasil dicatat.',
+            AttendanceRejectionReason::TokenExpired, AttendanceRejectionReason::SessionNotOpen => 'Absensi Sudah Selesai.',
+            AttendanceRejectionReason::OutsideRadius => 'Anda tidak berada dalam lokasi absensi.',
+            AttendanceRejectionReason::LocationInaccurate => 'Lokasi kurang akurat. Aktifkan GPS presisi dan coba lagi.',
+            AttendanceRejectionReason::TokenInvalid => 'QR tidak valid. Pindai QR terbaru dari fasilitator.',
+            AttendanceRejectionReason::Duplicate => 'Kehadiran Anda sudah tercatat pada kegiatan ini.',
+            AttendanceRejectionReason::WrongBuilding => 'Kegiatan ini khusus penghuni gedung lain.',
+            AttendanceRejectionReason::FacilitatorUnavailable => 'Lokasi fasilitator belum tersedia di area kegiatan.',
+            AttendanceRejectionReason::Ineligible => 'Absensi ini khusus mahasiswa binaan Muslim pada gedung terkait.',
+        };
+
+        $attemptPayload = [
+            ...$attempt->toArray(),
+            'rejection_reason' => $attempt->rejection_reason?->value,
+            'radius_meters' => $session->radius_meters,
+            'activity_title' => $session->kegiatan?->judul,
+        ];
+
+        return back()
+            ->with('attendance_attempt', $attemptPayload)
+            ->with('toast', ['type' => $attempt->rejection_reason ? 'error' : 'success', 'message' => $toastMessage]);
     }
 }

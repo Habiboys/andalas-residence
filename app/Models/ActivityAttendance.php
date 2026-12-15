@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ActivityAttendance extends BaseModel
 {
-    protected $fillable = ['attendance_session_id', 'mahasiswa_id', 'attendance_attempt_id', 'attended_at', 'is_present', 'correction_reason', 'corrected_by', 'corrected_at'];
+    protected $fillable = ['attendance_session_id', 'mahasiswa_id', 'attendance_attempt_id', 'attended_at', 'is_present', 'attendance_status', 'correction_reason', 'corrected_by', 'corrected_at'];
 
     protected function casts(): array
     {

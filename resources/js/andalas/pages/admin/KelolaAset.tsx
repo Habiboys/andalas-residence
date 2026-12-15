@@ -509,11 +509,19 @@ export default function KelolaAset({
                             }
                         >
                             <option value="">Pilih gedung</option>
-                            {(gedung ?? []).map((gedung) => (
-                                <option key={gedung.id} value={gedung.id}>
-                                    {gedung.nama_gedung} ({gedung.kode_gedung})
-                                </option>
-                            ))}
+                            {(gedung ?? []).map((gedung) => {
+                                const nama = gedung.nama_gedung ?? '';
+                                return (
+                                    <option key={gedung.id} value={gedung.id}>
+                                        {gedung.kode_gedung &&
+                                        nama.includes(`(${gedung.kode_gedung})`)
+                                            ? nama
+                                            : gedung.kode_gedung
+                                              ? `(${gedung.kode_gedung}) ${nama}`
+                                              : nama}
+                                    </option>
+                                );
+                            })}
                         </select>
                         {errors.gedung_id && (
                             <p className="text-error text-sm">

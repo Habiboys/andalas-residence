@@ -8,6 +8,7 @@ use App\Enums\ResidenceRegistrationStatus;
 use App\Jobs\SendDamageReportNotification;
 use App\Models\ActivityAttendance;
 use App\Models\Aset;
+use App\Models\AttendanceSession;
 use App\Models\AuditLog;
 use App\Models\CheckoutRequest;
 use App\Models\City;
@@ -16,6 +17,7 @@ use App\Models\Departemen;
 use App\Models\DocumentSigner;
 use App\Models\Faculty;
 use App\Models\FasilitasUmum;
+use App\Models\FasilitatorWilayah;
 use App\Models\Gedung;
 use App\Models\InvoiceGroup;
 use App\Models\JenisKegiatan;
@@ -175,6 +177,12 @@ class RolePageController extends Controller
                     'tiket' => $this->tickets($request),
                     'blocked_count' => DamageReportAccess::query($request->user())->where('status', 'sedang_dikerjakan')->where('is_blocked', true)->count(),
                     'new_items_count' => DamageReportItem::whereIn('laporan_kerusakan_id', DamageReportAccess::query($request->user())->select('id'))->where('is_new', true)->whereNull('completed_at')->count(),
+                ] : []),
+                ...($request->user()->hasRole('fasilitator') ? [
+                    'fasilitator_summary' => $this->facilitatorDashboardSummary($request),
+                ] : []),
+                ...($request->user()->hasRole('mahasiswa') ? [
+                    'resident_dashboard' => $this->residentDashboardSummary($request),
                 ] : []),
             ],
             'registration' => $this->registrationPayload($request),
@@ -367,6 +375,7 @@ class RolePageController extends Controller
             'lapor-kerusakan' => $this->damageReportPayload($request),
             'tiket-masuk', 'update-tiket' => ['tiket' => $this->tickets($request)],
             'jadwal-kegiatan' => $this->activitiesPayload($request),
+            'buat-kegiatan' => $this->createActivityPayload($request),
             'absensi' => [
                 'absensi' => $request->user()->hasRole('mahasiswa')
                     ? app(AttendanceStatusResolver::class)->historyFor($request->user()->mahasiswaProfil)
@@ -706,12 +715,209 @@ class RolePageController extends Controller
         return [
             'kegiatan' => $this->activityQuery($request)->with(['gedung', 'attendanceSession'])->latest('tanggal_mulai')->get(),
             'jenis_kegiatan' => JenisKegiatan::orderBy('is_other')->orderBy('nama')->get(),
-            'gedung' => $buildings->map(fn (Gedung $g): array => ['id' => $g->id, 'nama_gedung' => $g->nama_gedung])->values(),
+            'gedung' => $buildings->map(fn (Gedung $g): array => ['id' => $g->id, 'kode_gedung' => $g->kode_gedung, 'nama_gedung' => $g->nama_gedung])->values(),
             'activity_session_id' => $request->session()->get('activity_session_id'),
             'can_manage' => $request->user()->can('kegiatan.manage'),
             'initial_recap' => $selectedBuilding !== null
                 ? app(MonthlyAttendanceRecapService::class)->buildingRecap($selectedBuilding, $month)
                 : null,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function createActivityPayload(Request $request): array
+    {
+        abort_unless($request->user()->can('kegiatan.manage'), 403);
+
+        $buildings = Gedung::query()
+            ->when($request->user()->hasRole('fasilitator') && ! $request->user()->hasRole('superadmin'), fn ($query) => $query->whereIn('id', ResidenceBuildingAccess::ids($request->user())))
+            ->orderBy('nama_gedung')
+            ->get(['id', 'kode_gedung', 'nama_gedung']);
+
+        return [
+            'jenis_kegiatan' => JenisKegiatan::orderBy('is_other')->orderBy('nama')->get(),
+            'gedung' => $buildings->map(fn (Gedung $g): array => ['id' => $g->id, 'kode_gedung' => $g->kode_gedung, 'nama_gedung' => $g->nama_gedung])->values(),
+            'can_manage' => true,
+            'default_coordinates' => [
+                'latitude' => -0.9145,
+                'longitude' => 100.4600,
+            ],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function facilitatorDashboardSummary(Request $request): array
+    {
+        $ids = ResidenceBuildingAccess::ids($request->user());
+        if ($ids === []) {
+            return [
+                'binaan_aktif' => 0,
+                'kamar_rusak' => 0,
+                'sesi_hari_ini' => 0,
+                'sesi_aktif' => null,
+                'izin_berjalan' => 0,
+                'izin_menunggu' => 0,
+                'checkout_menunggu' => 0,
+                'kerusakan_terbuka' => 0,
+                'recent_sessions' => [],
+            ];
+        }
+
+        $eligibility = app(AttendanceEligibility::class);
+        $now = now();
+        $activePlacements = PenempatanKamar::with('mahasiswa.user')
+            ->where('status', 'aktif')
+            ->whereHas('kamar.lantai', fn ($floors) => $floors->whereIn('gedung_id', $ids))
+            ->get();
+        $binaanAktif = $activePlacements->filter(
+            fn (PenempatanKamar $p): bool => $p->mahasiswa !== null && $eligibility->isEligible($p->mahasiswa, $now)
+        )->count();
+
+        $kamarRusak = Kamar::whereHas('lantai', fn ($floors) => $floors->whereIn('gedung_id', $ids))
+            ->whereIn('status', ['rusak', 'perbaikan'])
+            ->count();
+
+        $sessionsQuery = AttendanceSession::whereHas('kegiatan', fn ($k) => $k->whereIn('gedung_id', $ids));
+        $sesiHariIni = (clone $sessionsQuery)->whereDate('opens_at', today())->count();
+        $activeSession = (clone $sessionsQuery)
+            ->with('kegiatan:id,judul')
+            ->whereNull('closed_at')
+            ->where('expires_at', '>', $now)
+            ->latest('opens_at')
+            ->first();
+
+        $recentSessions = (clone $sessionsQuery)
+            ->with(['kegiatan:id,judul,lokasi'])
+            ->withCount([
+                'participants',
+                'attendances as present_count' => fn ($q) => $q->where('is_present', true),
+            ])
+            ->latest('opens_at')
+            ->limit(4)
+            ->get()
+            ->map(fn (AttendanceSession $s): array => [
+                'id' => $s->id,
+                'judul' => $s->kegiatan?->judul ?? 'Kegiatan',
+                'lokasi' => $s->kegiatan?->lokasi,
+                'opens_at' => $s->opens_at->toIso8601String(),
+                'expires_at' => $s->expires_at->toIso8601String(),
+                'active' => $s->closed_at === null && $now->lt($s->expires_at),
+                'present_count' => (int) $s->present_count,
+                'participants_count' => (int) $s->participants_count,
+            ])
+            ->values()
+            ->all();
+
+        $izinBerjalan = PengajuanIzinPulang::whereIn('gedung_id', $ids)
+            ->whereIn('status', ['sedang_izin', 'sudah_sampai'])
+            ->count();
+        $izinMenunggu = PengajuanIzinPulang::whereIn('gedung_id', $ids)
+            ->where('status', 'diajukan')
+            ->count();
+        $checkoutMenunggu = CheckoutRequest::whereNotIn('status', ['selesai', 'ditolak'])
+            ->whereHas('placement.kamar.lantai', fn ($floors) => $floors->whereIn('gedung_id', $ids))
+            ->count();
+        $kerusakanTerbuka = DamageReportAccess::query($request->user())
+            ->whereNotIn('status', ['selesai', 'dibatalkan', 'ditolak'])
+            ->count();
+
+        return [
+            'binaan_aktif' => $binaanAktif,
+            'kamar_rusak' => $kamarRusak,
+            'sesi_hari_ini' => $sesiHariIni,
+            'sesi_aktif' => $activeSession ? [
+                'id' => $activeSession->id,
+                'judul' => $activeSession->kegiatan?->judul ?? 'Kegiatan',
+                'expires_at' => $activeSession->expires_at->toIso8601String(),
+            ] : null,
+            'izin_berjalan' => $izinBerjalan,
+            'izin_menunggu' => $izinMenunggu,
+            'checkout_menunggu' => $checkoutMenunggu,
+            'kerusakan_terbuka' => $kerusakanTerbuka,
+            'recent_sessions' => $recentSessions,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function residentDashboardSummary(Request $request): array
+    {
+        $student = $request->user()->mahasiswaProfil;
+        if ($student === null) {
+            return [
+                'active_room' => null,
+                'monthly_attendance' => null,
+                'active_leave' => null,
+                'open_damage_reports' => 0,
+                'checkout_status' => null,
+            ];
+        }
+
+        $placement = $student->penempatanKamar()
+            ->with('kamar.lantai.gedung')
+            ->where('status', 'aktif')
+            ->latest('tanggal_mulai')
+            ->first();
+
+        $activeRoom = null;
+        if ($placement?->kamar !== null) {
+            $room = $placement->kamar;
+            $activeRoom = [
+                'gedung_nama' => $room->lantai?->gedung?->nama_gedung ?? '-',
+                'gedung_kode' => $room->lantai?->gedung?->kode_gedung ?? '',
+                'lantai_nama' => $room->lantai?->nama_lantai ?? ('Lantai '.($room->lantai?->nomor_lantai ?? '-')),
+                'nomor_kamar' => $room->nomor_kamar,
+                'tipe_kamar' => $room->tipe_kamar,
+                'tanggal_mulai' => $placement->tanggal_mulai?->toDateString(),
+                'tanggal_selesai' => $placement->tanggal_selesai?->toDateString(),
+            ];
+        }
+
+        $monthlyAttendance = null;
+        if (app(AttendanceEligibility::class)->isEligible($student, now())) {
+            $recap = app(MonthlyAttendanceRecapService::class)->studentRecap($student);
+            $summary = $recap['summary'] ?? [];
+            $monthlyAttendance = [
+                'mode' => $recap['mode'] ?? 'muslim',
+                'month_label' => $recap['month_label'] ?? '',
+                'hadir' => (int) ($summary['hadir'] ?? 0),
+                'alfa' => (int) ($summary['alfa'] ?? 0),
+                'sakit' => (int) ($summary['sakit'] ?? 0),
+                'pulkam_izin' => (int) ($summary['pulkam_izin'] ?? 0),
+                'status_key' => (string) ($summary['status_key'] ?? 'belum_ada_sesi'),
+                'status_label' => (string) ($summary['status_label'] ?? 'Belum Ada Sesi'),
+            ];
+        }
+
+        $activeLeaveModel = PengajuanIzinPulang::where('mahasiswa_id', $student->id)
+            ->whereIn('status', ['sedang_izin', 'sudah_sampai', 'diajukan'])
+            ->latest()
+            ->first();
+        $activeLeave = $activeLeaveModel ? [
+            'id' => $activeLeaveModel->id,
+            'jenis' => $activeLeaveModel->jenis,
+            'status' => $activeLeaveModel->status->value,
+            'tanggal_mulai' => $activeLeaveModel->tanggal_mulai->toDateString(),
+            'tanggal_kembali' => $activeLeaveModel->tanggal_kembali->toDateString(),
+            'tujuan_alamat' => $activeLeaveModel->tujuan_alamat,
+            'needs_arrival_proof' => $activeLeaveModel->status->value === 'sedang_izin' && $activeLeaveModel->jenis !== 'sakit',
+            'needs_return_proof' => $activeLeaveModel->status->value === 'sudah_sampai' && $activeLeaveModel->jenis !== 'sakit',
+        ] : null;
+
+        $openDamageReports = DamageReportAccess::query($request->user())
+            ->whereNotIn('status', ['selesai', 'dibatalkan', 'ditolak'])
+            ->count();
+
+        $checkoutStatus = CheckoutRequest::where('mahasiswa_id', $student->id)
+            ->whereNotIn('status', ['selesai', 'ditolak'])
+            ->latest()
+            ->value('status');
+
+        return [
+            'active_room' => $activeRoom,
+            'monthly_attendance' => $monthlyAttendance,
+            'active_leave' => $activeLeave,
+            'open_damage_reports' => $openDamageReports,
+            'checkout_status' => $checkoutStatus instanceof \BackedEnum ? $checkoutStatus->value : $checkoutStatus,
         ];
     }
 
@@ -872,15 +1078,32 @@ class RolePageController extends Controller
             $this->authorizePermission($request, 'perizinan.review');
         }
         $monitor = $request->user()->hasRole('staff_admin');
-        $query = PengajuanIzinPulang::with(['mahasiswa.user', 'gedung', 'penyetuju']);
+        $query = PengajuanIzinPulang::with(['mahasiswa.user', 'gedung', 'penyetuju:id,nama']);
         if ($reviewer && ! $request->user()->hasRole('superadmin')) {
             $query->whereIn('gedung_id', ResidenceBuildingAccess::ids($request->user()));
         } elseif (! $reviewer && ! $monitor) {
             $query->where('mahasiswa_id', $student?->id);
         }
 
+        $leaves = $query->latest()->get();
+        $buildingIds = $leaves->pluck('gedung_id')->filter()->unique()->values();
+        $facilitatorsByBuilding = $buildingIds->isEmpty()
+            ? collect()
+            : FasilitatorWilayah::with('user:id,nama')
+                ->whereIn('gedung_id', $buildingIds)
+                ->get()
+                ->groupBy('gedung_id')
+                ->map(fn (Collection $rows): ?string => $rows->first()?->user?->nama);
+
+        $serializedLeaves = $leaves->map(function (PengajuanIzinPulang $leave) use ($facilitatorsByBuilding): array {
+            return [
+                ...$leave->toArray(),
+                'facilitator_name' => $leave->penyetuju?->nama ?? $facilitatorsByBuilding->get($leave->gedung_id),
+            ];
+        })->values();
+
         return [
-            'perizinan' => $query->latest()->get(),
+            'perizinan' => $serializedLeaves,
             'reviewer' => $reviewer,
             'monitor' => $monitor,
             'canSubmit' => ! $reviewer && ! $monitor && $student && app(ResidenceLifecycle::class)->isBinaan($student) && $student->status_huni === 'aktif' && $student->penempatanKamar()->where('status', 'aktif')->exists(),

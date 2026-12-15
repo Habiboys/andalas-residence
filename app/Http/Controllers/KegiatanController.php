@@ -16,9 +16,11 @@ class KegiatanController extends Controller
     public function store(Request $request, OpenAttendanceSession $open): RedirectResponse
     {
         $this->authorizePermission($request, 'kegiatan.manage');
+        $isManualLocation = $request->boolean('is_manual_location');
         $data = $request->validate([
             'jenis_kegiatan_id' => 'required|uuid|exists:jenis_kegiatan,id',
             'judul' => 'nullable|string|max:200',
+            'lokasi' => 'nullable|string|max:255',
             'deskripsi' => 'nullable|string|max:5000',
             'gedung_id' => 'nullable|uuid|exists:gedung,id',
             'duration_minutes' => 'required|integer|between:1,1440',
@@ -26,7 +28,10 @@ class KegiatanController extends Controller
             'maximum_accuracy_meters' => 'nullable|integer|between:1,1000',
             'latitude' => 'required|numeric|between:-90,90',
             'longitude' => 'required|numeric|between:-180,180',
-            'accuracy_meters' => 'required|numeric|min:0|lte:radius_meters',
+            'accuracy_meters' => $isManualLocation
+                ? 'nullable|numeric|min:0|max:10000'
+                : 'required|numeric|min:0|lte:radius_meters',
+            'is_manual_location' => 'nullable|boolean',
         ]);
         $buildingId = $data['gedung_id'] ?? null;
         if ($request->user()->hasRole('fasilitator')) {
@@ -44,22 +49,45 @@ class KegiatanController extends Controller
         if ($type->is_other && blank($data['judul'] ?? null)) {
             throw ValidationException::withMessages(['judul' => 'Isi nama kegiatan untuk jenis Lainnya.']);
         }
-        $session = DB::transaction(function () use ($request, $data, $type, $buildingId, $open) {
+        $session = DB::transaction(function () use ($request, $data, $type, $buildingId, $open, $isManualLocation) {
             $start = now();
             $activity = Kegiatan::create([
-                'judul' => $type->is_other ? trim($data['judul']) : $type->nama,
+                'judul' => $type->is_other ? trim((string) $data['judul']) : $type->nama,
+                'lokasi' => filled($data['lokasi'] ?? null) ? trim((string) $data['lokasi']) : null,
                 'deskripsi' => $data['deskripsi'] ?? null,
-                'jenis_kegiatan_id' => $type->id, 'gedung_id' => $buildingId,
+                'jenis_kegiatan_id' => $type->id,
+                'gedung_id' => $buildingId,
                 'dibuat_oleh' => $request->user()->id,
                 'tanggal_mulai' => $start,
                 'tanggal_selesai' => $start->copy()->addMinutes((int) $data['duration_minutes']),
             ]);
 
-            return $open->handle($activity, $request->user(), $activity->tanggal_selesai,
-                (float) $data['latitude'], (float) $data['longitude'], (int) $data['radius_meters'], (int) ($data['maximum_accuracy_meters'] ?? $data['radius_meters']), (float) $data['accuracy_meters'])['session'];
+            $radius = (int) $data['radius_meters'];
+            $maxAccuracy = (int) ($data['maximum_accuracy_meters'] ?? max($radius, 100));
+
+            return $open->handle(
+                $activity,
+                $request->user(),
+                $activity->tanggal_selesai,
+                (float) $data['latitude'],
+                (float) $data['longitude'],
+                $radius,
+                $maxAccuracy,
+                $isManualLocation ? 0.0 : (float) ($data['accuracy_meters'] ?? 0),
+                $isManualLocation,
+            )['session'];
         });
 
-        return back()->with('activity_session_id', $session->id)->with('toast', ['type' => 'success', 'message' => 'Kegiatan dan QR berhasil dibuat.']);
+        $redirectRoute = match (true) {
+            $request->user()->hasRole('fasilitator') => 'fasilitator.jadwal-kegiatan',
+            $request->user()->hasRole('admin_layanan') => 'admin_layanan.jadwal-kegiatan',
+            default => 'admin.jadwal-kegiatan',
+        };
+
+        return redirect()
+            ->route($redirectRoute)
+            ->with('activity_session_id', $session->id)
+            ->with('toast', ['type' => 'success', 'message' => 'Kegiatan dan QR berhasil dibuat.']);
     }
 
     public function update(Request $request, Kegiatan $kegiatan): RedirectResponse

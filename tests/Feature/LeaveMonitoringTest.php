@@ -135,23 +135,32 @@ test('does not spend this months leave allowance on rejected sick or previous mo
     $this->assertDatabaseHas('pengajuan_izin_pulang', ['status' => 'sedang_izin']);
 });
 
-test('requires private medical evidence and an assigned facilitators approval for sick leave', function () {
+test('rejects sick leave submission by students because sakit is input manually by facilitators during attendance', function () {
     $placement = leaveResident();
     $payload = [...leavePayload(), 'jenis' => 'sakit', 'tujuan_alamat' => null];
-    $this->actingAs($placement->mahasiswa->user)->post(route('andalas.perizinan.store'), $payload)->assertSessionHasErrors('dokumen');
-    $this->post(route('andalas.perizinan.store'), [...$payload, 'dokumen' => UploadedFile::fake()->create('bukti.pdf', 10, 'application/pdf')])->assertSessionHasNoErrors();
-    $leave = PengajuanIzinPulang::sole();
-    expect($leave->status->value)->toBe('diajukan')
-        ->and($leave->berangkat_pada)->toBeNull();
-    Storage::disk('local')->assertExists($leave->dokumen_path);
+    $this->actingAs($placement->mahasiswa->user)
+        ->post(route('andalas.perizinan.store'), $payload)
+        ->assertSessionHasErrors('jenis');
+    $this->assertDatabaseCount('pengajuan_izin_pulang', 0);
+
+    // Historical sick leave record can still be reviewed safely by the assigned facilitator.
+    $legacyPath = 'perizinan/dokumen/legacy-bukti.pdf';
+    Storage::disk('local')->put($legacyPath, 'legacy medical evidence');
+    $legacyLeave = PengajuanIzinPulang::create([
+        ...$payload,
+        'mahasiswa_id' => $placement->mahasiswa_id,
+        'gedung_id' => $placement->kamar->lantai->gedung_id,
+        'status' => 'diajukan',
+        'dokumen_path' => $legacyPath,
+    ]);
     $outside = User::factory()->create()->assignRole('fasilitator');
-    $this->actingAs($outside)->post(route('andalas.perizinan.review', $leave), ['status' => 'disetujui'])->assertForbidden();
+    $this->actingAs($outside)->post(route('andalas.perizinan.review', $legacyLeave), ['status' => 'disetujui'])->assertForbidden();
     $reviewer = User::factory()->create()->assignRole('fasilitator');
     FasilitatorWilayah::create(['user_id' => $reviewer->id, 'gedung_id' => $placement->kamar->lantai->gedung_id]);
-    $this->actingAs($reviewer)->post(route('andalas.perizinan.review', $leave), ['status' => 'disetujui'])->assertSessionHasNoErrors();
-    expect($leave->fresh()->status->value)->toBe('disetujui')
-        ->and($leave->fresh()->disetujui_oleh)->toBe($reviewer->id);
-    $this->actingAs($placement->mahasiswa->user)->post(route('andalas.perizinan.proof', [$leave, 'sampai']), [])->assertUnprocessable();
+    $this->actingAs($reviewer)->post(route('andalas.perizinan.review', $legacyLeave), ['status' => 'disetujui'])->assertSessionHasNoErrors();
+    expect($legacyLeave->fresh()->status->value)->toBe('disetujui')
+        ->and($legacyLeave->fresh()->disetujui_oleh)->toBe($reviewer->id);
+    $this->actingAs($placement->mahasiswa->user)->post(route('andalas.perizinan.proof', [$legacyLeave, 'sampai']), [])->assertUnprocessable();
 });
 
 test('applies the six day limit independently to both calendar months and across years', function (string $start, string $end, bool $allowed) {

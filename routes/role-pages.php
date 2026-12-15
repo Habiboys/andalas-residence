@@ -18,6 +18,29 @@ $pages = [
     'pimpinan' => ['dashboard', 'laporan-keuangan', 'laporan-aset'],
 ];
 
+Route::middleware('role:superadmin|staff_admin|admin_layanan|fasilitator')->group(function () {
+    Route::get('fasilitator/jadwal-kegiatan/buat', [RolePageController::class, 'show'])
+        ->middleware('role:fasilitator')
+        ->defaults('component', 'admin/buat-kegiatan')
+        ->defaults('role', 'fasilitator')
+        ->defaults('page', 'buat-kegiatan')
+        ->name('fasilitator.jadwal-kegiatan.buat');
+
+    Route::get('admin/jadwal-kegiatan/buat', [RolePageController::class, 'show'])
+        ->middleware('role:staff_admin|superadmin')
+        ->defaults('component', 'admin/buat-kegiatan')
+        ->defaults('role', 'staff_admin')
+        ->defaults('page', 'buat-kegiatan')
+        ->name('admin.jadwal-kegiatan.buat');
+
+    Route::get('admin_layanan/jadwal-kegiatan/buat', [RolePageController::class, 'show'])
+        ->middleware('role:admin_layanan')
+        ->defaults('component', 'admin/buat-kegiatan')
+        ->defaults('role', 'admin_layanan')
+        ->defaults('page', 'buat-kegiatan')
+        ->name('admin_layanan.jadwal-kegiatan.buat');
+});
+
 Route::middleware('role:superadmin|staff_admin')->group(function () {
     Route::get('admin/akun-internal', [RolePageController::class, 'show'])
         ->defaults('component', 'admin/akun-internal')

@@ -985,8 +985,11 @@ export default function PricingSettings({
                                         key={building.id}
                                         value={building.id}
                                     >
-                                        {building.nama_gedung} (
-                                        {building.kode_gedung})
+                                        {building.nama_gedung.includes(
+                                            `(${building.kode_gedung})`,
+                                        )
+                                            ? building.nama_gedung
+                                            : `(${building.kode_gedung}) ${building.nama_gedung}`}
                                     </option>
                                 ))}
                             </select>
@@ -1400,7 +1403,11 @@ export default function PricingSettings({
                             >
                                 {buildings.map((b) => (
                                     <option key={b.id} value={b.id}>
-                                        {b.nama_gedung} ({b.kode_gedung})
+                                        {b.nama_gedung.includes(
+                                            `(${b.kode_gedung})`,
+                                        )
+                                            ? b.nama_gedung
+                                            : `(${b.kode_gedung}) ${b.nama_gedung}`}
                                     </option>
                                 ))}
                             </select>

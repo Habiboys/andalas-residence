@@ -22,13 +22,13 @@ class PerizinanController extends Controller
     {
         $this->authorizePermission($request, 'pengajuan.submit');
         $validated = $request->validate([
-            'jenis' => ['required', 'in:pulkam,kegiatan,sakit'],
+            'jenis' => ['required', 'in:pulkam,kegiatan'],
             'tanggal_mulai' => ['required', 'date', 'after_or_equal:'.now(config('residence.timezone'))->toDateString()],
             'tanggal_kembali' => ['required', 'date', 'after_or_equal:tanggal_mulai'],
             'alasan' => ['required', 'string', 'max:2000'],
             'tujuan_alamat' => ['nullable', 'string', 'max:255'],
             'kontak_darurat' => ['nullable', 'string', 'max:50'],
-            'dokumen' => ['required_if:jenis,sakit', 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
+            'dokumen' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
         ]);
         $student = $request->user()->mahasiswaProfil;
         abort_unless($student !== null, 403);
@@ -47,23 +47,20 @@ class PerizinanController extends Controller
                 ->exists()) {
                 throw ValidationException::withMessages(['jenis' => 'Selesaikan izin sebelumnya sebelum mengajukan izin baru.']);
             }
-            $sick = $validated['jenis'] === 'sakit';
-            if (! $sick) {
-                app(MonthlyLeaveAllowance::class)->validate($student, $validated['tanggal_mulai'], $validated['tanggal_kembali']);
-            }
+            app(MonthlyLeaveAllowance::class)->validate($student, $validated['tanggal_mulai'], $validated['tanggal_kembali']);
             unset($validated['dokumen']);
             PengajuanIzinPulang::create([
                 ...$validated,
                 'mahasiswa_id' => $student->id,
                 'gedung_id' => $placement->kamar->lantai->gedung_id,
-                'status' => $sick ? StatusIzinPulang::Diajukan : StatusIzinPulang::SedangIzin,
-                'berangkat_pada' => $sick ? null : now(),
-                'rencana_kembali_pada' => $sick ? null : Carbon::parse($validated['tanggal_kembali'].' 23:59:59', config('residence.timezone'))->utc(),
+                'status' => StatusIzinPulang::SedangIzin,
+                'berangkat_pada' => now(),
+                'rencana_kembali_pada' => Carbon::parse($validated['tanggal_kembali'].' 23:59:59', config('residence.timezone'))->utc(),
                 'dokumen_path' => $request->file('dokumen')?->store('perizinan/dokumen', 'local'),
             ]);
         });
 
-        return back()->with('toast', ['type' => 'success', 'message' => 'Pengajuan tersimpan. Periksa status izin pada daftar perizinan.']);
+        return back()->with('toast', ['type' => 'success', 'message' => 'Pengajuan izin tersimpan. Jangan lupa unggah bukti sampai di tujuan setelah tiba.']);
     }
 
     public function review(Request $request, PengajuanIzinPulang $perizinan): RedirectResponse
@@ -114,9 +111,6 @@ class PerizinanController extends Controller
             $alreadyUploaded = $kind === 'sampai' ? $perizinan->sampai_foto_path !== null : $perizinan->kembali_foto_path !== null;
             if ($perizinan->status !== $allowed || $alreadyUploaded) {
                 throw ValidationException::withMessages(['foto' => 'Bukti tidak dapat diunggah pada status izin ini. Unggah bukti sampai sebelum bukti kembali.']);
-            }
-            if ($perizinan->tanggal_mulai->toDateString() > now(config('residence.timezone'))->toDateString()) {
-                throw ValidationException::withMessages(['foto' => 'Tanggal mulai izin belum tiba.']);
             }
             $perizinan->update([
                 $kind.'_foto_path' => $request->file('foto')->store('perizinan/bukti', 'local'),

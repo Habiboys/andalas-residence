@@ -22,6 +22,7 @@ class OpenAttendanceSession
         int $radiusMeters,
         int $maximumAccuracyMeters,
         float $accuracyMeters = 0,
+        bool $manualLocation = false,
     ): array {
         $now = now();
         if ($activity->attendanceSession()->exists()) {
@@ -44,7 +45,7 @@ class OpenAttendanceSession
             throw new \InvalidArgumentException('Radius and accuracy must be positive.');
         }
 
-        if (! is_finite($accuracyMeters) || $accuracyMeters < 0 || $accuracyMeters > $maximumAccuracyMeters) {
+        if (! $manualLocation && (! is_finite($accuracyMeters) || $accuracyMeters < 0 || $accuracyMeters > $maximumAccuracyMeters)) {
             throw ValidationException::withMessages(['accuracy_meters' => 'Lokasi fasilitator belum cukup akurat. Ambil ulang lokasi.']);
         }
 
@@ -58,12 +59,13 @@ class OpenAttendanceSession
             'expires_at' => $expiresAt,
             'facilitator_latitude' => $latitude,
             'facilitator_longitude' => $longitude,
-            'facilitator_accuracy_meters' => $accuracyMeters,
+            'facilitator_accuracy_meters' => $manualLocation ? 0 : $accuracyMeters,
             'facilitator_located_at' => $now,
             'anchor_latitude' => $latitude,
             'anchor_longitude' => $longitude,
             'radius_meters' => $radiusMeters,
             'maximum_accuracy_meters' => $maximumAccuracyMeters,
+            'manual_location' => $manualLocation,
         ]);
 
         app(AttendanceRoster::class)->capture($session);
