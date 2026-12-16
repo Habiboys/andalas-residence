@@ -92,13 +92,22 @@ class RoomEligibility
     public static function allowsCanonicalBuilding(string $category, Gedung $building, ?string $gender = null): bool
     {
         $code = strtoupper(trim($building->kode_gedung));
+        $explicitCategories = is_array($building->allowed_categories) ? $building->allowed_categories : null;
+        $genderMatches = $gender === null || in_array(self::buildingGender($building), ['campur', $gender], true);
 
         if ($category === 'asn') {
-            return $code === 'ASN';
+            if ($code === 'ASN') {
+                return true;
+            }
+
+            return $explicitCategories !== null && in_array('asn', $explicitCategories, true) && $genderMatches;
         }
 
         if ($code === 'ASN') {
-            return false;
+            return $explicitCategories !== null && (
+                in_array($category, $explicitCategories, true)
+                || ($category === 'international' && in_array('international_student', $explicitCategories, true))
+            ) && $genderMatches;
         }
 
         if (! in_array($code, ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], true)) {
@@ -106,6 +115,10 @@ class RoomEligibility
         }
 
         if ($category === 'local_kipk') {
+            if ($explicitCategories !== null && in_array('local_kipk', $explicitCategories, true)) {
+                return $genderMatches;
+            }
+
             return match ($gender) {
                 'perempuan' => in_array($code, ['A', 'D'], true),
                 'laki_laki' => $code === 'G',
@@ -114,6 +127,10 @@ class RoomEligibility
         }
 
         if (in_array($category, ['international', 'international_student'], true)) {
+            if ($explicitCategories !== null && (in_array('international', $explicitCategories, true) || in_array('international_student', $explicitCategories, true))) {
+                return $genderMatches;
+            }
+
             return match ($gender) {
                 'perempuan' => $code === 'B',
                 'laki_laki' => in_array($code, ['F', 'H'], true),

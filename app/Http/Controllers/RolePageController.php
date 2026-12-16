@@ -1183,7 +1183,7 @@ class RolePageController extends Controller
             'tagihan.pembayaran' => fn ($q) => $q->latest(),
         ])->where('student_profile_id', $student?->id)->latest()->get();
         $heldIds = app(RoomReservations::class)->held()->where('student_profile_id', $student?->id)->pluck('id')->all();
-        $canInvite = $student && app(ResidenceLifecycle::class)->isLocal($student) && ! app(ResidenceLifecycle::class)->isKipk($student);
+        $canInvite = $student && ! app(ResidenceLifecycle::class)->isKipk($student);
         $workflow = app(ResidenceWorkflow::class);
         foreach ($registrations as $registration) {
             $registration->setAttribute('can_invite', $canInvite && ! $registration->is_kipk && $registration->billing_basis === 'group' && $registration->rate_unit !== 'day' && ! $registration->ended_at && $registration->periode?->status === 'aktif'

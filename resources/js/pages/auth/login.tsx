@@ -60,13 +60,6 @@ export default function Login({
                                 />
                                 Masuk dengan SSO UNAND
                             </a>
-                            <p className="text-muted text-center text-xs">
-                                Otomatis mengenali akun{' '}
-                                <strong>Mahasiswa</strong> (
-                                <code>@student.unand.ac.id</code>) dan{' '}
-                                <strong>Dosen / ASN</strong> (email UNAND
-                                non-student).
-                            </p>
                             {ssoAsnUrl && (
                                 <a
                                     href={ssoAsnUrl}

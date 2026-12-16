@@ -109,6 +109,7 @@ export default function PoliciesTab({
     activePeriod = null,
     templates = [],
     kipkRecipients = [],
+    initialStep = 1,
 }: {
     buildings: Building[];
     policyCatalog: Record<
@@ -129,6 +130,7 @@ export default function PoliciesTab({
     } | null;
     templates?: TemplateItem[];
     kipkRecipients?: KipkRecipientItem[];
+    initialStep?: number;
 }) {
     function initialSettingsFor(category: string): Settings {
         const existing = policies.find(
@@ -162,8 +164,7 @@ export default function PoliciesTab({
             month_days: existing?.month_days ?? 30,
             day_basis: existing?.day_basis ?? 'nights',
             monthly_allowed:
-                existing?.monthly_allowed ??
-                (category === 'asn' || category === 'international'),
+                existing?.monthly_allowed ?? category !== 'summer_course',
             registration_deadline: effectiveAlwaysOpen
                 ? ''
                 : (existing?.registration_deadline ?? ''),
@@ -171,12 +172,35 @@ export default function PoliciesTab({
     }
 
     const firstCategory = 'local_non_kipk';
-    const [wizardStep, setWizardStep] = useState<number>(1);
+    const [wizardStep, setWizardStep] = useState<number>(initialStep);
     const form = useForm({
         category: firstCategory,
         settings: initialSettingsFor(firstCategory),
     });
     const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
+    const [addBuildingModalOpen, setAddBuildingModalOpen] = useState(false);
+    const [attachingBuildingId, setAttachingBuildingId] = useState<
+        string | null
+    >(null);
+    const [attachBuildingError, setAttachBuildingError] = useState<
+        string | null
+    >(null);
+    const [customDocKinds, setCustomDocKinds] = useState<string[]>(() =>
+        Array.from(
+            new Set(
+                policies.flatMap((policy) =>
+                    (policy.settings.documents ?? []).filter(
+                        (kind) =>
+                            Boolean(kind) &&
+                            kind !== 'perjanjian' &&
+                            !STANDARD_DOC_KINDS.some((std) => std.key === kind),
+                    ),
+                ),
+            ),
+        ),
+    );
+    const [newDocInput, setNewDocInput] = useState('');
+    const [newDocError, setNewDocError] = useState<string | null>(null);
     const [deletingTemplate, setDeletingTemplate] =
         useState<TemplateItem | null>(null);
     const [templateBusy, setTemplateBusy] = useState<string | null>(null);
@@ -216,6 +240,9 @@ export default function PoliciesTab({
     const catalog = policyCatalog[category] ?? [];
     const ready = catalog.filter((building) => !building.issue);
     const blocked = catalog.filter((building) => building.issue);
+    const availableBuildingsToAdd = buildings.filter(
+        (building) => !catalog.some((entry) => entry.id === building.id),
+    );
     const policyCategories = Object.entries(CATEGORY_LABELS).filter(
         ([catKey]) => catKey !== 'postgraduate',
     );
@@ -238,6 +265,9 @@ export default function PoliciesTab({
     ).length;
     const extraCustomDocs = selectedDocs.filter(
         (kind) => !STANDARD_DOC_KINDS.some((std) => std.key === kind),
+    );
+    const visibleCustomDocs = Array.from(
+        new Set([...customDocKinds, ...extraCustomDocs]),
     );
     const templateKinds = docExempt ? [] : Array.from(new Set(selectedDocs));
 
@@ -343,6 +373,69 @@ export default function PoliciesTab({
             ...form.data.settings,
             documents: Array.from(current),
         });
+    }
+
+    function addCustomDocumentKind() {
+        const slug = newDocInput
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_+|_+$/g, '')
+            .slice(0, 80);
+        if (!slug) {
+            setNewDocError('Masukkan nama jenis berkas terlebih dahulu.');
+            return;
+        }
+        if (slug === 'perjanjian') {
+            setNewDocError(
+                'Perjanjian penghuni sudah dikelola pada bagian Perjanjian Digital di atas.',
+            );
+            return;
+        }
+        setNewDocError(null);
+        const isStandard = STANDARD_DOC_KINDS.some((std) => std.key === slug);
+        if (!isStandard && !customDocKinds.includes(slug)) {
+            setCustomDocKinds((prev) => [...prev, slug]);
+        }
+        toggleDocument(slug, true);
+        setNewDocInput('');
+    }
+
+    function removeCustomDocumentKind(kind: string) {
+        setCustomDocKinds((prev) => prev.filter((item) => item !== kind));
+        toggleDocument(kind, false);
+    }
+
+    function attachBuildingToCategory(gedungId: string) {
+        setAttachingBuildingId(gedungId);
+        setAttachBuildingError(null);
+        router.post(
+            workflow.attachPolicyBuilding.url(),
+            {
+                category,
+                gedung_id: gedungId,
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setAddBuildingModalOpen(false);
+                    form.setData('settings', {
+                        ...form.data.settings,
+                        building_ids: Array.from(
+                            new Set([...selectedBuildingIds, gedungId]),
+                        ),
+                    });
+                },
+                onError: (errors) =>
+                    setAttachBuildingError(
+                        String(
+                            Object.values(errors)[0] ??
+                                'Gagal menambahkan gedung ke kategori ini.',
+                        ),
+                    ),
+                onFinish: () => setAttachingBuildingId(null),
+            },
+        );
     }
 
     function changeStatus(open: boolean) {
@@ -815,6 +908,23 @@ export default function PoliciesTab({
                             <strong>{selectedBuildingIds.length}</strong>
                         </p>
                         <div className="flex flex-wrap gap-2">
+                            <button
+                                type="button"
+                                className="btn btn-xs btn-primary gap-1"
+                                disabled={availableBuildingsToAdd.length === 0}
+                                title={
+                                    availableBuildingsToAdd.length === 0
+                                        ? 'Seluruh gedung sudah terdaftar pada kategori ini'
+                                        : 'Tambahkan gedung lain untuk dibuka pada kategori ini'
+                                }
+                                onClick={() => {
+                                    setAttachBuildingError(null);
+                                    setAddBuildingModalOpen(true);
+                                }}
+                            >
+                                <Plus className="size-3.5" />
+                                <span>Tambah Gedung</span>
+                            </button>
                             {pricingUrl && (
                                 <Link
                                     href={pricingUrl}
@@ -1162,34 +1272,85 @@ export default function PoliciesTab({
                                                 </label>
                                             ),
                                         )}
+                                        {visibleCustomDocs.map((kind) => (
+                                            <div
+                                                key={kind}
+                                                className="bg-base-200/40 border-base-300 flex items-center justify-between gap-2 rounded-lg border p-2.5 text-sm"
+                                            >
+                                                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                                                    <input
+                                                        type="checkbox"
+                                                        className="checkbox checkbox-sm shrink-0"
+                                                        checked={selectedDocs.includes(
+                                                            kind,
+                                                        )}
+                                                        onChange={(e) =>
+                                                            toggleDocument(
+                                                                kind,
+                                                                e.target
+                                                                    .checked,
+                                                            )
+                                                        }
+                                                    />
+                                                    <span className="truncate">
+                                                        {formatDocumentLabel(
+                                                            kind,
+                                                        )}
+                                                    </span>
+                                                </label>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-xs btn-ghost text-error shrink-0 px-1.5"
+                                                    aria-label={`Hapus jenis berkas ${formatDocumentLabel(kind)}`}
+                                                    onClick={() =>
+                                                        removeCustomDocumentKind(
+                                                            kind,
+                                                        )
+                                                    }
+                                                >
+                                                    <Trash2 className="size-3.5" />
+                                                </button>
+                                            </div>
+                                        ))}
                                     </div>
-                                    {extraCustomDocs.length > 0 && (
-                                        <p className="text-base-content/70 text-xs">
-                                            Dokumen tambahan aktif:{' '}
-                                            {extraCustomDocs.join(', ')}
+                                    <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
+                                        <input
+                                            type="text"
+                                            aria-label="Tambah jenis berkas baru"
+                                            className="input input-bordered input-sm flex-1"
+                                            placeholder="Tambah jenis berkas baru (contoh: Surat Keterangan Sehat, Paspor, LoA)"
+                                            value={newDocInput}
+                                            onChange={(e) => {
+                                                setNewDocInput(e.target.value);
+                                                if (newDocError) {
+                                                    setNewDocError(null);
+                                                }
+                                            }}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter') {
+                                                    e.preventDefault();
+                                                    addCustomDocumentKind();
+                                                }
+                                            }}
+                                        />
+                                        <button
+                                            type="button"
+                                            className="btn btn-sm btn-outline btn-primary shrink-0 gap-1"
+                                            onClick={addCustomDocumentKind}
+                                        >
+                                            <Plus className="size-3.5" />
+                                            <span>Tambah Jenis Berkas</span>
+                                        </button>
+                                    </div>
+                                    {newDocError && (
+                                        <p
+                                            role="alert"
+                                            className="text-error text-xs font-medium"
+                                        >
+                                            {newDocError}
                                         </p>
                                     )}
                                 </fieldset>
-
-                                <label className="flex items-center gap-2 text-sm">
-                                    <input
-                                        type="checkbox"
-                                        className="checkbox checkbox-sm"
-                                        checked={
-                                            form.data.settings.monthly_allowed
-                                        }
-                                        onChange={(event) =>
-                                            form.setData('settings', {
-                                                ...form.data.settings,
-                                                monthly_allowed:
-                                                    event.target.checked,
-                                            })
-                                        }
-                                    />
-                                    Izinkan pengajuan skema pembayaran bulanan
-                                    sesuai syarat (Semester 9+ &amp; ASN
-                                    otomatis diizinkan)
-                                </label>
 
                                 {templateKinds.length > 0 && (
                                     <div className="border-base-200 space-y-2 border-t pt-3">
@@ -1404,18 +1565,6 @@ export default function PoliciesTab({
                                           .join(', ')}
                             </dd>
                         </div>
-                        {!docExempt && (
-                            <div className="grid gap-1 px-4 py-3 sm:grid-cols-3">
-                                <dt className="text-base-content/70">
-                                    Skema Bulanan
-                                </dt>
-                                <dd className="sm:col-span-2">
-                                    {form.data.settings.monthly_allowed
-                                        ? 'Diizinkan sesuai syarat'
-                                        : 'Khusus Semester 9+ & ASN'}
-                                </dd>
-                            </div>
-                        )}
                     </dl>
 
                     <div className="border-base-300 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
@@ -1455,6 +1604,97 @@ export default function PoliciesTab({
                     </div>
                 </WorkflowPanel>
             )}
+
+            <Modal
+                open={addBuildingModalOpen}
+                onClose={() => {
+                    if (!attachingBuildingId) {
+                        setAddBuildingModalOpen(false);
+                    }
+                }}
+                title={`Tambah Gedung — ${CATEGORY_LABELS[category] ?? category}`}
+            >
+                <div className="space-y-4 text-sm">
+                    <p className="text-base-content/70 text-xs">
+                        Pilih gedung yang ingin ditambahkan agar dapat dibuka
+                        pada kategori{' '}
+                        <strong>{CATEGORY_LABELS[category] ?? category}</strong>
+                        . Tarif dan tipe kamar gedung akan otomatis ditarik dari
+                        Data Master.
+                    </p>
+                    {attachBuildingError && (
+                        <p
+                            role="alert"
+                            className="alert alert-error py-2 text-xs"
+                        >
+                            {attachBuildingError}
+                        </p>
+                    )}
+                    {availableBuildingsToAdd.length === 0 ? (
+                        <p className="bg-base-200/50 border-base-300 text-base-content/70 rounded-xl border p-3.5 text-xs">
+                            Seluruh gedung di Data Master sudah terdaftar pada
+                            kategori ini.
+                        </p>
+                    ) : (
+                        <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+                            {availableBuildingsToAdd.map((item) => {
+                                const genderLabel =
+                                    item.gender_peruntukan === 'perempuan'
+                                        ? 'Khusus Perempuan'
+                                        : item.gender_peruntukan === 'laki_laki'
+                                          ? 'Khusus Laki-laki'
+                                          : 'Campur';
+                                const busy = attachingBuildingId === item.id;
+                                return (
+                                    <div
+                                        key={item.id}
+                                        className="border-base-300 bg-base-100 flex items-center justify-between gap-3 rounded-xl border p-3"
+                                    >
+                                        <div className="min-w-0">
+                                            <p className="truncate font-semibold">
+                                                {item.nama_gedung}
+                                            </p>
+                                            <p className="text-base-content/65 text-xs">
+                                                Kode {item.kode_gedung} ·{' '}
+                                                {genderLabel}
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className="btn btn-xs btn-primary shrink-0 gap-1"
+                                            disabled={
+                                                attachingBuildingId !== null
+                                            }
+                                            onClick={() =>
+                                                attachBuildingToCategory(
+                                                    item.id,
+                                                )
+                                            }
+                                        >
+                                            <Plus className="size-3.5" />
+                                            <span>
+                                                {busy
+                                                    ? 'Menambahkan...'
+                                                    : 'Tambahkan'}
+                                            </span>
+                                        </button>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                    <div className="flex justify-end pt-1">
+                        <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            disabled={attachingBuildingId !== null}
+                            onClick={() => setAddBuildingModalOpen(false)}
+                        >
+                            Tutup
+                        </button>
+                    </div>
+                </div>
+            </Modal>
 
             {confirmCloseOpen && !alwaysOpen && (
                 <ConfirmDialog

@@ -4,6 +4,7 @@ export type Building = {
     id: string;
     nama_gedung: string;
     kode_gedung: string;
+    gender_peruntukan?: string | null;
     settings_url?: string | null;
 };
 

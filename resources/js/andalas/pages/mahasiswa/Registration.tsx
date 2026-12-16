@@ -456,9 +456,8 @@ export default function Registration({
                         <p className="text-xs opacity-90">
                             Catatan: Program studi jenjang S2/S3 dan mahasiswa
                             internasional mengikuti jalur Internasional / S2 /
-                            S3. Pendaftaran mandiri membutuhkan kebijakan aktif
-                            dari pengelola, sedangkan pendaftaran bersponsor
-                            dicatat melalui pengelola asrama.
+                            S3. Hubungi pengelola jika pembukaan pendaftaran
+                            jalur ini belum diaktifkan.
                         </p>
                     )}
                 </div>

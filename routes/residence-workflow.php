@@ -18,6 +18,7 @@ Route::prefix('residence-process')->name('residence.')->group(function (): void 
     Route::post('/profile', [Workflow::class, 'profile'])->name('profile');
     Route::post('/housing-profile', [Workflow::class, 'profile'])->name('housing-profile');
     Route::post('/policies', [Workflow::class, 'policy'])->name('policies');
+    Route::post('/policies/buildings', [Workflow::class, 'attachPolicyBuilding'])->name('policies.buildings.attach');
     Route::post('/templates', [Workflow::class, 'uploadTemplate'])->name('templates.store');
     Route::delete('/templates/{template}', [Workflow::class, 'deleteTemplate'])->name('templates.destroy');
     Route::get('/templates/{category}/{kind}', [Workflow::class, 'downloadTemplate'])->name('templates.download');

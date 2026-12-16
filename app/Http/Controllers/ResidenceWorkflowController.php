@@ -159,7 +159,7 @@ class ResidenceWorkflowController extends Controller
             'pricingUrl' => $manager ? route('admin.pengaturan-harga') : null,
             'periodsUrl' => $user->hasAnyRole(['staff_admin', 'superadmin']) ? route('admin.master-data-section', ['section' => 'periode']) : null,
             'templates' => ResidenceDocumentTemplate::orderBy('category')->orderBy('kind')->get(['id', 'category', 'kind', 'original_name', 'updated_at']),
-            'buildings' => $manager ? Gedung::orderBy('kode_gedung')->get(['id', 'kode_gedung', 'nama_gedung'])
+            'buildings' => $manager ? Gedung::orderBy('kode_gedung')->get(['id', 'kode_gedung', 'nama_gedung', 'gender_peruntukan'])
                 ->map(fn (Gedung $building): array => [
                     ...$building->toArray(),
                     'settings_url' => $user->can('gedung.manage') && $user->can('gedung.view')
@@ -527,6 +527,48 @@ class ResidenceWorkflowController extends Controller
         });
 
         return back()->with('toast', ['type' => 'success', 'message' => $request->validated('settings.open') ? 'Pendaftaran kategori dibuka.' : 'Pendaftaran kategori ditutup.']);
+    }
+
+    public function attachPolicyBuilding(Request $request): RedirectResponse
+    {
+        abort_unless(ResidenceWorkflowAccess::manager($request->user()), 403);
+
+        $data = $request->validate([
+            'category' => ['required', Rule::in(ResidencePolicyService::CATEGORIES)],
+            'gedung_id' => ['required', 'uuid', 'exists:gedung,id'],
+        ]);
+
+        $building = DB::transaction(function () use ($request, $data): Gedung {
+            $building = Gedung::whereKey($data['gedung_id'])->lockForUpdate()->firstOrFail();
+            $category = (string) $data['category'];
+            $masterCategory = $category === 'international' ? 'international_student' : $category;
+            $before = $building->allowed_categories;
+
+            if ($before === null) {
+                $baseline = strtoupper(trim($building->kode_gedung)) === 'ASN'
+                    ? ['asn']
+                    : ['local_kipk', 'local_non_kipk', 'student', 'international_student', 'international_free_facility', 'non_student', 'summer_course'];
+                $updated = array_values(array_unique([...$baseline, $masterCategory]));
+            } else {
+                $updated = array_values(array_unique([...$before, $masterCategory]));
+            }
+
+            $building->update(['allowed_categories' => $updated]);
+            AuditLogService::log(
+                $request->user(),
+                'policy_building_attached',
+                $building,
+                ['allowed_categories' => $before],
+                ['allowed_categories' => $updated, 'category' => $category],
+            );
+
+            return $building;
+        });
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'message' => "{$building->nama_gedung} berhasil ditambahkan ke kategori pendaftaran ini.",
+        ]);
     }
 
     public function uploadTemplate(Request $request): RedirectResponse

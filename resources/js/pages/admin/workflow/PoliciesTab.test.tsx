@@ -21,6 +21,7 @@ vi.mock('@inertiajs/react', () => ({
 
 vi.mock('@/actions/App/Http/Controllers/ResidenceWorkflowController', () => ({
     policy: { url: () => '/residence-process/policies' },
+    attachPolicyBuilding: { url: () => '/residence-process/policies/buildings' },
 }));
 
 it('shows Kedaluwarsa instead of Dibuka when an open policy deadline is in the past and shows Dibuka for future WIB deadline', () => {
@@ -108,4 +109,73 @@ it('shows expired active period warning modal and formatted dates without raw IS
     expect(html).toContain('Perhatian: Periode Tahun Ajaran');
     expect(html).not.toContain('2024-08-01T00:00:00.000000Z');
     expect(html).not.toContain('2025-07-31T00:00:00.000000Z');
+});
+
+it('offers Tambah Gedung action in Step 2 when other buildings can be attached to the category', () => {
+    const html = renderToStaticMarkup(
+        <PoliciesTab
+            initialStep={2}
+            buildings={[
+                { id: 'b-a', kode_gedung: 'A', nama_gedung: '(A) RPX' },
+                { id: 'b-c', kode_gedung: 'C', nama_gedung: '(C) Merah Putih' },
+            ]}
+            policyCatalog={{
+                local_non_kipk: [
+                    { id: 'b-a', name: '(A) RPX', rates: [], issue: null },
+                ],
+                local_kipk: [],
+                international: [],
+                summer_course: [],
+                non_student: [],
+                asn: [],
+            }}
+            policies={[]}
+            masterHousingUrl={null}
+        />,
+    );
+
+    expect(html).toContain('Tambah Gedung');
+    expect(html).toContain('(A) RPX');
+});
+
+it('allows adding custom document checkboxes in Step 3 and omits the monthly scheme checkbox', () => {
+    const html = renderToStaticMarkup(
+        <PoliciesTab
+            initialStep={3}
+            buildings={[]}
+            policyCatalog={{
+                local_non_kipk: [],
+                local_kipk: [],
+                international: [],
+                summer_course: [],
+                non_student: [],
+                asn: [],
+            }}
+            policies={[
+                {
+                    id: 'pol-custom-doc',
+                    category: 'local_non_kipk',
+                    version: 1,
+                    published_at: '2026-11-17T00:29:00Z',
+                    settings: {
+                        open: true,
+                        documents: ['ktp', 'surat_keterangan_sehat'],
+                        building_ids: [],
+                        rates: [],
+                        month_days: 30,
+                        day_basis: 'nights',
+                        monthly_allowed: true,
+                        registration_deadline: null,
+                    },
+                },
+            ]}
+            masterHousingUrl={null}
+        />,
+    );
+
+    expect(html).toContain('Tambah Jenis Berkas');
+    expect(html).toContain('Surat Keterangan Sehat');
+    expect(html).not.toContain(
+        'Izinkan pengajuan skema pembayaran bulanan sesuai syarat',
+    );
 });
