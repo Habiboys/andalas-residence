@@ -165,9 +165,9 @@ export function PaymentProofForm({
                                 </span>
                             </div>
                         ) : activeAccounts.length === 1 ? (
-                            <div className="border-base-300 bg-base-100 rounded-lg border px-3 py-2 text-sm font-medium">
+                            <div className="border-base-300 bg-base-100 rounded-lg border px-3 py-2 text-xs font-medium break-words sm:text-sm">
                                 {activeAccounts[0].bank_name} ·{' '}
-                                <span className="font-mono">
+                                <span className="font-mono break-all">
                                     {activeAccounts[0].account_number}
                                 </span>{' '}
                                 · a.n. {activeAccounts[0].account_name}
@@ -198,7 +198,7 @@ export function PaymentProofForm({
 
                 <FormField label="Bank Pengirim">
                     <input
-                        className={inputClass}
+                        className={`${inputClass} min-w-0 max-w-full`}
                         placeholder="Contoh: BNI / BRI / Mandiri / Bank Nagari"
                         value={form.data.nama_bank}
                         onChange={(event) =>
@@ -210,7 +210,7 @@ export function PaymentProofForm({
 
                 <FormField label="Nomor Rekening Pengirim">
                     <input
-                        className={inputClass}
+                        className={`${inputClass} min-w-0 max-w-full`}
                         placeholder="Nomor rekening pengirim"
                         value={form.data.nomor_rekening_pengirim}
                         onChange={(event) =>
@@ -225,7 +225,7 @@ export function PaymentProofForm({
 
                 <FormField label="Atas Nama Pengirim">
                     <input
-                        className={inputClass}
+                        className={`${inputClass} min-w-0 max-w-full`}
                         placeholder="Nama pemilik rekening pengirim"
                         value={form.data.atas_nama_pengirim}
                         onChange={(event) =>
@@ -247,7 +247,7 @@ export function PaymentProofForm({
                     }
                 >
                     <input
-                        className={inputClass}
+                        className={`${inputClass} min-w-0 max-w-full`}
                         type="number"
                         min={1}
                         max={totalRemaining}
@@ -265,7 +265,7 @@ export function PaymentProofForm({
                     hint="Contoh format: 01-01-2026 05:05"
                 >
                     <input
-                        className={inputClass}
+                        className={`${inputClass} min-w-0 max-w-full`}
                         type="datetime-local"
                         value={form.data.tanggal_bayar}
                         onChange={(event) =>
@@ -279,7 +279,7 @@ export function PaymentProofForm({
             <FormField label="Upload Bukti Bayar (PDF, JPG, JPEG, PNG — maks. 5 MB)">
                 <input
                     ref={fileInputRef}
-                    className="file-input file-input-bordered w-full"
+                    className="file-input file-input-bordered file-input-sm sm:file-input-md w-full max-w-full min-w-0"
                     type="file"
                     accept=".pdf,.jpg,.jpeg,.png"
                     onChange={(event) => {
@@ -309,11 +309,11 @@ export function PaymentProofForm({
                 </div>
             )}
 
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
                 {onCancel && (
                     <button
                         type="button"
-                        className="btn btn-outline"
+                        className="btn btn-outline w-full sm:w-auto"
                         disabled={form.processing}
                         onClick={onCancel}
                     >
@@ -322,11 +322,15 @@ export function PaymentProofForm({
                 )}
                 <button
                     type="submit"
-                    className="btn btn-primary gap-2"
+                    className="btn btn-primary w-full gap-2 sm:w-auto"
                     disabled={form.processing || noTargetAccounts}
                 >
-                    <Upload className="size-4" />
-                    {form.processing ? 'Mengirim...' : 'Kirim Bukti Pembayaran'}
+                    <Upload className="size-4 shrink-0" />
+                    <span>
+                        {form.processing
+                            ? 'Mengirim...'
+                            : 'Kirim Bukti Pembayaran'}
+                    </span>
                 </button>
             </div>
         </form>

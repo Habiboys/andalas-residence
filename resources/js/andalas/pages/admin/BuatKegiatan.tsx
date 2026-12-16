@@ -54,9 +54,12 @@ export default function BuatKegiatan({
               ? adminLayananJadwal.url()
               : adminJadwal.url();
 
+    const availableTypes = isFacilitator
+        ? jenis_kegiatan.filter((item) => !item.is_other)
+        : jenis_kegiatan;
     const defaultTypeId =
-        jenis_kegiatan.find((item) => !item.is_other)?.id ??
-        jenis_kegiatan[0]?.id ??
+        availableTypes.find((item) => !item.is_other)?.id ??
+        availableTypes[0]?.id ??
         '';
     const defaultBuildingId =
         assigned_building?.id ?? (gedung.length === 1 ? gedung[0].id : '');
@@ -83,7 +86,7 @@ export default function BuatKegiatan({
         is_manual_location: true,
     });
 
-    const selectedType = jenis_kegiatan.find(
+    const selectedType = availableTypes.find(
         (item) => item.id === form.data.jenis_kegiatan_id,
     );
 
@@ -255,8 +258,12 @@ export default function BuatKegiatan({
                                     form.setData('judul', '');
                                 }}
                             >
-                                <option value="">Pilih jenis kegiatan</option>
-                                {jenis_kegiatan.map((item) => (
+                                {availableTypes.length !== 1 && (
+                                    <option value="">
+                                        Pilih jenis kegiatan
+                                    </option>
+                                )}
+                                {availableTypes.map((item) => (
                                     <option key={item.id} value={item.id}>
                                         {item.nama}
                                     </option>
@@ -277,7 +284,7 @@ export default function BuatKegiatan({
                         )}
                     </div>
 
-                    {selectedType?.is_other && (
+                    {!isFacilitator && selectedType?.is_other && (
                         <FormField label="Nama Kegiatan *">
                             <input
                                 required

@@ -7,6 +7,7 @@ use App\Actions\Fortify\ResetUserPassword;
 use App\Http\Responses\LoginResponse;
 use App\Http\Responses\LogoutResponse;
 use App\Http\Responses\RegisterResponse;
+use App\Http\Responses\SuccessfulPasswordResetLinkRequestResponse;
 use App\Models\Departemen;
 use App\Models\Faculty;
 use App\Models\Prodi;
@@ -25,6 +26,7 @@ use Inertia\Inertia;
 use Laravel\Fortify\Contracts\LoginResponse as LoginResponseContract;
 use Laravel\Fortify\Contracts\LogoutResponse as LogoutResponseContract;
 use Laravel\Fortify\Contracts\RegisterResponse as RegisterResponseContract;
+use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse as SuccessfulPasswordResetLinkRequestResponseContract;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
 
@@ -38,6 +40,7 @@ class FortifyServiceProvider extends ServiceProvider
         $this->app->singleton(LoginResponseContract::class, LoginResponse::class);
         $this->app->singleton(LogoutResponseContract::class, LogoutResponse::class);
         $this->app->singleton(RegisterResponseContract::class, RegisterResponse::class);
+        $this->app->bind(SuccessfulPasswordResetLinkRequestResponseContract::class, SuccessfulPasswordResetLinkRequestResponse::class);
     }
 
     /**
@@ -142,9 +145,23 @@ class FortifyServiceProvider extends ServiceProvider
             'passwordRules' => Password::defaults()->toPasswordRulesString(),
         ]));
 
-        Fortify::requestPasswordResetLinkView(fn (Request $request) => Inertia::render('auth/forgot-password', [
-            'status' => $request->session()->get('status'),
-        ]));
+        Fortify::requestPasswordResetLinkView(function (Request $request) {
+            $broker = (string) config('auth.defaults.passwords', 'users');
+            $expireMinutes = max(1, (int) config("auth.passwords.{$broker}.expire", 60));
+            $sentUntil = $request->session()->get('password_reset_sent_until');
+            $activeSentUntil = is_numeric($sentUntil) && (int) $sentUntil > now()->timestamp
+                ? (int) $sentUntil
+                : null;
+
+            return Inertia::render('auth/forgot-password', [
+                'status' => $request->session()->get('status'),
+                'resetLinkExpireMinutes' => $expireMinutes,
+                'resetLinkSentUntil' => $activeSentUntil,
+                'resetLinkSentEmail' => $activeSentUntil !== null
+                    ? $request->session()->get('password_reset_sent_email')
+                    : null,
+            ]);
+        });
 
         Fortify::verifyEmailView(fn (Request $request) => Inertia::render('auth/verify-email', [
             'status' => $request->session()->get('status'),

@@ -141,7 +141,7 @@ function LinearStepper({
 
     return (
         <ol
-            className="border-base-300 bg-base-100 grid grid-cols-1 gap-2 rounded-2xl border p-3 text-sm sm:grid-cols-2 lg:grid-cols-5"
+            className="border-base-300 bg-base-100 grid grid-cols-1 gap-1.5 rounded-2xl border p-2.5 text-sm sm:grid-cols-2 sm:gap-2 sm:p-3 lg:grid-cols-5"
             aria-label="Tahapan pendaftaran"
         >
             {labels.map((label, index) => (
@@ -468,7 +468,7 @@ export default function Registration({
                     tersedia. Hubungi pengelola.
                 </p>
             )}
-            <Card className="space-y-4 p-5">
+            <Card className="space-y-4 border-0 bg-transparent p-0 shadow-none sm:border sm:border-base-300 sm:bg-base-100 sm:p-5 sm:shadow-xs">
                 {!pending && (
                     <p>
                         {kipk
@@ -590,7 +590,7 @@ export default function Registration({
                                     kipk={kipk}
                                 />
                                 {showTopPendingSummary && (
-                                    <div className="border-base-300 bg-base-200/40 rounded-xl border p-4 text-sm">
+                                    <div className="border-base-300 bg-base-200/40 rounded-xl border p-3 text-sm sm:p-4">
                                         <p className="font-semibold">
                                             Pendaftaran sedang diproses
                                         </p>
@@ -851,7 +851,7 @@ export default function Registration({
                             {!kipk && (
                                 <>
                                     {step === 0 && (
-                                        <div className="border-base-300 bg-base-100 space-y-5 rounded-xl border p-4 shadow-sm sm:p-5">
+                                        <div className="border-base-300 bg-base-100 space-y-5 rounded-xl border p-3 shadow-sm sm:p-5">
                                             <fieldset className="space-y-2.5">
                                                 <legend className="text-sm font-semibold">
                                                     Satuan tarif
@@ -1208,7 +1208,7 @@ export default function Registration({
                                     )}
                                     {step === 2 && (
                                         <div className="grid gap-4 lg:grid-cols-3">
-                                            <div className="border-base-300 bg-base-100 space-y-4 rounded-2xl border p-5 shadow-sm lg:col-span-2">
+                                            <div className="border-base-300 bg-base-100 space-y-4 rounded-2xl border p-3.5 shadow-sm sm:p-5 lg:col-span-2">
                                                 <div className="flex flex-wrap items-start justify-between gap-3">
                                                     <div>
                                                         <span className="badge badge-primary badge-outline mb-2 text-xs font-semibold capitalize">

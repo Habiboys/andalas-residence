@@ -81,14 +81,14 @@ export function PaymentAccountsBox({
                             return (
                                 <div
                                     key={account.id}
-                                    className="border-base-300 bg-base-100 rounded-xl border p-3.5"
+                                    className="border-base-300 bg-base-100 rounded-xl border p-3 sm:p-3.5"
                                 >
                                     <div className="flex items-start justify-between gap-2">
                                         <div className="min-w-0">
-                                            <div className="text-primary text-xs font-semibold uppercase tracking-wide">
+                                            <div className="text-primary text-xs font-semibold uppercase tracking-wide break-words">
                                                 {account.bank_name}
                                             </div>
-                                            <div className="mt-1 font-mono text-base font-bold tracking-tight break-all">
+                                            <div className="mt-1 font-mono text-sm font-bold tracking-tight break-all sm:text-base">
                                                 {account.account_number}
                                             </div>
                                             <div className="text-base-content/70 mt-0.5 text-xs break-words">

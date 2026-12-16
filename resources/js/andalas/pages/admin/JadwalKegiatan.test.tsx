@@ -60,6 +60,8 @@ it('renders SIMBIMA-style dedicated Buat Kegiatan form with duration chips and m
     );
     expect(html).toContain('Absensi via QR Code');
     expect(html).toContain('Info Kegiatan');
+    expect(html).toContain('Sholat Subuh');
+    expect(html).not.toContain('Lainnya');
     expect(html).toContain('15 mnt');
     expect(html).toContain('30 mnt');
     expect(html).toContain('Gunakan Lokasi Perangkat Saat Ini');

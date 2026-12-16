@@ -713,9 +713,15 @@ class RolePageController extends Controller
         $selectedBuilding = $buildings->first();
         $month = is_string($request->query('month')) ? $request->query('month') : null;
 
+        $isFacilitatorOnly = $request->user()->hasRole('fasilitator') && ! $request->user()->hasRole('superadmin');
+
         return [
             'kegiatan' => $this->activityQuery($request)->with(['gedung', 'attendanceSession'])->latest('tanggal_mulai')->get(),
-            'jenis_kegiatan' => JenisKegiatan::orderBy('is_other')->orderBy('nama')->get(),
+            'jenis_kegiatan' => JenisKegiatan::query()
+                ->when($isFacilitatorOnly, fn ($query) => $query->where('is_other', false))
+                ->orderBy('is_other')
+                ->orderBy('nama')
+                ->get(),
             'gedung' => $buildings->map(fn (Gedung $g): array => ['id' => $g->id, 'kode_gedung' => $g->kode_gedung, 'nama_gedung' => $g->nama_gedung])->values(),
             'activity_session_id' => $request->session()->get('activity_session_id'),
             'can_manage' => $request->user()->can('kegiatan.manage'),
@@ -730,13 +736,19 @@ class RolePageController extends Controller
     {
         abort_unless($request->user()->can('kegiatan.manage'), 403);
 
+        $isFacilitatorOnly = $request->user()->hasRole('fasilitator') && ! $request->user()->hasRole('superadmin');
+
         $buildings = Gedung::query()
-            ->when($request->user()->hasRole('fasilitator') && ! $request->user()->hasRole('superadmin'), fn ($query) => $query->whereIn('id', ResidenceBuildingAccess::ids($request->user())))
+            ->when($isFacilitatorOnly, fn ($query) => $query->whereIn('id', ResidenceBuildingAccess::ids($request->user())))
             ->orderBy('nama_gedung')
             ->get(['id', 'kode_gedung', 'nama_gedung']);
 
         return [
-            'jenis_kegiatan' => JenisKegiatan::orderBy('is_other')->orderBy('nama')->get(),
+            'jenis_kegiatan' => JenisKegiatan::query()
+                ->when($isFacilitatorOnly, fn ($query) => $query->where('is_other', false))
+                ->orderBy('is_other')
+                ->orderBy('nama')
+                ->get(),
             'gedung' => $buildings->map(fn (Gedung $g): array => ['id' => $g->id, 'kode_gedung' => $g->kode_gedung, 'nama_gedung' => $g->nama_gedung])->values(),
             'can_manage' => true,
             'default_coordinates' => [

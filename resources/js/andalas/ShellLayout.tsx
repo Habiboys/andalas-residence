@@ -492,7 +492,7 @@ function ShellInner({
                 </header>
 
                 <main
-                    className={`w-full min-w-0 flex-1 p-4 md:p-6 ${
+                    className={`w-full min-w-0 flex-1 p-2.5 sm:p-4 md:p-6 ${
                         isMobileAppShell ? 'mx-auto max-w-xl pb-24' : ''
                     }`}
                 >
@@ -570,7 +570,7 @@ function ShellInner({
                     {currentPage === 'dashboard' ? (
                         children
                     ) : (
-                        <div className="bg-base-100 border-base-300 min-w-0 rounded-xl border p-4 shadow-sm md:p-6">
+                        <div className="bg-base-100 border-base-300 min-w-0 rounded-xl border p-3 shadow-sm sm:p-4 md:p-6">
                             {children}
                         </div>
                     )}

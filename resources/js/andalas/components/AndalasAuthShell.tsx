@@ -105,17 +105,19 @@ export function AuthField({
 
 export function AuthSubmitButton({
     processing,
+    disabled = false,
     children,
     'data-test': dataTest,
 }: {
     processing?: boolean;
+    disabled?: boolean;
     children: ReactNode;
     'data-test'?: string;
 }) {
     return (
         <button
             type="submit"
-            disabled={processing}
+            disabled={processing || disabled}
             data-test={dataTest}
             className="btn btn-primary w-full"
         >

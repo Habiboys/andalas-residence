@@ -83,10 +83,25 @@ test('password reset uses indonesian translations and email customization', func
     $user = User::factory()->create(['email' => 'reset-id@gmail.com']);
 
     $this->post(route('password.email'), ['email' => $user->email])
-        ->assertSessionHas('status', trans('passwords.sent'));
+        ->assertSessionHas('status', trans('passwords.sent'))
+        ->assertSessionHas('password_reset_sent_until')
+        ->assertSessionHas('password_reset_sent_email', 'reset-id@gmail.com');
 
-    expect(trans('passwords.sent'))->toContain('Tautan pemulihan kata sandi');
+    expect(trans('passwords.sent'))
+        ->toContain('Tautan pemulihan kata sandi')
+        ->toContain('Spam')
+        ->toContain('Penting')
+        ->toContain('Semua Kotak Masuk');
     expect(trans('passwords.throttled'))->toContain('Silakan tunggu sekitar 1 menit');
+
+    $this->get(route('password.request'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('auth/forgot-password')
+            ->where('resetLinkExpireMinutes', 60)
+            ->where('resetLinkSentEmail', 'reset-id@gmail.com')
+            ->where('resetLinkSentUntil', fn ($ts) => is_int($ts) && $ts > now()->timestamp)
+        );
 
     Notification::assertSentTo(
         $user,

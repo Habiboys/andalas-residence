@@ -875,9 +875,15 @@ export function StudentRegistrationCard({
     const steps = buildStepState(r);
 
     return (
-        <Card className="space-y-6 p-5 md:p-6">
+        <Card
+            className={
+                embedded
+                    ? 'min-w-0 space-y-4 border-0 bg-transparent p-0 shadow-none sm:space-y-5'
+                    : 'min-w-0 space-y-5 p-3.5 sm:p-5 md:p-6'
+            }
+        >
             {/* Prominent Status Banner */}
-            <div className={`rounded-xl border p-4 md:p-5 ${banner.tone}`}>
+            <div className={`rounded-xl border p-3.5 sm:p-4 md:p-5 ${banner.tone}`}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
@@ -887,7 +893,7 @@ export function StudentRegistrationCard({
                                 {periodName ? ` · Periode ${periodName}` : ''}
                             </span>
                         </div>
-                        <h2 className="text-base-content text-lg font-semibold">
+                        <h2 className="text-base-content text-base font-semibold sm:text-lg">
                             {banner.title}
                         </h2>
                         <p className="text-muted text-sm">{banner.subtitle}</p>
@@ -897,35 +903,37 @@ export function StudentRegistrationCard({
                                 paymentUnlocked &&
                                 !isKipkExempt &&
                                 !hasPaymentSubmittedOrSettled)) && (
-                            <div className="flex flex-wrap items-center gap-2 pt-2">
+                            <div className="flex flex-col gap-2 pt-2 sm:flex-row sm:flex-wrap sm:items-center">
                                 {canShowCancel && (
                                     <button
                                         type="button"
-                                        className="btn btn-outline btn-error btn-xs sm:btn-sm gap-1.5"
+                                        className="btn btn-outline btn-error btn-xs sm:btn-sm h-auto min-h-8 w-full justify-center gap-1.5 py-1.5 text-center whitespace-normal sm:w-auto"
                                         onClick={() => setCancelModalOpen(true)}
                                     >
                                         <RotateCcw
-                                            className="size-3.5"
+                                            className="size-3.5 shrink-0"
                                             aria-hidden="true"
                                         />
-                                        Batalkan &amp; Ganti Pilihan
-                                        Kamar/Gedung
+                                        <span>
+                                            Batalkan &amp; Ganti Pilihan
+                                            Kamar/Gedung
+                                        </span>
                                     </button>
                                 )}
                                 {isPaymentStage && requiresDocs && (
                                     <button
                                         type="button"
-                                        className="btn btn-outline btn-xs sm:btn-sm gap-1.5"
+                                        className="btn btn-outline btn-xs sm:btn-sm h-auto min-h-8 w-full justify-center gap-1.5 py-1.5 text-center whitespace-normal sm:w-auto"
                                         onClick={() => {
                                             setReviewingUploadStep(true);
                                             onStepPreviewChange?.(2);
                                         }}
                                     >
                                         <ArrowLeft
-                                            className="size-3.5"
+                                            className="size-3.5 shrink-0"
                                             aria-hidden="true"
                                         />
-                                        Kembali ke Tahap Sebelumnya
+                                        <span>Kembali ke Tahap Sebelumnya</span>
                                     </button>
                                 )}
                                 {reviewingUploadStep &&
@@ -934,7 +942,7 @@ export function StudentRegistrationCard({
                                     !hasPaymentSubmittedOrSettled && (
                                         <button
                                             type="button"
-                                            className="btn btn-primary btn-xs sm:btn-sm gap-1.5"
+                                            className="btn btn-primary btn-xs sm:btn-sm h-auto min-h-8 w-full justify-center gap-1.5 py-1.5 text-center whitespace-normal sm:w-auto"
                                             onClick={() => {
                                                 setReviewingUploadStep(false);
                                                 onStepPreviewChange?.(null);
@@ -944,7 +952,7 @@ export function StudentRegistrationCard({
                                                 Lanjut ke Tahap Pembayaran
                                             </span>
                                             <ArrowRight
-                                                className="size-3.5"
+                                                className="size-3.5 shrink-0"
                                                 aria-hidden="true"
                                             />
                                         </button>
@@ -1186,7 +1194,7 @@ export function StudentRegistrationCard({
                         {!isPaymentStage && requiresDocs && (
                             <div
                                 id={`berkas-${r.id}`}
-                                className="border-base-300 bg-base-100 min-w-0 space-y-4 overflow-hidden rounded-xl border p-4 md:p-5"
+                                className="border-base-300 bg-base-100 min-w-0 space-y-4 overflow-hidden rounded-xl border p-3 sm:p-4 md:p-5"
                             >
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex min-w-0 items-center gap-2">
@@ -1549,7 +1557,7 @@ export function StudentRegistrationCard({
 
                         {/* Section B: Pembiayaan & Tagihan (hidden for KIP-K since KIP-K is not billed at check-in) */}
                         {r.is_kipk ? (
-                            <div className="border-base-300 bg-base-100 min-w-0 space-y-4 overflow-hidden rounded-xl border p-4 md:p-5">
+                            <div className="border-base-300 bg-base-100 min-w-0 space-y-4 overflow-hidden rounded-xl border p-3 sm:p-4 md:p-5">
                                 {Boolean(room) && r.status !== 'cancelled' && (
                                     <div className="flex justify-end">
                                         <Link
@@ -1561,7 +1569,7 @@ export function StudentRegistrationCard({
                                         </Link>
                                     </div>
                                 )}
-                                <div className="border-base-300 bg-base-200/40 rounded-lg border p-3.5 text-sm">
+                                <div className="border-base-300 bg-base-200/40 rounded-lg border p-3 text-sm sm:p-3.5">
                                     <p className="font-semibold">
                                         Skema KIP-K Aktif
                                     </p>
@@ -1572,7 +1580,7 @@ export function StudentRegistrationCard({
                                 </div>
                             </div>
                         ) : (
-                            <div className="border-base-300 bg-base-100 min-w-0 space-y-4 overflow-hidden rounded-xl border p-4 md:p-5">
+                            <div className="border-base-300 bg-base-100 min-w-0 space-y-4 overflow-hidden rounded-xl border p-3 sm:p-4 md:p-5">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex min-w-0 items-center gap-2">
                                         <Wallet
@@ -1798,7 +1806,7 @@ export function StudentRegistrationCard({
                                                 }
 
                                                 return (
-                                                    <div className="border-base-300 bg-base-100 space-y-4 rounded-xl border p-4">
+                                                    <div className="border-base-200 space-y-4 border-t pt-4 sm:border-base-300 sm:bg-base-100 sm:rounded-xl sm:border sm:p-4">
                                                         {!displayedProof &&
                                                             !r.completed_at && (
                                                                 <ReservationCountdown
@@ -1981,7 +1989,7 @@ export function StudentRegistrationCard({
                                                                 )}
                                                                 {remaining >
                                                                     0 && (
-                                                                    <div className="border-base-300 bg-base-200/30 space-y-3 rounded-xl border p-4">
+                                                                    <div className="border-base-300 bg-base-200/30 space-y-3 rounded-xl border p-3 sm:p-4">
                                                                         <h4 className="text-sm font-semibold">
                                                                             Unggah
                                                                             Bukti

@@ -158,3 +158,14 @@ it('closes active QR when an administrator changes its facilitator assignment', 
     expect($session->fresh()->closed_at)->not->toBeNull();
     $this->actingAs($this->facilitator)->getJson(route('andalas.absensi.sesi.show', $session))->assertForbidden();
 });
+
+it('excludes the Lainnya activity type from facilitator create activity page payload', function () {
+    $this->actingAs($this->facilitator)
+        ->get(route('fasilitator.jadwal-kegiatan.buat'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('jenis_kegiatan', fn (Assert $items) => $items
+                ->each(fn (Assert $item) => $item->where('is_other', false)->etc())
+            )
+        );
+});

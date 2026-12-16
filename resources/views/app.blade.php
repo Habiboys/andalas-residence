@@ -40,8 +40,9 @@
             }
         </style>
 
-        <link rel="icon" href="/images/logo-andalas-residence.png" type="image/png">
-        <link rel="apple-touch-icon" href="/images/logo-andalas-residence.png">
+        <link rel="icon" type="image/png" href="/favicon.png?v=2">
+        <link rel="shortcut icon" href="/favicon.ico?v=2">
+        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2">
 
         @fonts
 
