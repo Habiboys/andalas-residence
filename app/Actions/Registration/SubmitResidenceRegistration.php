@@ -29,8 +29,9 @@ class SubmitResidenceRegistration
             app(ResidencePolicyService::class)->assertProfile($student);
             $life = app(ResidenceLifecycle::class);
             $isAsn = $student->user->client_profile_category === ClientProfileCategory::Asn;
-            if (! $isAsn && ! $life->isLocal($student)) {
-                throw ValidationException::withMessages(['periode_id' => 'Permohonan internasional/S2/S3 dicatat melalui pengelola.']);
+            $isInternationalOrPostgrad = ! $isAsn && ! $life->isLocal($student);
+            if ($isInternationalOrPostgrad && ($data['funding'] ?? 'personal') === 'sponsor') {
+                throw ValidationException::withMessages(['periode_id' => 'Permohonan internasional/S2/S3 bersponsor dicatat melalui pengelola.']);
             }
             app(RoomReservations::class)->expire();
             $period = Periode::where('status', 'aktif')->whereKey($data['periode_id'])->firstOrFail();
@@ -40,8 +41,8 @@ class SubmitResidenceRegistration
             if ($hasPendingRegistration || ($hasActivePlacement && ! $canContinue)) {
                 throw ValidationException::withMessages(['periode_id' => 'Selesaikan hunian atau pendaftaran yang sedang berjalan.']);
             }
-            $kipk = ! $isAsn && $life->isKipk($student);
-            $policyCategory = $isAsn ? 'asn' : ($kipk ? 'local_kipk' : 'local_non_kipk');
+            $kipk = ! $isAsn && ! $isInternationalOrPostgrad && $life->isKipk($student);
+            $policyCategory = $isAsn ? 'asn' : ($isInternationalOrPostgrad ? 'international' : ($kipk ? 'local_kipk' : 'local_non_kipk'));
             $policy = app(ResidencePolicyService::class)->current($policyCategory);
             $deadline = app(ResidencePolicyService::class)->registrationDeadline($policy);
             $unit = $kipk ? 'year' : ($data['rate_unit'] ?? 'year');
@@ -63,18 +64,18 @@ class SubmitResidenceRegistration
                 throw ValidationException::withMessages(['ends_at' => 'Masa hunian harus berada dalam rentang periode pendaftaran.']);
             }
 
-            $isMaba = $life->isMaba($student, $period);
+            $isMaba = ! $isInternationalOrPostgrad && $life->isMaba($student, $period);
             $isSeniorMonthlyEligible = $life->isSeniorOverFiveYears($student, $period);
-            if ($unit === 'semester' && ! $isAsn && $isMaba) {
+            if ($unit === 'semester' && ! $isAsn && ! $isInternationalOrPostgrad && $isMaba) {
                 throw ValidationException::withMessages(['rate_unit' => 'Skema per 6 bulan hanya tersedia untuk mahasiswa hunian (non-maba).']);
             }
-            if ($unit === 'month' && ! $isAsn && ! $isSeniorMonthlyEligible && ($isMaba || ! ($policy->settings['monthly_allowed'] ?? false))) {
+            if ($unit === 'month' && ! $isAsn && ! $isInternationalOrPostgrad && ! $isSeniorMonthlyEligible && ($isMaba || ! ($policy->settings['monthly_allowed'] ?? false))) {
                 throw ValidationException::withMessages(['rate_unit' => 'Skema bulanan hanya tersedia untuk mahasiswa semester 9 ke atas (tahun studi > 4) atau non-maba yang diizinkan kebijakan pengelola.']);
             }
             if (($data['funding'] ?? 'personal') !== 'personal') {
                 throw ValidationException::withMessages(['funding' => 'Pendaftaran jalur ini memiliki kewajiban pembayaran pribadi.']);
             }
-            if (! $isAsn) {
+            if (! $isAsn && ! $isInternationalOrPostgrad) {
                 $student->user->update(['client_profile_category' => $kipk ? 'local_kipk' : 'local_non_kipk']);
             }
             $reservationHours = max(1, (int) ($policy->settings['reservation_hours'] ?? $period->reservation_hours ?? 168));

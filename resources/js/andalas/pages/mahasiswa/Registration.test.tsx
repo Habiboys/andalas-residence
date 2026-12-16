@@ -43,6 +43,32 @@ it('offers room selection and daily or period pricing for personal registration'
     expect(html).not.toContain('type="checkbox"');
 });
 
+it('offers monthly and 6-month tariff units for international and postgraduate students even when angkatan equals angkatan_maba', () => {
+    const html = renderToStaticMarkup(
+        <Registration
+            policy_category="international"
+            policy_monthly_allowed={true}
+            periode={[
+                {
+                    id: 'p-2026',
+                    nama_periode: '2026/2027',
+                    status: 'aktif',
+                    angkatan_maba: 2026,
+                },
+            ]}
+            initialUser={{
+                is_kipk: false,
+                angkatan: 2026,
+                client_profile_category: 'local_non_kipk',
+            }}
+        />,
+    );
+    expect(html).toContain('Per tahun');
+    expect(html).toContain('Per 6 bulan');
+    expect(html).toContain('Per bulan');
+    expect(html).toContain('Per hari');
+});
+
 it('displays incoming room invitation alert directly in Step 1 when invited by a friend', () => {
     const html = renderToStaticMarkup(
         <Registration

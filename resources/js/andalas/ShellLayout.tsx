@@ -550,22 +550,21 @@ function ShellInner({
                         >
                             <div>
                                 <p className="font-semibold">
-                                    NIM resmi Anda belum dilengkapi.
+                                    Pengingat: NIM resmi Anda belum dilengkapi.
                                 </p>
                                 <p className="text-xs opacity-90">
-                                    Lengkapi NIM Anda di menu Data Hunian atau
-                                    Profil Saya agar dapat memilih kamar dan
-                                    diproses sebagai penghuni asrama.
+                                    Anda tetap dapat melanjutkan pendaftaran
+                                    kamar asrama. Jangan lupa lengkapi NIM resmi
+                                    Anda melalui menu Profil Saya atau Data
+                                    Hunian setelah NIM terbit.
                                 </p>
                             </div>
-                            {currentPage !== 'data-hunian' && (
-                                <Link
-                                    href={mahasiswaRoutes.dataHunian.url()}
-                                    className="btn btn-sm btn-neutral shrink-0"
-                                >
-                                    Lengkapi NIM
-                                </Link>
-                            )}
+                            <Link
+                                href="/settings/profile"
+                                className="btn btn-sm btn-neutral shrink-0"
+                            >
+                                Lengkapi NIM
+                            </Link>
                         </div>
                     )}
                     {currentPage === 'dashboard' ? (

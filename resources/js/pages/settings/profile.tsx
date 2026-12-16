@@ -28,6 +28,8 @@ type EditableProfile = {
     email_pribadi?: string;
     nik?: string;
     is_external_campus?: boolean;
+    is_international?: boolean;
+    is_inter_or_postgrad?: boolean;
     external_campus_name?: string;
     external_program_name?: string;
     angkatan?: string;
@@ -38,8 +40,19 @@ type EditableProfile = {
     prodi_id?: string;
     province_id?: string;
     city_id?: string;
+    origin_country?: string;
+    origin_city?: string;
     alamat?: string;
 };
+
+const STANDARD_RELIGIONS = [
+    'islam',
+    'kristen',
+    'katolik',
+    'hindu',
+    'buddha',
+    'konghucu',
+] as const;
 
 type LocationOptions = {
     provinces?: Array<{ id: string; name: string }>;
@@ -123,28 +136,40 @@ export default function Profile({
     const { auth } = usePage<PageProps>().props;
     const [editing, setEditing] = useState(defaultEditing);
 
-    const buildInitialValues = () => ({
-        name: editableProfile?.name ?? auth.user.name ?? '',
-        nim_nip: editableProfile?.nim_nip ?? '',
-        email: editableProfile?.email ?? auth.user.email ?? '',
-        no_hp: editableProfile?.no_hp ?? '',
-        no_hp_orang_tua: editableProfile?.no_hp_orang_tua ?? '',
-        gender: editableProfile?.gender ?? '',
-        agama: editableProfile?.agama ?? 'islam',
-        email_pribadi: editableProfile?.email_pribadi ?? '',
-        nik: editableProfile?.nik ?? '',
-        is_external_campus: Boolean(editableProfile?.is_external_campus),
-        external_campus_name: editableProfile?.external_campus_name ?? '',
-        external_program_name: editableProfile?.external_program_name ?? '',
-        angkatan: editableProfile?.angkatan ?? '',
-        unit_kerja: editableProfile?.unit_kerja ?? '',
-        faculty_id: editableProfile?.faculty_id ?? '',
-        departemen_id: editableProfile?.departemen_id ?? '',
-        prodi_id: editableProfile?.prodi_id ?? '',
-        province_id: editableProfile?.province_id ?? '',
-        city_id: editableProfile?.city_id ?? '',
-        alamat: editableProfile?.alamat ?? '',
-    });
+    const buildInitialValues = () => {
+        const rawAgama = (editableProfile?.agama ?? 'islam').trim();
+        const rawAgamaLower = rawAgama.toLowerCase();
+        const isStandardAgama = (
+            STANDARD_RELIGIONS as readonly string[]
+        ).includes(rawAgamaLower);
+
+        return {
+            name: editableProfile?.name ?? auth.user.name ?? '',
+            nim_nip: editableProfile?.nim_nip ?? '',
+            email: editableProfile?.email ?? auth.user.email ?? '',
+            no_hp: editableProfile?.no_hp ?? '',
+            no_hp_orang_tua: editableProfile?.no_hp_orang_tua ?? '',
+            gender: editableProfile?.gender ?? '',
+            agama: isStandardAgama ? rawAgamaLower : 'lainnya',
+            agama_lainnya: isStandardAgama ? '' : rawAgama,
+            email_pribadi: editableProfile?.email_pribadi ?? '',
+            nik: editableProfile?.nik ?? '',
+            is_external_campus: Boolean(editableProfile?.is_external_campus),
+            is_international: Boolean(editableProfile?.is_international),
+            external_campus_name: editableProfile?.external_campus_name ?? '',
+            external_program_name: editableProfile?.external_program_name ?? '',
+            angkatan: editableProfile?.angkatan ?? '',
+            unit_kerja: editableProfile?.unit_kerja ?? '',
+            faculty_id: editableProfile?.faculty_id ?? '',
+            departemen_id: editableProfile?.departemen_id ?? '',
+            prodi_id: editableProfile?.prodi_id ?? '',
+            province_id: editableProfile?.province_id ?? '',
+            city_id: editableProfile?.city_id ?? '',
+            origin_country: editableProfile?.origin_country ?? '',
+            origin_city: editableProfile?.origin_city ?? '',
+            alamat: editableProfile?.alamat ?? '',
+        };
+    };
 
     const form = useForm(buildInitialValues());
 
@@ -175,6 +200,12 @@ export default function Profile({
     );
     const selectedProgram = (academicOptions?.prodi ?? []).find(
         (item) => item.id === form.data.prodi_id,
+    );
+    const isInterOrPostgrad = Boolean(
+        !editableProfile?.is_asn &&
+            (editableProfile?.is_inter_or_postgrad ||
+                ['S2', 'S3'].includes(selectedProgram?.jenjang ?? '') ||
+                form.data.is_international),
     );
     const filteredCities = (locationOptions?.cities ?? []).filter(
         (city) =>
@@ -456,19 +487,27 @@ export default function Profile({
                                     <ProfileFieldRow
                                         label="Agama"
                                         htmlFor="agama"
-                                        error={form.errors.agama}
+                                        error={
+                                            form.errors.agama ||
+                                            form.errors.agama_lainnya
+                                        }
                                     >
                                         <select
                                             id="agama"
                                             name="agama"
                                             className="select select-bordered w-full max-w-md"
                                             value={form.data.agama}
-                                            onChange={(e) =>
-                                                form.setData(
-                                                    'agama',
-                                                    e.target.value,
-                                                )
-                                            }
+                                            onChange={(e) => {
+                                                const val = e.target.value;
+                                                form.setData((prev) => ({
+                                                    ...prev,
+                                                    agama: val,
+                                                    agama_lainnya:
+                                                        val === 'lainnya'
+                                                            ? prev.agama_lainnya
+                                                            : '',
+                                                }));
+                                            }}
                                         >
                                             <option value="islam">Islam</option>
                                             <option value="kristen">
@@ -484,7 +523,26 @@ export default function Profile({
                                             <option value="konghucu">
                                                 Konghucu
                                             </option>
+                                            <option value="lainnya">
+                                                Lainnya (Isi sendiri)
+                                            </option>
                                         </select>
+                                        {form.data.agama === 'lainnya' && (
+                                            <input
+                                                required
+                                                type="text"
+                                                maxLength={100}
+                                                className="input input-bordered mt-2 w-full max-w-md"
+                                                placeholder="Tuliskan agama / kepercayaan Anda"
+                                                value={form.data.agama_lainnya}
+                                                onChange={(e) =>
+                                                    form.setData(
+                                                        'agama_lainnya',
+                                                        e.target.value,
+                                                    )
+                                                }
+                                            />
+                                        )}
                                     </ProfileFieldRow>
                                 )}
 
@@ -782,14 +840,20 @@ export default function Profile({
                                     )}
 
                                     <ProfileFieldRow
-                                        label="NIK"
+                                        label={
+                                            isInterOrPostgrad
+                                                ? 'NIK / Nomor Passport'
+                                                : 'NIK'
+                                        }
                                         htmlFor="nik"
                                         error={form.errors.nik}
                                     >
                                         <input
                                             id="nik"
                                             name="nik"
-                                            maxLength={16}
+                                            maxLength={
+                                                isInterOrPostgrad ? 50 : 16
+                                            }
                                             className="input input-bordered w-full max-w-md"
                                             value={form.data.nik}
                                             onChange={(e) =>
@@ -798,9 +862,64 @@ export default function Profile({
                                                     e.target.value,
                                                 )
                                             }
-                                            placeholder="16 digit NIK"
+                                            placeholder={
+                                                isInterOrPostgrad
+                                                    ? 'NIK atau nomor passport'
+                                                    : '16 digit NIK'
+                                            }
                                         />
                                     </ProfileFieldRow>
+
+                                    {isInterOrPostgrad && (
+                                        <ProfileFieldRow
+                                            label="Status asal negara"
+                                            htmlFor="is_international"
+                                        >
+                                            <label className="flex cursor-pointer items-center gap-2.5 text-sm">
+                                                <input
+                                                    id="is_international"
+                                                    name="is_international"
+                                                    type="checkbox"
+                                                    className="checkbox checkbox-primary checkbox-sm"
+                                                    checked={
+                                                        form.data
+                                                            .is_international
+                                                    }
+                                                    onChange={(e) => {
+                                                        const checked =
+                                                            e.target.checked;
+                                                        form.setData(
+                                                            (prev) => ({
+                                                                ...prev,
+                                                                is_international:
+                                                                    checked,
+                                                                province_id:
+                                                                    checked
+                                                                        ? ''
+                                                                        : prev.province_id,
+                                                                city_id: checked
+                                                                    ? ''
+                                                                    : prev.city_id,
+                                                                origin_country:
+                                                                    checked
+                                                                        ? prev.origin_country
+                                                                        : '',
+                                                                origin_city:
+                                                                    checked
+                                                                        ? prev.origin_city
+                                                                        : '',
+                                                            }),
+                                                        );
+                                                    }}
+                                                />
+                                                <span>
+                                                    Mahasiswa Internasional
+                                                    (negara &amp; kota asal
+                                                    manual)
+                                                </span>
+                                            </label>
+                                        </ProfileFieldRow>
+                                    )}
 
                                     <ProfileFieldRow
                                         label="Alamat lengkap"
@@ -819,84 +938,150 @@ export default function Profile({
                                                     e.target.value,
                                                 )
                                             }
-                                            placeholder="Alamat asal lengkap"
+                                            placeholder={
+                                                form.data.is_international
+                                                    ? 'Alamat domisili di negara asal'
+                                                    : 'Alamat asal lengkap'
+                                            }
                                         />
                                     </ProfileFieldRow>
 
-                                    {locationOptions && (
+                                    {form.data.is_international ? (
                                         <>
                                             <ProfileFieldRow
-                                                label="Provinsi"
-                                                htmlFor="province_id"
+                                                label="Negara asal"
+                                                htmlFor="origin_country"
+                                                error={
+                                                    form.errors.origin_country
+                                                }
                                             >
-                                                <select
-                                                    id="province_id"
-                                                    className="select select-bordered w-full max-w-md"
+                                                <input
+                                                    id="origin_country"
+                                                    name="origin_country"
+                                                    maxLength={100}
+                                                    className="input input-bordered w-full max-w-md"
                                                     value={
-                                                        form.data.province_id
+                                                        form.data.origin_country
                                                     }
-                                                    onChange={(e) =>
-                                                        form.setData({
-                                                            ...form.data,
-                                                            province_id:
-                                                                e.target.value,
-                                                            city_id: '',
-                                                        })
-                                                    }
-                                                >
-                                                    <option value="">
-                                                        Pilih provinsi
-                                                    </option>
-                                                    {(
-                                                        locationOptions.provinces ??
-                                                        []
-                                                    ).map((prov) => (
-                                                        <option
-                                                            key={prov.id}
-                                                            value={prov.id}
-                                                        >
-                                                            {prov.name}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </ProfileFieldRow>
-
-                                            <ProfileFieldRow
-                                                label="Kota / kabupaten"
-                                                htmlFor="city_id"
-                                                error={form.errors.city_id}
-                                            >
-                                                <select
-                                                    id="city_id"
-                                                    name="city_id"
-                                                    className="select select-bordered w-full max-w-md"
-                                                    disabled={
-                                                        !form.data.province_id
-                                                    }
-                                                    value={form.data.city_id}
                                                     onChange={(e) =>
                                                         form.setData(
-                                                            'city_id',
+                                                            'origin_country',
                                                             e.target.value,
                                                         )
                                                     }
-                                                >
-                                                    <option value="">
-                                                        Pilih kota / kabupaten
-                                                    </option>
-                                                    {filteredCities.map(
-                                                        (city) => (
-                                                            <option
-                                                                key={city.id}
-                                                                value={city.id}
-                                                            >
-                                                                {city.name}
-                                                            </option>
-                                                        ),
-                                                    )}
-                                                </select>
+                                                    placeholder="Contoh: Malaysia"
+                                                />
+                                            </ProfileFieldRow>
+
+                                            <ProfileFieldRow
+                                                label="Kota asal"
+                                                htmlFor="origin_city"
+                                                error={form.errors.origin_city}
+                                            >
+                                                <input
+                                                    id="origin_city"
+                                                    name="origin_city"
+                                                    maxLength={120}
+                                                    className="input input-bordered w-full max-w-md"
+                                                    value={
+                                                        form.data.origin_city
+                                                    }
+                                                    onChange={(e) =>
+                                                        form.setData(
+                                                            'origin_city',
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                    placeholder="Contoh: Kuala Lumpur"
+                                                />
                                             </ProfileFieldRow>
                                         </>
+                                    ) : (
+                                        locationOptions && (
+                                            <>
+                                                <ProfileFieldRow
+                                                    label="Provinsi"
+                                                    htmlFor="province_id"
+                                                >
+                                                    <select
+                                                        id="province_id"
+                                                        className="select select-bordered w-full max-w-md"
+                                                        value={
+                                                            form.data
+                                                                .province_id
+                                                        }
+                                                        onChange={(e) =>
+                                                            form.setData({
+                                                                ...form.data,
+                                                                province_id:
+                                                                    e.target
+                                                                        .value,
+                                                                city_id: '',
+                                                            })
+                                                        }
+                                                    >
+                                                        <option value="">
+                                                            Pilih provinsi
+                                                        </option>
+                                                        {(
+                                                            locationOptions.provinces ??
+                                                            []
+                                                        ).map((prov) => (
+                                                            <option
+                                                                key={prov.id}
+                                                                value={prov.id}
+                                                            >
+                                                                {prov.name}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </ProfileFieldRow>
+
+                                                <ProfileFieldRow
+                                                    label="Kota / kabupaten"
+                                                    htmlFor="city_id"
+                                                    error={form.errors.city_id}
+                                                >
+                                                    <select
+                                                        id="city_id"
+                                                        name="city_id"
+                                                        className="select select-bordered w-full max-w-md"
+                                                        disabled={
+                                                            !form.data
+                                                                .province_id
+                                                        }
+                                                        value={
+                                                            form.data.city_id
+                                                        }
+                                                        onChange={(e) =>
+                                                            form.setData(
+                                                                'city_id',
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                    >
+                                                        <option value="">
+                                                            Pilih kota /
+                                                            kabupaten
+                                                        </option>
+                                                        {filteredCities.map(
+                                                            (city) => (
+                                                                <option
+                                                                    key={
+                                                                        city.id
+                                                                    }
+                                                                    value={
+                                                                        city.id
+                                                                    }
+                                                                >
+                                                                    {city.name}
+                                                                </option>
+                                                            ),
+                                                        )}
+                                                    </select>
+                                                </ProfileFieldRow>
+                                            </>
+                                        )
                                     )}
                                 </div>
                             </section>

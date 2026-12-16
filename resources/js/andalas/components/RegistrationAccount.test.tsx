@@ -16,10 +16,43 @@ it('creates an account without assuming the visitor is registering for a room', 
     expect(html).not.toContain('Langkah 1');
     expect(html).not.toContain('Penghuni aktif');
     expect(html).toContain('Jenis pendaftar');
-    expect(html).toContain('Nonmahasiswa');
+    expect(html).not.toContain('Nonmahasiswa');
+    expect(html).not.toContain('value="non_student"');
     expect(html).toContain('value="local_student"');
     expect(html).not.toContain('value="local_kipk"');
     expect(html).not.toContain('value="international_free_facility"');
+});
+
+it('shows pending NIM reminder without requiring NIM and supports passport + custom religion on DataHunian', () => {
+    const html = renderToStaticMarkup(
+        <DataHunian
+            identity={{
+                nim_nip: '',
+                nim_pending: true,
+                email: 'intl.student@gmail.com',
+                is_sso: false,
+                status: 'aktif',
+                category: 'international_student',
+            }}
+            profile={{ angkatan: 2026, agama: 'Sikh' }}
+            programs={[]}
+            provinces={[{ id: 'p1', name: 'Sumatera Barat' }]}
+            cities={[
+                {
+                    id: 'c1',
+                    name: 'Kota Padang',
+                    province: { id: 'p1', name: 'Sumatera Barat' },
+                },
+            ]}
+            saveUrl="/residence-process/housing-profile"
+            registrationUrl="/mahasiswa/registration"
+        />,
+    );
+    expect(html).toContain('Pengingat: NIM Resmi Belum Dilengkapi');
+    expect(html).toContain('NIM Resmi (Opsional — dapat dilengkapi nanti)');
+    expect(html).toContain('NIK / Nomor Passport');
+    expect(html).toContain('Lainnya (Isi sendiri)');
+    expect(html).toContain('Sikh');
 });
 
 it('asks for personal email on SSO housing profile and displays institutional email info', () => {

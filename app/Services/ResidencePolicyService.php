@@ -666,6 +666,15 @@ class ResidencePolicyService
             ? $student->penempatanKamar()->where('status', 'aktif')->latest('tanggal_mulai')->value('kamar_id')
             : null;
 
+        $fallbackRateFacilities = ResidenceRate::query()
+            ->whereIn('gedung_id', $policy->settings['building_ids'])
+            ->whereNotNull('facilities')
+            ->where('facilities', '!=', '')
+            ->get(['gedung_id', 'tipe_kamar', 'facilities'])
+            ->mapWithKeys(fn (ResidenceRate $rate): array => [
+                $rate->gedung_id.'|'.strtolower(trim((string) $rate->tipe_kamar)) => trim((string) $rate->facilities),
+            ]);
+
         $rooms = Kamar::with('lantai.gedung')
             ->where('status', '!=', 'maintenance')
             ->where(function ($query) use ($policy, $currentRoomId): void {
@@ -678,7 +687,7 @@ class ResidencePolicyService
                 }
             })
             ->get()
-            ->filter(function (Kamar $room) use ($student, $policy, $currentRoomId): bool {
+            ->filter(function (Kamar $room) use ($student, $policy, $currentRoomId, $fallbackRateFacilities): bool {
                 $building = $room->lantai->gedung;
                 if (! in_array(RoomEligibility::buildingGender($building), ['campur', $student->user->gender], true)
                     || ! RoomEligibility::allowsRoomGender($building, $room->tipe_kamar, $student->user->gender)
@@ -698,9 +707,14 @@ class ResidencePolicyService
                     ->when($currentRoomId !== null && $room->id === $currentRoomId, fn ($q) => $q->where('mahasiswa_id', '!=', $student->id))
                     ->count();
                 $available = max(0, $room->kapasitas - $occupied - app(RoomReservations::class)->count($room));
+                $facilities = RoomEligibility::roomFacilities($building, $room->tipe_kamar);
+                if ($facilities === '') {
+                    $facilities = (string) ($fallbackRateFacilities->get($building->id.'|'.strtolower(trim((string) $room->tipe_kamar))) ?? '');
+                }
                 $room->setAttribute('available_places', $available);
                 $room->setAttribute('capacity_unit', RoomEligibility::roomCapacityUnit($building, $room->tipe_kamar));
                 $room->setAttribute('room_gender', RoomEligibility::roomGender($building, $room->tipe_kamar));
+                $room->setAttribute('facilities', $facilities);
 
                 return $available > 0 && collect($policy->settings['rates'])->contains(fn ($rate) => $rate['gedung_id'] === $room->lantai->gedung_id && $rate['type'] === $room->tipe_kamar);
             });

@@ -28,7 +28,6 @@ export default function Register({
     const validInitial = [
         'local_student',
         'international_student',
-        'non_student',
         'asn',
     ].includes(initialCategory)
         ? initialCategory
@@ -54,7 +53,6 @@ export default function Register({
         no_hp: '',
     });
 
-    const nonStudent = form.data.client_profile_category === 'non_student';
     const isAsn = form.data.client_profile_category === 'asn';
     const isStudentCategory =
         form.data.client_profile_category === 'local_student' ||
@@ -69,7 +67,6 @@ export default function Register({
             'Mahasiswa Internasional / Mahasiswa Lokal (S2/S3)',
         ],
         ['asn', 'ASN / Dosen (Khusus Rusun ASN)'],
-        ['non_student', 'Nonmahasiswa'],
     ];
 
     return (
@@ -184,7 +181,6 @@ export default function Register({
                                         form.setData((prev) => ({
                                             ...prev,
                                             is_external_campus: true,
-                                            no_nim: false,
                                             faculty_id: '',
                                             departemen_id: '',
                                             prodi_id: '',
@@ -207,7 +203,7 @@ export default function Register({
                     </div>
                 )}
 
-                {showUnandAcademic && (
+                {isStudentCategory && (
                     <div className="col-span-full">
                         <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium">
                             <input
@@ -224,13 +220,14 @@ export default function Register({
                                 }}
                             />
                             <span>
-                                Belum memiliki NIM (khusus mahasiswa baru UNAND)
+                                Belum memiliki NIM (berlaku untuk seluruh
+                                kategori mahasiswa)
                             </span>
                         </label>
                     </div>
                 )}
 
-                {showUnandAcademic && form.data.no_nim ? (
+                {isStudentCategory && form.data.no_nim ? (
                     <AuthField
                         label="Tahun Angkatan"
                         error={form.errors.angkatan}
@@ -247,21 +244,20 @@ export default function Register({
                             }
                         />
                         <p className="text-muted mt-1 text-xs">
-                            Anda dapat mendaftar akun terlebih dahulu. Sistem
-                            akan terus mengingatkan untuk melengkapi NIM pada
-                            menu Data Hunian atau Profil sebelum memilih kamar.
+                            Anda dapat langsung melanjutkan pendaftaran kamar
+                            tanpa NIM terlebih dahulu. Sistem akan menampilkan
+                            pengingat agar Anda melengkapi NIM resmi setelah
+                            tersedia.
                         </p>
                     </AuthField>
                 ) : (
                     <AuthField
                         label={
-                            nonStudent
-                                ? 'Nomor identitas (NIK/paspor)'
-                                : isAsn
-                                  ? 'NIP / Nomor Pegawai ASN'
-                                  : isExternalCampus
-                                    ? 'NIM / Nomor Induk Mahasiswa (Kampus Asal)'
-                                    : 'NIM / nomor mahasiswa'
+                            isAsn
+                                ? 'NIP / Nomor Pegawai ASN'
+                                : isExternalCampus
+                                  ? 'NIM / Nomor Induk Mahasiswa (Kampus Asal)'
+                                  : 'NIM / nomor mahasiswa'
                         }
                         error={form.errors.nim_nip}
                     >
@@ -294,22 +290,24 @@ export default function Register({
 
                 {isExternalCampus && (
                     <>
-                        <AuthField
-                            label="Tahun Angkatan"
-                            error={form.errors.angkatan}
-                        >
-                            <input
-                                required
-                                type="number"
-                                min={2000}
-                                max={currentYear}
-                                className={authInputClass}
-                                value={form.data.angkatan}
-                                onChange={(e) =>
-                                    form.setData('angkatan', e.target.value)
-                                }
-                            />
-                        </AuthField>
+                        {!form.data.no_nim && (
+                            <AuthField
+                                label="Tahun Angkatan"
+                                error={form.errors.angkatan}
+                            >
+                                <input
+                                    required
+                                    type="number"
+                                    min={2000}
+                                    max={currentYear}
+                                    className={authInputClass}
+                                    value={form.data.angkatan}
+                                    onChange={(e) =>
+                                        form.setData('angkatan', e.target.value)
+                                    }
+                                />
+                            </AuthField>
+                        )}
                         <AuthField
                             label="Nama Kampus / Perguruan Tinggi Asal"
                             error={form.errors.external_campus_name}

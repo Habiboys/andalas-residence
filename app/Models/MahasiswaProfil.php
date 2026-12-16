@@ -20,11 +20,30 @@ class MahasiswaProfil extends BaseModel
     ];
 
     protected $fillable = [
-        'user_id', 'prodi_id', 'periode_id', 'city_id', 'angkatan',
-        'is_external_campus', 'external_campus_name', 'external_program_name', 'unit_kerja',
+        'user_id', 'prodi_id', 'periode_id', 'city_id', 'origin_country', 'origin_city', 'angkatan',
+        'is_external_campus', 'is_international', 'external_campus_name', 'external_program_name', 'unit_kerja',
         'barcode_code', 'nik', 'email_pribadi', 'alamat', 'no_hp_orang_tua', 'agama', 'bpjs_path', 'riwayat_penyakit_path',
         'bukti_lulus_path', 'status_huni', 'tanggal_masuk',
     ];
+
+    public static function normalizeReligion(?string $agama, ?string $custom = null): string
+    {
+        $raw = trim((string) ($agama ?? ''));
+        if ($raw === '') {
+            return 'islam';
+        }
+        $lower = strtolower($raw);
+        if ($lower === 'lainnya') {
+            $customClean = trim((string) ($custom ?? ''));
+
+            return $customClean !== '' ? $customClean : 'Lainnya';
+        }
+        if (array_key_exists($lower, self::RELIGIONS)) {
+            return $lower;
+        }
+
+        return $raw;
+    }
 
     public function isMuslim(): bool
     {
@@ -38,9 +57,26 @@ class MahasiswaProfil extends BaseModel
 
     public function agamaLabel(): string
     {
-        $key = strtolower((string) ($this->agama ?: 'islam'));
+        $raw = trim((string) ($this->agama ?: 'islam'));
+        $key = strtolower($raw);
 
-        return self::RELIGIONS[$key] ?? ucfirst($key);
+        return self::RELIGIONS[$key] ?? $raw;
+    }
+
+    public function isInternationalOrPostgrad(): bool
+    {
+        if (in_array($this->user?->client_profile_category, [
+            ClientProfileCategory::InternationalStudent,
+            ClientProfileCategory::InternationalFreeFacility,
+        ], true)) {
+            return true;
+        }
+
+        if ((bool) $this->is_international) {
+            return true;
+        }
+
+        return in_array($this->prodi?->jenjang, ['S2', 'S3'], true);
     }
 
     protected function casts(): array
@@ -48,6 +84,7 @@ class MahasiswaProfil extends BaseModel
         return [
             'tanggal_masuk' => 'date',
             'is_external_campus' => 'boolean',
+            'is_international' => 'boolean',
         ];
     }
 
@@ -62,16 +99,23 @@ class MahasiswaProfil extends BaseModel
                 ? filled($this->external_campus_name) && filled($this->external_program_name) && filled($this->angkatan)
                 : filled($this->prodi_id) && filled($this->angkatan));
 
+        $hasIdNumber = $this->isInternationalOrPostgrad()
+            ? filled($this->nik) && mb_strlen(trim((string) $this->nik)) >= 5
+            : preg_match('/^\d{16}$/D', (string) $this->nik) === 1;
+
+        $hasOrigin = $this->is_international
+            ? filled($this->origin_country) && filled($this->origin_city)
+            : filled($this->city_id);
+
         return filled($this->user->nama)
             && filled($this->user->nim_nip)
-            && ! $this->user->hasPendingNim()
             && filled($this->user->email)
             && $hasPersonalEmail
             && filled($this->user->no_hp)
             && in_array($this->user->gender, ['laki_laki', 'perempuan'], true)
             && $hasAcademicData
-            && preg_match('/^\d{16}$/D', (string) $this->nik) === 1
-            && filled($this->city_id)
+            && $hasIdNumber
+            && $hasOrigin
             && filled($this->alamat);
     }
 

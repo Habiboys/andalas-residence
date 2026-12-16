@@ -47,7 +47,7 @@ class UserProfileSummary
         $sections = [
             ['title' => 'Identitas dan akun', 'fields' => [
                 'Nama lengkap' => $user->nama,
-                ($isAsn ? 'NIP / Nomor identitas' : 'NIM / Nomor identitas') => $user->hasPendingNim() ? 'Belum diisi (wajib dilengkapi)' : $user->nim_nip,
+                ($isAsn ? 'NIP / Nomor identitas' : 'NIM / Nomor identitas') => $user->hasPendingNim() ? 'Belum diisi (dapat dilengkapi nanti)' : $user->nim_nip,
                 'Email' => $user->email,
                 ...($student ? ['Email pribadi' => $student->email_pribadi ?? ($user->sso_id ? null : $user->email)] : []),
                 'Nomor telepon' => $user->no_hp,
@@ -80,15 +80,23 @@ class UserProfileSummary
                         'Program studi' => $student->prodi?->name,
                         'Jenjang' => $student->prodi?->jenjang,
                         ...($student->prodi && in_array($student->prodi->jenjang, ['S2', 'S3'], true) ? [
-                            'Jalur pendaftaran asrama' => 'Internasional / S2 / S3 (melalui permohonan pengelola)',
+                            'Jalur pendaftaran asrama' => 'Internasional / S2 / S3',
                         ] : []),
                     ]);
+            $originFields = $student->is_international
+                ? [
+                    'Negara asal' => $student->origin_country,
+                    'Kota asal' => $student->origin_city,
+                ]
+                : [
+                    'Kota / kabupaten' => $student->city?->name,
+                    'Provinsi' => $student->city?->province?->name,
+                ];
             $sections[] = ['title' => $isAsn ? 'Data kepegawaian dan asal' : 'Data akademik dan asal', 'fields' => [
                 ...$academicFields,
-                'NIK' => $student->nik,
+                ($student->isInternationalOrPostgrad() ? 'NIK / Nomor Passport' : 'NIK') => $student->nik,
                 'Alamat lengkap' => $student->alamat,
-                'Kota / kabupaten' => $student->city?->name,
-                'Provinsi' => $student->city?->province?->name,
+                ...$originFields,
             ]];
             $sections[] = ['title' => 'Status dan riwayat hunian', 'fields' => [
                 'Status hunian' => $residence,

@@ -26,7 +26,7 @@ it('derives the client category without granting self declared sponsorship', fun
         KipkRecipient::create(['nim' => '2599000099', 'angkatan' => 2025, 'nama' => 'Client Uji']);
     }
     $this->post(route('register.store'), [
-        'nama' => 'Client Uji', 'nim_nip' => $category === 'non_student' ? 'PASPOR-UJI' : '2599000099', 'email' => 'client@unand.ac.id',
+        'nama' => 'Client Uji', 'nim_nip' => '2599000099', 'email' => 'client@unand.ac.id',
         'password' => 'password123', 'password_confirmation' => 'password123',
         'client_profile_category' => $category, 'angkatan' => 1999,
         'faculty_id' => $faculty->id, 'departemen_id' => $department->id, 'prodi_id' => $program->id,
@@ -43,9 +43,9 @@ it('derives the client category without granting self declared sponsorship', fun
         ->and($user->hasRole('mahasiswa'))->toBeTrue()
         ->and($user->hasRole('superadmin'))->toBeFalse()
         ->and($user->mahasiswaProfil->status_huni)->toBe('calon')
-        ->and($user->mahasiswaProfil->angkatan)->toBe($category === 'non_student' ? null : '2025');
+        ->and($user->mahasiswaProfil->angkatan)->toBe('2025');
     $this->assertAuthenticatedAs($user);
-})->with(['local_student', 'local_kipk', 'local_non_kipk', 'international_student', 'international_free_facility', 'non_student']);
+})->with(['local_student', 'local_kipk', 'local_non_kipk', 'international_student', 'international_free_facility']);
 
 it('uses the KIPK register for every local choice and excludes postgraduate students', function (string $choice, string $degree, bool $listed, string $expected) {
     $this->seed(RolePermissionSeeder::class);

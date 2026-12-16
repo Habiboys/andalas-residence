@@ -249,9 +249,16 @@ export default function Registration({
         (initialUser as { is_external_campus?: boolean } | undefined)
             ?.is_external_campus,
     );
+    const isInternationalOrPostgrad =
+        !isAsn &&
+        (policy_category === 'international' ||
+            initialUser?.client_profile_category === 'international_student' ||
+            initialUser?.client_profile_category ===
+                'international_free_facility');
     const isMaba =
         !isAsn &&
         !isExternalCampus &&
+        !isInternationalOrPostgrad &&
         initialUser?.angkatan != null &&
         selectedPeriod?.angkatan_maba != null &&
         Number(initialUser.angkatan) === Number(selectedPeriod.angkatan_maba);
@@ -261,9 +268,12 @@ export default function Registration({
         selectedPeriod?.angkatan_maba != null &&
         Number(selectedPeriod.angkatan_maba) - Number(initialUser.angkatan) >=
             4;
-    const canSelectSemester = isAsn || !isMaba;
+    const canSelectSemester = isAsn || isInternationalOrPostgrad || !isMaba;
     const canSelectMonthly =
-        isAsn || isSeniorMonthlyEligible || (policy_monthly_allowed && !isMaba);
+        isAsn ||
+        isInternationalOrPostgrad ||
+        isSeniorMonthlyEligible ||
+        (policy_monthly_allowed && !isMaba);
     const allowedUnits = [
         'year',
         ...(canSelectSemester ? ['semester'] : []),
@@ -446,7 +456,9 @@ export default function Registration({
                         <p className="text-xs opacity-90">
                             Catatan: Program studi jenjang S2/S3 dan mahasiswa
                             internasional mengikuti jalur Internasional / S2 /
-                            S3 melalui pengelola asrama.
+                            S3. Pendaftaran mandiri membutuhkan kebijakan aktif
+                            dari pengelola, sedangkan pendaftaran bersponsor
+                            dicatat melalui pengelola asrama.
                         </p>
                     )}
                 </div>

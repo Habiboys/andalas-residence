@@ -113,9 +113,7 @@ class ResidenceWorkflow
                 return false;
             }
             if ($r->rate_unit === 'month') {
-                $autoMonthlyEligible = $r->studentProfile->user->client_profile_category === ClientProfileCategory::Asn
-                    || app(ResidenceLifecycle::class)->isSeniorOverFiveYears($r->studentProfile, $r->periode);
-                if (! $autoMonthlyEligible && ! $r->decisions()->where('kind', 'monthly')->where('status', 'approved')->exists()) {
+                if (! $this->isAutoMonthlyEligible($r) && ! $r->decisions()->where('kind', 'monthly')->where('status', 'approved')->exists()) {
                     return false;
                 }
             }
@@ -160,9 +158,7 @@ class ResidenceWorkflow
                 return false;
             }
             if ($r->rate_unit === 'month') {
-                $autoMonthlyEligible = $r->studentProfile->user->client_profile_category === ClientProfileCategory::Asn
-                    || app(ResidenceLifecycle::class)->isSeniorOverFiveYears($r->studentProfile, $r->periode);
-                if (! $autoMonthlyEligible && ! $r->decisions()->where('kind', 'monthly')->where('status', 'approved')->exists()) {
+                if (! $this->isAutoMonthlyEligible($r) && ! $r->decisions()->where('kind', 'monthly')->where('status', 'approved')->exists()) {
                     return false;
                 }
             }
@@ -234,10 +230,7 @@ class ResidenceWorkflow
             $issues[] = 'Menunggu seluruh teman kamar yang diundang menerima undangan sebelum lanjut ke tahap pembayaran.';
         }
         if ($r->rate_unit === 'month' && $r->workflow_version === 2) {
-            $autoMonthlyEligible = in_array($r->stay_kind, ['summer_course', 'non_student'], true)
-                || $r->studentProfile->user->client_profile_category === ClientProfileCategory::Asn
-                || app(ResidenceLifecycle::class)->isSeniorOverFiveYears($r->studentProfile, $r->periode);
-            if (! $autoMonthlyEligible && ! $r->decisions()->where('kind', 'monthly')->where('status', 'approved')->exists()) {
+            if (! $this->isAutoMonthlyEligible($r) && ! $r->decisions()->where('kind', 'monthly')->where('status', 'approved')->exists()) {
                 $issues[] = 'Skema bulanan belum disetujui pengelola.';
             }
         }
@@ -508,9 +501,7 @@ class ResidenceWorkflow
                     if ($decisionKind === 'transfer_permission' && $r->stay_kind !== 'non_student') {
                         throw ValidationException::withMessages(['decision_kind' => 'Izin berbasis bukti transfer hanya untuk umum.']);
                     }
-                    $autoApproveMonthly = $decisionKind === 'monthly'
-                        && ($r->studentProfile->user->client_profile_category === ClientProfileCategory::Asn
-                            || app(ResidenceLifecycle::class)->isSeniorOverFiveYears($r->studentProfile, $r->periode));
+                    $autoApproveMonthly = $decisionKind === 'monthly' && $this->isAutoMonthlyEligible($r);
                     $decision = $r->decisions()->create([
                         'kind' => $decisionKind,
                         'reason' => $reason,
@@ -536,6 +527,15 @@ class ResidenceWorkflow
                 );
             }
         });
+    }
+
+    private function isAutoMonthlyEligible(ResidenceRegistration $r): bool
+    {
+        return in_array($r->stay_kind, ['summer_course', 'non_student'], true)
+            || $r->studentProfile->user->client_profile_category === ClientProfileCategory::Asn
+            || $r->policy?->category === 'international'
+            || ! app(ResidenceLifecycle::class)->isLocal($r->studentProfile)
+            || app(ResidenceLifecycle::class)->isSeniorOverFiveYears($r->studentProfile, $r->periode);
     }
 
     public function notify(ResidenceRegistration $r, string $subject, string $message, bool $officers = false): void

@@ -23,11 +23,10 @@ class CreateNewUser implements CreatesNewUsers
     public function create(array $input): User
     {
         $category = (string) ($input['client_profile_category'] ?? '');
-        $isNonStudent = $category === ClientProfileCategory::NonStudent->value;
         $isAsn = $category === ClientProfileCategory::Asn->value;
-        $isExternalCampus = ! $isNonStudent && ! $isAsn && filter_var($input['is_external_campus'] ?? false, FILTER_VALIDATE_BOOLEAN);
-        $skipUnandAcademic = $isNonStudent || $isAsn || $isExternalCampus;
-        $noNim = ! $isNonStudent && ! $isAsn && ! $isExternalCampus && filter_var($input['no_nim'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $isExternalCampus = ! $isAsn && filter_var($input['is_external_campus'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $skipUnandAcademic = $isAsn || $isExternalCampus;
+        $noNim = ! $isAsn && filter_var($input['no_nim'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
         $emailRules = [
             'required',
@@ -64,13 +63,14 @@ class CreateNewUser implements CreatesNewUsers
             'email' => $emailRules,
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'client_profile_category' => ['required', Rule::in([
-                'local_student', 'local_kipk', 'local_non_kipk', 'international_student', 'international_free_facility', 'non_student', 'asn',
+                'local_student', 'local_kipk', 'local_non_kipk', 'international_student', 'international_free_facility', 'asn',
             ])],
             'faculty_id' => [Rule::requiredIf(! $skipUnandAcademic), Rule::excludeIf($skipUnandAcademic), 'uuid', 'exists:faculty,id'],
             'departemen_id' => [Rule::requiredIf(! $skipUnandAcademic), Rule::excludeIf($skipUnandAcademic), 'uuid', Rule::exists('departemen', 'id')->where('faculty_id', $input['faculty_id'] ?? null)],
             'prodi_id' => [Rule::requiredIf(! $skipUnandAcademic), Rule::excludeIf($skipUnandAcademic), 'uuid', Rule::exists('prodi', 'id')->where('departemen_id', $input['departemen_id'] ?? null)],
             'gender' => ['required', Rule::in(['laki_laki', 'perempuan'])],
-            'agama' => ['nullable', Rule::in(array_keys(MahasiswaProfil::RELIGIONS))],
+            'agama' => ['nullable', 'string', 'max:100'],
+            'agama_lainnya' => [Rule::requiredIf(($input['agama'] ?? null) === 'lainnya'), 'nullable', 'string', 'max:100'],
             'no_hp' => ['nullable', 'string', 'max:20'],
         ], [
             'email.regex' => 'Email pendaftaran wajib menggunakan domain @unand.ac.id atau akun Google (@gmail.com).',
@@ -86,7 +86,7 @@ class CreateNewUser implements CreatesNewUsers
         } elseif ($isExternalCampus) {
             $validated['angkatan'] = (string) $validated['angkatan'];
         } else {
-            $validated['angkatan'] = ($isNonStudent || $isAsn) ? null : StudentCohort::fromNim($validated['nim_nip']);
+            $validated['angkatan'] = $isAsn ? null : StudentCohort::fromNim($validated['nim_nip']);
         }
 
         if ($validated['client_profile_category'] === 'international_free_facility') {
@@ -123,7 +123,7 @@ class CreateNewUser implements CreatesNewUsers
                 'external_program_name' => $isExternalCampus ? trim((string) ($validated['external_program_name'] ?? '')) : null,
                 'unit_kerja' => $isAsn && filled($validated['unit_kerja'] ?? null) ? trim((string) $validated['unit_kerja']) : null,
                 'email_pribadi' => $validated['email'],
-                'agama' => $validated['agama'] ?? 'islam',
+                'agama' => MahasiswaProfil::normalizeReligion($validated['agama'] ?? null, $validated['agama_lainnya'] ?? null),
                 'barcode_code' => 'BC-'.Str::uuid(),
                 'status_huni' => 'calon',
             ]);

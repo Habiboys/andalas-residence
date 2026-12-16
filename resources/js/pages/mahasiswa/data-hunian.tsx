@@ -8,6 +8,24 @@ type Program = Option & {
 };
 type City = Option & { province?: Option };
 
+const STANDARD_RELIGIONS = [
+    'islam',
+    'kristen',
+    'katolik',
+    'hindu',
+    'buddha',
+    'konghucu',
+] as const;
+
+const RELIGION_LABELS: Record<string, string> = {
+    islam: 'Islam',
+    kristen: 'Kristen Protestan',
+    katolik: 'Katolik',
+    hindu: 'Hindu',
+    buddha: 'Buddha',
+    konghucu: 'Konghucu',
+};
+
 export default function DataHunian({
     profile,
     identity,
@@ -21,8 +39,11 @@ export default function DataHunian({
     profile?: {
         prodi_id?: string;
         city_id?: string;
+        origin_country?: string | null;
+        origin_city?: string | null;
         angkatan?: number;
         is_external_campus?: boolean;
+        is_international?: boolean;
         external_campus_name?: string | null;
         external_program_name?: string | null;
         unit_kerja?: string | null;
@@ -56,6 +77,13 @@ export default function DataHunian({
         identity.is_sso ?? identity.email.toLowerCase().endsWith('unand.ac.id');
     const isAsn = identity.category === 'asn';
     const currentYear = new Date().getFullYear();
+
+    const rawAgama = (profile?.agama ?? 'islam').trim();
+    const rawAgamaLower = rawAgama.toLowerCase();
+    const isStandardAgama = (STANDARD_RELIGIONS as readonly string[]).includes(
+        rawAgamaLower,
+    );
+
     const form = useForm({
         nama: profile?.nik && identity.nama ? identity.nama.toUpperCase() : '',
         nim_nip: identity.nim_pending ? '' : identity.nim_nip,
@@ -63,18 +91,28 @@ export default function DataHunian({
         no_hp: identity.no_hp ?? '',
         no_hp_orang_tua: profile?.no_hp_orang_tua ?? '',
         gender: identity.gender ?? '',
-        agama: profile?.agama ?? 'islam',
+        agama: isStandardAgama ? rawAgamaLower : 'lainnya',
+        agama_lainnya: isStandardAgama ? '' : rawAgama,
         is_external_campus: Boolean(profile?.is_external_campus),
+        is_international: Boolean(profile?.is_international),
         external_campus_name: profile?.external_campus_name ?? '',
         external_program_name: profile?.external_program_name ?? '',
         angkatan: profile?.angkatan ? String(profile.angkatan) : '',
         unit_kerja: profile?.unit_kerja ?? '',
         prodi_id: profile?.prodi_id ?? '',
         city_id: profile?.city_id ?? '',
+        origin_country: profile?.origin_country ?? '',
+        origin_city: profile?.origin_city ?? '',
         nik: profile?.nik ?? '',
         alamat: profile?.alamat ?? '',
     });
     const program = programs.find((item) => item.id === form.data.prodi_id);
+    const isInterOrPostgrad =
+        !isAsn &&
+        (identity.category === 'international_student' ||
+            identity.category === 'international_free_facility' ||
+            ['S2', 'S3'].includes(program?.jenjang ?? '') ||
+            form.data.is_international);
     const [facultyId, setFacultyId] = useState(
         program?.departemen?.faculty?.id ?? '',
     );
@@ -126,15 +164,26 @@ export default function DataHunian({
     const selectedProvince =
         provinceList.find((item) => item.id === provinceId) ?? city?.province;
 
+    const nikValid = isInterOrPostgrad
+        ? form.data.nik.trim().length >= 5
+        : /^\d{16}$/.test(form.data.nik);
+    const agamaValid =
+        form.data.agama !== 'lainnya' ||
+        form.data.agama_lainnya.trim().length > 0;
+    const nimValid =
+        !identity.nim_pending ||
+        form.data.nim_nip.trim() === '' ||
+        /^[A-Za-z0-9-]{4,50}$/.test(form.data.nim_nip.trim());
+
     const identityReady = !!(
         form.data.nama.trim() &&
-        (!identity.nim_pending ||
-            /^\d{4,50}$/.test(form.data.nim_nip.trim())) &&
+        nimValid &&
         /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.data.email_pribadi.trim()) &&
         form.data.no_hp.trim() &&
         (isAsn || form.data.no_hp_orang_tua.trim()) &&
         form.data.gender &&
-        /^\d{16}$/.test(form.data.nik)
+        agamaValid &&
+        nikValid
     );
     const academicReady = isAsn
         ? true
@@ -147,12 +196,21 @@ export default function DataHunian({
                 Number(form.data.angkatan) <= currentYear
             )
           : !!program;
+    const originReady = form.data.is_international
+        ? !!(form.data.origin_country.trim() && form.data.origin_city.trim())
+        : !!(provinceId && city);
     const addressReady = !!(
         academicReady &&
-        provinceId &&
-        city &&
+        originReady &&
         form.data.alamat.trim()
     );
+    const displayAgama =
+        form.data.agama === 'lainnya'
+            ? form.data.agama_lainnya.trim() || 'Lainnya'
+            : (RELIGION_LABELS[form.data.agama] ?? form.data.agama);
+    const displayOrigin = form.data.is_international
+        ? `${form.data.origin_city}, ${form.data.origin_country}`
+        : `${city?.name}, ${selectedProvince?.name}`;
     const control = 'input input-bordered w-full';
     const categories: Record<string, string> = {
         local_kipk: 'Mahasiswa KIP-K',
@@ -246,36 +304,43 @@ export default function DataHunian({
 
                         <div className="grid gap-4 sm:grid-cols-2">
                             {identity.nim_pending && (
-                                <label className="block space-y-1.5 text-sm font-medium sm:col-span-2">
-                                    <span>
-                                        {isAsn
-                                            ? 'NIP / Nomor Identitas Pegawai Resmi'
-                                            : 'NIM (Nomor Induk Mahasiswa Resmi)'}
-                                    </span>
-                                    <input
-                                        required
-                                        className={control}
-                                        inputMode="numeric"
-                                        maxLength={50}
-                                        placeholder={
-                                            isAsn
-                                                ? 'Masukkan NIP resmi Anda (angka)'
-                                                : 'Masukkan NIM resmi Anda (angka)'
-                                        }
-                                        value={form.data.nim_nip}
-                                        onChange={(e) =>
-                                            form.setData(
-                                                'nim_nip',
-                                                e.target.value,
-                                            )
-                                        }
-                                    />
-                                    <span className="text-base-content/70 block text-xs font-normal">
-                                        {isAsn
-                                            ? 'Lengkapi NIP resmi Anda untuk keperluan administrasi Rusun ASN.'
-                                            : 'Akun Anda terdaftar tanpa NIM sementara. Lengkapi NIM resmi agar angkatan & status KIP-K dapat diverifikasi dan Anda bisa memilih kamar.'}
-                                    </span>
-                                </label>
+                                <div className="border-warning/40 bg-warning/10 space-y-2 rounded-xl border p-3.5 sm:col-span-2">
+                                    <p className="text-sm font-semibold">
+                                        Pengingat: NIM Resmi Belum Dilengkapi
+                                    </p>
+                                    <p className="text-base-content/75 text-xs leading-relaxed">
+                                        Anda tetap dapat melanjutkan pengisian
+                                        data hunian dan memilih kamar tanpa
+                                        mengisi NIM terlebih dahulu. Jika NIM
+                                        resmi sudah terbit, isi di bawah ini
+                                        atau lengkapi nanti melalui menu Profil
+                                        Saya.
+                                    </p>
+                                    <label className="block space-y-1.5 text-sm font-medium">
+                                        <span>
+                                            {isAsn
+                                                ? 'NIP / Nomor Identitas Pegawai (Opsional sementara)'
+                                                : 'NIM Resmi (Opsional — dapat dilengkapi nanti)'}
+                                        </span>
+                                        <input
+                                            className={control}
+                                            inputMode="text"
+                                            maxLength={50}
+                                            placeholder={
+                                                isAsn
+                                                    ? 'Masukkan NIP resmi Anda jika sudah tersedia'
+                                                    : 'Kosongkan dulu jika NIM belum terbit'
+                                            }
+                                            value={form.data.nim_nip}
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'nim_nip',
+                                                    e.target.value,
+                                                )
+                                            }
+                                        />
+                                    </label>
+                                </div>
                             )}
                             <label className="block space-y-1.5 text-sm font-medium sm:col-span-2">
                                 <span>Nama lengkap</span>
@@ -299,12 +364,22 @@ export default function DataHunian({
                             </label>
 
                             <label className="block space-y-1.5 text-sm font-medium">
-                                <span>NIK (16 digit)</span>
+                                <span>
+                                    {isInterOrPostgrad
+                                        ? 'NIK / Nomor Passport'
+                                        : 'NIK (16 digit)'}
+                                </span>
                                 <input
                                     className={control}
-                                    inputMode="numeric"
-                                    maxLength={16}
-                                    placeholder="16 digit Nomor Induk Kependudukan"
+                                    inputMode={
+                                        isInterOrPostgrad ? 'text' : 'numeric'
+                                    }
+                                    maxLength={isInterOrPostgrad ? 50 : 16}
+                                    placeholder={
+                                        isInterOrPostgrad
+                                            ? 'Masukkan NIK atau Nomor Passport'
+                                            : '16 digit Nomor Induk Kependudukan'
+                                    }
                                     value={form.data.nik}
                                     onChange={(e) =>
                                         form.setData('nik', e.target.value)
@@ -399,9 +474,17 @@ export default function DataHunian({
                                 <select
                                     className="select select-bordered w-full"
                                     value={form.data.agama}
-                                    onChange={(e) =>
-                                        form.setData('agama', e.target.value)
-                                    }
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        form.setData((prev) => ({
+                                            ...prev,
+                                            agama: val,
+                                            agama_lainnya:
+                                                val === 'lainnya'
+                                                    ? prev.agama_lainnya
+                                                    : '',
+                                        }));
+                                    }}
                                 >
                                     <option value="islam">Islam</option>
                                     <option value="kristen">
@@ -411,7 +494,26 @@ export default function DataHunian({
                                     <option value="hindu">Hindu</option>
                                     <option value="buddha">Buddha</option>
                                     <option value="konghucu">Konghucu</option>
+                                    <option value="lainnya">
+                                        Lainnya (Isi sendiri)
+                                    </option>
                                 </select>
+                                {form.data.agama === 'lainnya' && (
+                                    <input
+                                        required
+                                        type="text"
+                                        maxLength={100}
+                                        className={`${control} mt-2`}
+                                        placeholder="Tuliskan agama / kepercayaan Anda (contoh: Sikh, Shinto, Yahudi)"
+                                        value={form.data.agama_lainnya}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'agama_lainnya',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                )}
                                 {!isAsn && (
                                     <span className="text-base-content/60 block text-xs font-normal">
                                         Digunakan untuk menentukan jadwal
@@ -436,7 +538,7 @@ export default function DataHunian({
                                 <dd className="font-medium break-all">
                                     {identity.nim_pending
                                         ? form.data.nim_nip ||
-                                          'Belum diisi (wajib dilengkapi)'
+                                          'Belum diisi (dapat dilengkapi nanti)'
                                         : identity.nim_nip}
                                 </dd>
                                 {!isAsn && (
@@ -736,10 +838,88 @@ export default function DataHunian({
                                         </p>
                                     </>
                                 )}
+
+                                {isInterOrPostgrad && (
+                                    <label className="bg-base-200/50 border-base-300 flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-sm">
+                                        <input
+                                            type="checkbox"
+                                            name="is_international"
+                                            className="checkbox checkbox-primary checkbox-sm mt-0.5"
+                                            checked={form.data.is_international}
+                                            onChange={(e) => {
+                                                const checked =
+                                                    e.target.checked;
+                                                if (checked) {
+                                                    setProvinceId('');
+                                                }
+                                                form.setData((prev) => ({
+                                                    ...prev,
+                                                    is_international: checked,
+                                                    city_id: checked
+                                                        ? ''
+                                                        : prev.city_id,
+                                                    origin_country: checked
+                                                        ? prev.origin_country
+                                                        : '',
+                                                    origin_city: checked
+                                                        ? prev.origin_city
+                                                        : '',
+                                                }));
+                                            }}
+                                        />
+                                        <span className="space-y-0.5">
+                                            <span className="block font-medium">
+                                                Mahasiswa Internasional
+                                            </span>
+                                            <span className="text-base-content/65 block text-xs">
+                                                Centang jika berasal dari luar
+                                                Indonesia untuk mengisi negara
+                                                dan kota asal secara manual.
+                                            </span>
+                                        </span>
+                                    </label>
+                                )}
                             </>
                         )}
 
-                        {cities.length === 0 ? (
+                        {form.data.is_international ? (
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <label className="block space-y-1.5 text-sm font-medium">
+                                    <span>Negara asal</span>
+                                    <input
+                                        required
+                                        name="origin_country"
+                                        className={control}
+                                        maxLength={100}
+                                        placeholder="Contoh: Malaysia"
+                                        value={form.data.origin_country}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'origin_country',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                </label>
+                                <label className="block space-y-1.5 text-sm font-medium">
+                                    <span>Kota asal</span>
+                                    <input
+                                        required
+                                        name="origin_city"
+                                        className={control}
+                                        maxLength={120}
+                                        placeholder="Contoh: Kuala Lumpur"
+                                        value={form.data.origin_city}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'origin_city',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                </label>
+                            </div>
+                        ) : cities.length === 0 ? (
                             <p
                                 role="alert"
                                 className="alert alert-warning py-2 text-sm"
@@ -809,7 +989,11 @@ export default function DataHunian({
                                 className="textarea textarea-bordered w-full"
                                 rows={3}
                                 maxLength={500}
-                                placeholder="Nama jalan, nomor rumah, RT/RW, kelurahan/nagari, kecamatan"
+                                placeholder={
+                                    form.data.is_international
+                                        ? 'Alamat domisili di negara asal (jalan, distrik, kode pos)'
+                                        : 'Nama jalan, nomor rumah, RT/RW, kelurahan/nagari, kecamatan'
+                                }
                                 value={form.data.alamat}
                                 onChange={(e) =>
                                     form.setData('alamat', e.target.value)
@@ -841,7 +1025,8 @@ export default function DataHunian({
                                 </span>
                                 <p>
                                     {identity.nim_pending
-                                        ? form.data.nim_nip || '-'
+                                        ? form.data.nim_nip.trim() ||
+                                          'Belum diisi (dapat dilengkapi nanti)'
                                         : identity.nim_nip}
                                     {!isAsn &&
                                         ` · Angkatan ${profile?.angkatan || form.data.angkatan || '-'}`}
@@ -865,10 +1050,13 @@ export default function DataHunian({
                             </div>
                             <div>
                                 <span className="text-base-content/60 block text-xs">
-                                    NIK &amp; Telepon
+                                    {isInterOrPostgrad
+                                        ? 'NIK / Nomor Passport & Telepon'
+                                        : 'NIK & Telepon'}
                                 </span>
                                 <p>
-                                    NIK {form.data.nik} · {form.data.no_hp}
+                                    {isInterOrPostgrad ? '' : 'NIK '}
+                                    {form.data.nik} · {form.data.no_hp}
                                 </p>
                             </div>
                             {!isAsn && (
@@ -881,12 +1069,13 @@ export default function DataHunian({
                             )}
                             <div>
                                 <span className="text-base-content/60 block text-xs">
-                                    Jenis kelamin
+                                    Jenis kelamin &amp; Agama
                                 </span>
                                 <p>
                                     {form.data.gender === 'laki_laki'
                                         ? 'Laki-laki'
-                                        : 'Perempuan'}
+                                        : 'Perempuan'}{' '}
+                                    · {displayAgama}
                                 </p>
                             </div>
                             <div className="sm:col-span-2">
@@ -903,15 +1092,19 @@ export default function DataHunian({
                                         : form.data.is_external_campus
                                           ? `${form.data.external_campus_name} · ${form.data.external_program_name} (Angkatan ${form.data.angkatan})`
                                           : `${program?.departemen?.faculty?.name} · ${program?.departemen?.name} · ${program?.name} (${program?.jenjang})`}
+                                    {form.data.is_international
+                                        ? ' · Mahasiswa Internasional'
+                                        : ''}
                                 </p>
                             </div>
                             <div className="sm:col-span-2">
                                 <span className="text-base-content/60 block text-xs">
-                                    Alamat asal
+                                    {form.data.is_international
+                                        ? 'Alamat & Negara asal'
+                                        : 'Alamat asal'}
                                 </span>
                                 <p>
-                                    {form.data.alamat}, {city?.name},{' '}
-                                    {selectedProvince?.name}
+                                    {form.data.alamat}, {displayOrigin}
                                 </p>
                             </div>
                         </div>
@@ -1007,8 +1200,11 @@ export default function DataHunian({
                                 <dd className="font-medium">
                                     {isAsn
                                         ? 'ASN / Dosen (Rusun ASN)'
-                                        : (categories[identity.category ?? ''] ??
-                                          'Mahasiswa')}
+                                        : form.data.is_international
+                                          ? 'Mahasiswa internasional'
+                                          : (categories[
+                                                identity.category ?? ''
+                                            ] ?? 'Mahasiswa')}
                                 </dd>
                             </div>
                             <div>
@@ -1021,7 +1217,9 @@ export default function DataHunian({
                             </div>
                             <div>
                                 <dt className="text-base-content/60 text-xs">
-                                    NIK &amp; Telepon
+                                    {isInterOrPostgrad
+                                        ? 'NIK / Nomor Passport & Telepon'
+                                        : 'NIK & Telepon'}
                                 </dt>
                                 <dd>
                                     {form.data.nik} · {form.data.no_hp}
@@ -1045,10 +1243,10 @@ export default function DataHunian({
                                 </dt>
                                 <dd>
                                     {isAsn
-                                        ? `${form.data.unit_kerja || 'ASN / Dosen UNAND'} · ${city?.name}, ${selectedProvince?.name}`
+                                        ? `${form.data.unit_kerja || 'ASN / Dosen UNAND'} · ${displayOrigin}`
                                         : form.data.is_external_campus
-                                          ? `${form.data.external_campus_name} · ${city?.name}, ${selectedProvince?.name}`
-                                          : `${program?.name} · ${city?.name}, ${selectedProvince?.name}`}
+                                          ? `${form.data.external_campus_name} · ${displayOrigin}`
+                                          : `${program?.name} · ${displayOrigin}`}
                                 </dd>
                             </div>
                         </dl>

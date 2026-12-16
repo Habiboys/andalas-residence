@@ -57,6 +57,8 @@ class ProfileController extends Controller
                     'agama' => $student->agama ?: 'islam',
                     'nik' => $student->nik ?? '',
                     'is_external_campus' => (bool) $student->is_external_campus,
+                    'is_international' => (bool) $student->is_international,
+                    'is_inter_or_postgrad' => $student->isInternationalOrPostgrad(),
                     'external_campus_name' => $student->external_campus_name ?? '',
                     'external_program_name' => $student->external_program_name ?? '',
                     'angkatan' => $student->angkatan ? (string) $student->angkatan : '',
@@ -67,6 +69,8 @@ class ProfileController extends Controller
                     'prodi_id' => $student->prodi_id ?? '',
                     'province_id' => $student->city?->province_id ?? '',
                     'city_id' => $student->city_id ?? '',
+                    'origin_country' => $student->origin_country ?? '',
+                    'origin_city' => $student->origin_city ?? '',
                     'alamat' => $student->alamat ?? '',
                 ] : []),
             ],
@@ -113,9 +117,9 @@ class ProfileController extends Controller
             ];
             if ($user->hasPendingNim() && filled($validated['nim_nip'] ?? null)) {
                 $newNim = trim((string) $validated['nim_nip']);
-                $cohort = StudentCohort::fromNim($newNim);
                 $userUpdates['nim_nip'] = $newNim;
-                if ($student) {
+                if ($student && ! $student->is_external_campus) {
+                    $cohort = StudentCohort::fromNim($newNim);
                     $student->update(['angkatan' => $cohort]);
                     $student->refresh();
                 }
@@ -132,17 +136,30 @@ class ProfileController extends Controller
                 $studentUpdates = Arr::only($validated, array_filter([
                     'email_pribadi',
                     $isAsn ? null : 'no_hp_orang_tua',
-                    'agama',
                     'nik',
                     'city_id',
+                    'origin_country',
+                    'origin_city',
                     'alamat',
                     $isAsn ? 'unit_kerja' : null,
                     $academicLocked ? null : 'prodi_id',
                     $academicLocked || $isAsn ? null : 'is_external_campus',
+                    $academicLocked || $isAsn ? null : 'is_international',
                     $academicLocked || $isAsn ? null : 'external_campus_name',
                     $academicLocked || $isAsn ? null : 'external_program_name',
                     $academicLocked || $isAsn ? null : 'angkatan',
                 ]));
+
+                if (array_key_exists('agama', $validated) && filled($validated['agama'])) {
+                    $studentUpdates['agama'] = MahasiswaProfil::normalizeReligion($validated['agama'], $validated['agama_lainnya'] ?? null);
+                }
+
+                if (array_key_exists('is_international', $studentUpdates) && (bool) $studentUpdates['is_international']) {
+                    $studentUpdates['city_id'] = null;
+                } elseif (array_key_exists('is_international', $studentUpdates) && ! (bool) $studentUpdates['is_international']) {
+                    $studentUpdates['origin_country'] = null;
+                    $studentUpdates['origin_city'] = null;
+                }
 
                 if (array_key_exists('is_external_campus', $studentUpdates) && (bool) $studentUpdates['is_external_campus']) {
                     $studentUpdates['prodi_id'] = null;

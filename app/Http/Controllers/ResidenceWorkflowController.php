@@ -328,11 +328,30 @@ class ResidenceWorkflowController extends Controller
             FILTER_VALIDATE_BOOLEAN,
         );
         $skipUnandAcademic = $isAsn || $isExternalCampus;
+        $selectedProdiJenjang = filled($request->input('prodi_id'))
+            ? Prodi::whereKey($request->input('prodi_id'))->value('jenjang')
+            : $existingProfile->prodi?->jenjang;
+        $isInterOrPostgrad = ! $isAsn && (
+            in_array($user->client_profile_category, [
+                ClientProfileCategory::InternationalStudent,
+                ClientProfileCategory::InternationalFreeFacility,
+            ], true)
+            || in_array($request->input('client_profile_category'), ['international_student', 'international_free_facility'], true)
+            || in_array($selectedProdiJenjang, ['S2', 'S3'], true)
+            || filter_var($request->input('is_international', $existingProfile->is_international), FILTER_VALIDATE_BOOLEAN)
+        );
+        $isInternational = $isInterOrPostgrad && filter_var(
+            $request->input('is_international', $existingProfile->is_international),
+            FILTER_VALIDATE_BOOLEAN,
+        );
+
         $data = $request->validate([
-            'nim_nip' => $needsNim ? ['required', 'string', 'max:50', Rule::unique('users', 'nim_nip')->ignore($user->id)] : ['nullable', 'string', 'max:50'],
+            'nim_nip' => $needsNim ? ['nullable', 'string', 'max:50', Rule::unique('users', 'nim_nip')->ignore($user->id)] : ['nullable', 'string', 'max:50'],
             'gender' => ['required', 'in:laki_laki,perempuan'],
-            'agama' => ['nullable', Rule::in(array_keys(MahasiswaProfil::RELIGIONS))],
+            'agama' => ['nullable', 'string', 'max:100'],
+            'agama_lainnya' => [Rule::requiredIf($request->input('agama') === 'lainnya'), 'nullable', 'string', 'max:100'],
             'is_external_campus' => ['sometimes', 'boolean'],
+            'is_international' => ['sometimes', 'boolean'],
             'external_campus_name' => [Rule::requiredIf($isExternalCampus), 'nullable', 'string', 'max:150'],
             'external_program_name' => [Rule::requiredIf($isExternalCampus), 'nullable', 'string', 'max:150'],
             'angkatan' => [Rule::requiredIf($isExternalCampus), 'nullable', 'integer', 'min:2000', 'max:'.now()->year],
@@ -351,29 +370,41 @@ class ResidenceWorkflowController extends Controller
             ],
             ...($housing ? [
                 'nama' => ['required', 'string', 'max:255'],
-                'nik' => ['required', 'digits:16'],
-                'city_id' => ['required', 'uuid', 'exists:cities,id'],
+                'nik' => $isInterOrPostgrad
+                    ? ['required', 'string', 'min:5', 'max:50']
+                    : ['required', 'digits:16'],
+                'city_id' => $isInternational
+                    ? ['nullable', 'uuid', 'exists:cities,id']
+                    : ['required', 'uuid', 'exists:cities,id'],
+                'origin_country' => $isInternational
+                    ? ['required', 'string', 'max:100']
+                    : ['nullable', 'string', 'max:100'],
+                'origin_city' => $isInternational
+                    ? ['required', 'string', 'max:120']
+                    : ['nullable', 'string', 'max:120'],
                 'alamat' => ['required', 'string', 'max:500'],
             ] : []),
         ]);
-        DB::transaction(function () use ($request, $data, $isSso, $needsNim, $isAsn, $isExternalCampus): void {
+        DB::transaction(function () use ($request, $data, $isSso, $needsNim, $isAsn, $isExternalCampus, $isInternational): void {
             $user = $request->user();
             $profile = $user->mahasiswaProfil()->lockForUpdate()->firstOrFail();
             if ($profile->residenceRegistrations()->whereNull('completed_at')->whereNotIn('status', ['draft', 'rejected', 'cancelled'])->exists() || $profile->penempatanKamar()->where('status', 'aktif')->exists()) {
                 throw ValidationException::withMessages(['profile' => 'Data kategori penghuni berjalan hanya dapat dikoreksi pengelola.']);
             }
-            $nim = $needsNim ? trim((string) $data['nim_nip']) : $user->nim_nip;
+            $suppliedNim = filled($data['nim_nip'] ?? null) ? trim((string) $data['nim_nip']) : null;
+            $nim = ($needsNim && $suppliedNim !== null) ? $suppliedNim : $user->nim_nip;
+            $stillPendingNim = str_starts_with((string) $nim, User::PENDING_NIM_PREFIX);
             $year = $isAsn
                 ? null
-                : ($isExternalCampus
-                    ? (int) ($data['angkatan'] ?? $profile->angkatan)
+                : ($isExternalCampus || $stillPendingNim
+                    ? (filled($data['angkatan'] ?? null) ? (int) $data['angkatan'] : ($profile->angkatan ? (int) $profile->angkatan : null))
                     : (int) StudentCohort::fromNim($nim));
             $categoryInput = $data['client_profile_category'] ?? ($user->getRawOriginal('client_profile_category') ?? 'local_student');
             if ($isAsn || $categoryInput === 'asn') {
                 $resolvedCategory = 'asn';
-            } elseif ($categoryInput === 'international_student') {
+            } elseif ($isInternational || $categoryInput === 'international_student') {
                 $resolvedCategory = 'international_student';
-            } elseif ($isExternalCampus) {
+            } elseif ($isExternalCampus || $stillPendingNim) {
                 $resolvedCategory = 'local_non_kipk';
             } else {
                 $resolvedCategory = app(ResidenceLifecycle::class)->resolveLocalCategory($nim, $data['prodi_id'] ?? null, $year);
@@ -386,10 +417,14 @@ class ResidenceWorkflowController extends Controller
                 'no_hp' => array_key_exists('no_hp', $data) ? $data['no_hp'] : $user->no_hp,
                 'client_profile_category' => $resolvedCategory,
             ]);
+            $normalizedAgama = array_key_exists('agama', $data)
+                ? MahasiswaProfil::normalizeReligion($data['agama'], $data['agama_lainnya'] ?? null)
+                : null;
             $profile->update([
                 'prodi_id' => ($isAsn || $isExternalCampus) ? null : ($data['prodi_id'] ?? null),
                 'angkatan' => $year,
                 'is_external_campus' => $isExternalCampus,
+                'is_international' => $isInternational,
                 'external_campus_name' => $isExternalCampus ? trim((string) ($data['external_campus_name'] ?? '')) : null,
                 'external_program_name' => $isExternalCampus ? trim((string) ($data['external_program_name'] ?? '')) : null,
                 'unit_kerja' => $isAsn ? (filled($data['unit_kerja'] ?? null) ? trim((string) $data['unit_kerja']) : $profile->unit_kerja) : null,
@@ -401,8 +436,11 @@ class ResidenceWorkflowController extends Controller
                 'email_pribadi' => filled($data['email_pribadi'] ?? null)
                     ? strtolower(trim((string) $data['email_pribadi']))
                     : ($profile->email_pribadi ?? (! $isSso ? $user->email : null)),
-                ...Arr::only($data, ['nik', 'city_id', 'alamat']),
-                ...(filled($data['agama'] ?? null) ? ['agama' => $data['agama']] : []),
+                'city_id' => $isInternational ? null : ($data['city_id'] ?? $profile->city_id),
+                'origin_country' => $isInternational ? trim((string) ($data['origin_country'] ?? '')) : null,
+                'origin_city' => $isInternational ? trim((string) ($data['origin_city'] ?? '')) : null,
+                ...Arr::only($data, ['nik', 'alamat']),
+                ...($normalizedAgama !== null ? ['agama' => $normalizedAgama] : []),
             ]);
             AuditLogService::log($user, 'residence_profile_completed', $profile, null, Arr::except($data, ['nik', 'alamat', 'no_hp', 'no_hp_orang_tua', 'email_pribadi']));
         });

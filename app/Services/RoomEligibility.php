@@ -74,6 +74,21 @@ class RoomEligibility
         return 'orang';
     }
 
+    public static function roomFacilities(Gedung $building, string $roomType): string
+    {
+        $normalizedType = strtolower(trim($roomType));
+        if (! is_array($building->room_types)) {
+            return '';
+        }
+
+        $definition = collect($building->room_types)->first(
+            fn (mixed $item): bool => is_array($item)
+                && strtolower(trim((string) ($item['type'] ?? ''))) === $normalizedType,
+        );
+
+        return is_array($definition) ? trim((string) ($definition['facilities'] ?? '')) : '';
+    }
+
     public static function allowsCanonicalBuilding(string $category, Gedung $building, ?string $gender = null): bool
     {
         $code = strtoupper(trim($building->kode_gedung));
