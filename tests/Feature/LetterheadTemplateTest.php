@@ -218,8 +218,8 @@ it('renders a formal single-page invoice PDF with bank accounts and upgrades leg
     ))->render();
 
     expect($html)
-        ->toContain('INVOICE TAGIHAN', 'BELUM LUNAS', 'JEKI ANWAR', 'Oren (F)', '2 hari x Rp 75.000', 'Seratus Lima Puluh Ribu Rupiah', 'Bank Nagari', '210001010101')
-        ->not->toContain('2 hari ? Rp');
+        ->toContain('INVOICE TAGIHAN', 'BELUM LUNAS', 'JEKI ANWAR', 'Oren (F)', '2 hari x Rp 75.000', 'Seratus Lima Puluh Ribu Rupiah', 'Bank Nagari', '210001010101', 'Andalas Residence')
+        ->not->toContain('2 hari ? Rp', 'UPT Asrama', '#14532d', '#ecfdf5');
 
     $pdf = Pdf::loadHTML($html)->setPaper('a4');
     expect($pdf->output())->toStartWith('%PDF-')

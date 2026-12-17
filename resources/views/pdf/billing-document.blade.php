@@ -18,126 +18,116 @@
     <meta charset="utf-8">
     <title>{{ $title }} - {{ $number }}</title>
     <style>
-        @page { margin: {{ $letterhead['margins']['top_pt'] }}pt {{ $letterhead['margins']['right_pt'] }}pt 40pt {{ $letterhead['margins']['left_pt'] }}pt; }
-        body { font-family: {!! $letterhead['font_css'] !!}; font-size: 10pt; line-height: 1.38; color: #111827; margin: 0; }
+        @page { margin: {{ $letterhead['margins']['top_pt'] }}pt {{ $letterhead['margins']['right_pt'] }}pt 42pt {{ $letterhead['margins']['left_pt'] }}pt; }
+        body { font-family: {!! $letterhead['font_css'] !!}; font-size: 9.5pt; line-height: 1.38; color: #111111; margin: 0; }
         @include('pdf.partials.letterhead-styles', ['letterhead' => $letterhead])
 
         table { width: 100%; border-collapse: collapse; }
-        .doc-banner { width: 100%; margin: 10pt 0 12pt; border-bottom: 1.2pt solid #14532d; padding-bottom: 8pt; }
-        .doc-banner td { border: 0; vertical-align: middle; padding: 0; }
-        .doc-title { font-size: 14pt; font-weight: bold; letter-spacing: 0.6pt; color: #14532d; margin: 0; }
-        .doc-subtitle { font-size: 9pt; color: #4b5563; margin: 2pt 0 0; }
-        .doc-number { font-size: 9.5pt; font-weight: bold; color: #111827; margin: 3pt 0 0; }
-        .status-cell { text-align: right; width: 34%; }
+        .doc-banner { width: 100%; margin: 10pt 0 14pt; border-bottom: 0.9pt solid #111111; padding-bottom: 8pt; }
+        .doc-banner td { border: 0; vertical-align: bottom; padding: 0; }
+        .doc-title { font-size: 13.5pt; font-weight: bold; letter-spacing: 0.4pt; color: #111111; margin: 0; }
+        .doc-subtitle { font-size: 8.8pt; color: #444444; margin: 1.5pt 0 0; }
+        .doc-number { font-size: 9.2pt; color: #111111; margin: 3pt 0 0; }
+        .status-cell { text-align: right; vertical-align: middle !important; width: 32%; }
         .status-badge {
             display: inline-block;
-            padding: 4pt 10pt;
-            font-size: 9pt;
+            padding: 3pt 9pt;
+            font-size: 8.5pt;
             font-weight: bold;
             letter-spacing: 0.5pt;
-            border: 1.2pt solid {{ $statusBadge['border'] }};
+            border: 0.9pt solid {{ $statusBadge['border'] }};
             background-color: {{ $statusBadge['bg'] }};
             color: {{ $statusBadge['color'] }};
         }
 
-        .info-grid { width: 100%; margin-bottom: 12pt; table-layout: fixed; }
-        .info-grid > tbody > tr > td { vertical-align: top; width: 50%; padding: 0; }
-        .info-col-left { padding-right: 7pt !important; }
-        .info-col-right { padding-left: 7pt !important; }
-        .info-box {
-            border: 0.7pt solid #cbd5e1;
-            background-color: #fafafa;
-            padding: 7pt 9pt;
-        }
-        .info-box-title {
-            font-size: 8.5pt;
+        .info-grid { width: 100%; margin-bottom: 14pt; table-layout: fixed; }
+        .info-grid > tbody > tr > td,
+        .info-grid > tr > td { vertical-align: top; padding: 0; }
+        .section-heading {
+            font-size: 8pt;
             font-weight: bold;
             text-transform: uppercase;
             letter-spacing: 0.5pt;
-            color: #14532d;
-            border-bottom: 0.6pt solid #d1d5db;
-            padding-bottom: 3pt;
+            color: #444444;
+            border-bottom: 0.5pt solid #999999;
+            padding-bottom: 2.5pt;
             margin: 0 0 5pt;
         }
-        .meta-table td { border: 0; padding: 1.6pt 0; vertical-align: top; font-size: 9.3pt; }
-        .meta-label { width: 36%; color: #4b5563; }
-        .meta-colon { width: 5%; color: #4b5563; }
-        .meta-val { width: 59%; color: #111827; }
+        .meta-table { width: 100%; }
+        .meta-table td { border: 0; padding: 1.5pt 0; vertical-align: top; font-size: 9pt; }
+        .meta-label { width: 36%; color: #444444; }
+        .meta-colon { width: 4%; color: #444444; }
+        .meta-val { width: 60%; color: #111111; }
 
-        .items-table { width: 100%; margin-bottom: 10pt; table-layout: fixed; }
+        .items-table { width: 100%; margin-bottom: 12pt; table-layout: fixed; }
         .items-table th {
-            background-color: #14532d;
-            color: #ffffff;
-            font-size: 9pt;
+            font-size: 8.8pt;
             font-weight: bold;
+            color: #111111;
             text-align: left;
-            padding: 6pt 7pt;
-            border: 0.7pt solid #14532d;
+            padding: 5.5pt 4pt;
+            border-top: 0.9pt solid #111111;
+            border-bottom: 0.9pt solid #111111;
         }
         .items-table td {
-            border: 0.6pt solid #cbd5e1;
-            padding: 6.5pt 7pt;
+            border-bottom: 0.5pt solid #bbbbbb;
+            padding: 6.5pt 4pt;
             vertical-align: top;
-            font-size: 9.5pt;
+            font-size: 9.2pt;
         }
-        .items-table tr.alt td { background-color: #f8fafc; }
-        .item-desc { font-weight: bold; color: #111827; }
-        .item-meta { font-size: 8.6pt; color: #4b5563; margin-top: 2pt; }
+        .item-desc { font-weight: bold; color: #111111; }
+        .item-meta { font-size: 8.3pt; color: #444444; margin-top: 2pt; line-height: 1.35; }
         .text-center { text-align: center !important; }
         .text-right { text-align: right !important; }
         .nowrap { white-space: nowrap; }
 
-        .summary-wrap { width: 100%; margin-bottom: 12pt; table-layout: fixed; }
-        .summary-wrap > tbody > tr > td { vertical-align: top; padding: 0; }
-        .terbilang-cell { width: 52%; padding-right: 10pt !important; }
-        .totals-cell { width: 48%; }
-        .terbilang-box {
-            border: 0.7pt dashed #94a3b8;
-            background-color: #f8fafc;
-            padding: 7pt 9pt;
-        }
-        .terbilang-label { font-size: 8.5pt; font-weight: bold; text-transform: uppercase; color: #475569; margin-bottom: 2pt; }
-        .terbilang-text { font-size: 9.5pt; font-style: italic; font-weight: bold; color: #111827; }
+        .summary-wrap { width: 100%; margin-bottom: 14pt; table-layout: fixed; }
+        .summary-wrap > tbody > tr > td,
+        .summary-wrap > tr > td { vertical-align: top; padding: 0; }
+        .terbilang-cell { padding-top: 3pt !important; }
+        .terbilang-label { font-size: 7.8pt; font-weight: bold; text-transform: uppercase; letter-spacing: 0.4pt; color: #555555; margin-bottom: 2pt; }
+        .terbilang-text { font-size: 9pt; font-style: italic; color: #111111; }
 
-        .totals-table td { padding: 4pt 7pt; font-size: 9.5pt; border: 0.6pt solid #cbd5e1; }
-        .totals-label { background-color: #f8fafc; color: #374151; width: 54%; }
-        .totals-amount { text-align: right; font-weight: bold; white-space: nowrap; width: 46%; }
+        .totals-table { width: 100%; }
+        .totals-table td { padding: 3.5pt 2pt; font-size: 9.2pt; border-bottom: 0.5pt solid #cccccc; }
+        .totals-label { color: #333333; width: 56%; }
+        .totals-amount { text-align: right; white-space: nowrap; width: 44%; color: #111111; }
         .totals-grand td {
-            background-color: #ecfdf5;
-            border-top: 1.2pt solid #14532d;
-            border-bottom: 1.2pt solid #14532d;
-            color: #14532d;
-            font-size: 10pt;
+            border-top: 0.9pt solid #111111;
+            border-bottom: 1.4pt solid #111111;
+            padding: 4.5pt 2pt;
+            color: #111111;
+            font-size: 9.8pt;
             font-weight: bold;
         }
 
-        .payment-box {
-            border: 0.7pt solid #cbd5e1;
-            border-left: 3pt solid #14532d;
-            background-color: #f8fafc;
-            padding: 8pt 10pt;
-            margin-bottom: 12pt;
+        .payment-section {
+            border-top: 0.6pt solid #999999;
+            padding-top: 8pt;
+            margin-bottom: 16pt;
             page-break-inside: avoid;
         }
-        .payment-box-title {
-            font-size: 9pt;
+        .payment-title {
+            font-size: 8pt;
             font-weight: bold;
             text-transform: uppercase;
-            color: #14532d;
+            letter-spacing: 0.5pt;
+            color: #111111;
             margin: 0 0 5pt;
         }
-        .bank-table td { border: 0; padding: 2pt 0; font-size: 9.2pt; vertical-align: top; }
-        .bank-name { font-weight: bold; color: #111827; width: 28%; }
-        .bank-number { font-weight: bold; color: #14532d; width: 32%; }
-        .bank-holder { color: #374151; width: 40%; }
-        .payment-note { margin: 5pt 0 0; font-size: 8.6pt; color: #374151; }
+        .bank-table { width: 100%; table-layout: fixed; }
+        .bank-table td { border: 0; padding: 1.8pt 0; font-size: 9pt; vertical-align: top; color: #111111; }
+        .bank-name { width: 38%; }
+        .bank-number { font-weight: bold; width: 24%; }
+        .bank-holder { color: #333333; width: 38%; }
+        .payment-note { margin: 5pt 0 0; font-size: 8.4pt; color: #444444; line-height: 1.38; }
 
-        .footer-grid { width: 100%; margin-top: 10pt; table-layout: fixed; page-break-inside: avoid; }
+        .footer-grid { width: 100%; margin-top: 14pt; table-layout: fixed; page-break-inside: avoid; }
         .footer-grid td { border: 0; vertical-align: top; padding: 0; }
-        .footer-note { width: 60%; padding-right: 14pt !important; font-size: 8.4pt; color: #4b5563; }
-        .footer-sign { width: 40%; text-align: center; font-size: 9.2pt; }
-        .sign-spacer { height: 28pt; }
-        .sign-line { border-top: 0.7pt solid #111827; display: inline-block; padding-top: 2pt; min-width: 135pt; font-weight: bold; }
+        .footer-note { font-size: 8pt; color: #444444; line-height: 1.4; }
+        .footer-sign { text-align: center; font-size: 9pt; color: #111111; }
+        .sign-spacer { height: 34pt; }
+        .sign-line { border-top: 0.6pt solid #111111; display: inline-block; padding-top: 3pt; min-width: 135pt; font-weight: bold; }
     </style>
 </head>
 <body>
@@ -145,12 +135,12 @@
 
     <table class="doc-banner">
         <tr>
-            <td>
+            <td style="width: 68%;">
                 <div class="doc-title">{{ $title }}</div>
                 <div class="doc-subtitle">{{ $subtitle }}</div>
-                <div class="doc-number">Nomor Dokumen: {{ $number }}</div>
+                <div class="doc-number">Nomor Dokumen: <strong>{{ $number }}</strong></div>
             </td>
-            <td class="status-cell">
+            <td class="status-cell" style="width: 32%;">
                 <span class="status-badge">{{ $statusBadge['label'] }}</span>
             </td>
         </tr>
@@ -158,124 +148,114 @@
 
     <table class="info-grid">
         <tr>
-            <td class="info-col-left">
-                <div class="info-box">
-                    <div class="info-box-title">Ditagihkan Kepada</div>
-                    <table class="meta-table">
+            <td style="width: 48%;">
+                <div class="section-heading">Ditagihkan Kepada</div>
+                <table class="meta-table">
+                    <tr>
+                        <td class="meta-label">Nama</td>
+                        <td class="meta-colon">:</td>
+                        <td class="meta-val"><strong>{{ $student->user->nama }}</strong></td>
+                    </tr>
+                    <tr>
+                        <td class="meta-label">NIM / NIP</td>
+                        <td class="meta-colon">:</td>
+                        <td class="meta-val">{{ $student->user->nim_nip }}</td>
+                    </tr>
+                    <tr>
+                        <td class="meta-label">Kategori</td>
+                        <td class="meta-colon">:</td>
+                        <td class="meta-val">{{ $categoryLabel }}</td>
+                    </tr>
+                    @if (! empty($student->user->email))
                         <tr>
-                            <td class="meta-label">Nama</td>
+                            <td class="meta-label">Email</td>
                             <td class="meta-colon">:</td>
-                            <td class="meta-val"><strong>{{ $student->user->nama }}</strong></td>
+                            <td class="meta-val">{{ $student->user->email }}</td>
                         </tr>
+                    @endif
+                    @if (! empty($student->user->no_hp))
                         <tr>
-                            <td class="meta-label">NIM / NIP</td>
+                            <td class="meta-label">No. HP</td>
                             <td class="meta-colon">:</td>
-                            <td class="meta-val">{{ $student->user->nim_nip }}</td>
+                            <td class="meta-val">{{ $student->user->no_hp }}</td>
                         </tr>
-                        <tr>
-                            <td class="meta-label">Kategori</td>
-                            <td class="meta-colon">:</td>
-                            <td class="meta-val">{{ $categoryLabel }}</td>
-                        </tr>
-                        @if (! empty($student->user->email))
-                            <tr>
-                                <td class="meta-label">Email</td>
-                                <td class="meta-colon">:</td>
-                                <td class="meta-val">{{ $student->user->email }}</td>
-                            </tr>
-                        @endif
-                        @if (! empty($student->user->no_hp))
-                            <tr>
-                                <td class="meta-label">No. HP</td>
-                                <td class="meta-colon">:</td>
-                                <td class="meta-val">{{ $student->user->no_hp }}</td>
-                            </tr>
-                        @endif
-                    </table>
-                </div>
+                    @endif
+                </table>
             </td>
-            <td class="info-col-right">
-                <div class="info-box">
-                    <div class="info-box-title">Informasi Tagihan &amp; Hunian</div>
-                    <table class="meta-table">
+            <td style="width: 4%;">&nbsp;</td>
+            <td style="width: 48%;">
+                <div class="section-heading">Informasi Tagihan &amp; Hunian</div>
+                <table class="meta-table">
+                    <tr>
+                        <td class="meta-label">No. Tagihan</td>
+                        <td class="meta-colon">:</td>
+                        <td class="meta-val"><strong>{{ $invoice->nomor }}</strong></td>
+                    </tr>
+                    <tr>
+                        <td class="meta-label">Tanggal Terbit</td>
+                        <td class="meta-colon">:</td>
+                        <td class="meta-val">{{ $issuedDate }}</td>
+                    </tr>
+                    <tr>
+                        <td class="meta-label">Jatuh Tempo</td>
+                        <td class="meta-colon">:</td>
+                        <td class="meta-val">{{ $dueDate }}</td>
+                    </tr>
+                    <tr>
+                        <td class="meta-label">Gedung / Kamar</td>
+                        <td class="meta-colon">:</td>
+                        <td class="meta-val">{{ $buildingName }} / {{ $roomNumber }} ({{ $roomType }})</td>
+                    </tr>
+                    <tr>
+                        <td class="meta-label">Masa Tinggal</td>
+                        <td class="meta-colon">:</td>
+                        <td class="meta-val">{{ $stayPeriod }}</td>
+                    </tr>
+                    @if (! empty($billingBasisLabel))
                         <tr>
-                            <td class="meta-label">No. Tagihan</td>
+                            <td class="meta-label">Skema Hunian</td>
                             <td class="meta-colon">:</td>
-                            <td class="meta-val"><strong>{{ $invoice->nomor }}</strong></td>
+                            <td class="meta-val">{{ $billingBasisLabel }}</td>
                         </tr>
-                        <tr>
-                            <td class="meta-label">Tanggal Terbit</td>
-                            <td class="meta-colon">:</td>
-                            <td class="meta-val">{{ $issuedDate }}</td>
-                        </tr>
-                        <tr>
-                            <td class="meta-label">Jatuh Tempo</td>
-                            <td class="meta-colon">:</td>
-                            <td class="meta-val">{{ $dueDate }}</td>
-                        </tr>
-                        <tr>
-                            <td class="meta-label">Gedung / Kamar</td>
-                            <td class="meta-colon">:</td>
-                            <td class="meta-val">{{ $buildingName }} / {{ $roomNumber }} ({{ $roomType }})</td>
-                        </tr>
-                        <tr>
-                            <td class="meta-label">Masa Tinggal</td>
-                            <td class="meta-colon">:</td>
-                            <td class="meta-val">{{ $stayPeriod }}</td>
-                        </tr>
-                        @if (! empty($billingBasisLabel))
-                            <tr>
-                                <td class="meta-label">Skema Hunian</td>
-                                <td class="meta-colon">:</td>
-                                <td class="meta-val">{{ $billingBasisLabel }}</td>
-                            </tr>
-                        @endif
-                    </table>
-                </div>
+                    @endif
+                </table>
             </td>
         </tr>
     </table>
 
     <table class="items-table">
-        <colgroup>
-            <col style="width: 6%">
-            <col style="width: 46%">
-            <col style="width: 14%">
-            <col style="width: 17%">
-            <col style="width: 17%">
-        </colgroup>
         <thead>
             <tr>
-                <th class="text-center">No</th>
-                <th>Uraian Layanan / Hunian</th>
-                <th class="text-center">Durasi / Qty</th>
-                <th class="text-right">Tarif Satuan</th>
-                <th class="text-right">Jumlah</th>
+                <th class="text-center" style="width: 6%;">No</th>
+                <th style="width: 46%;">Uraian Layanan / Hunian</th>
+                <th class="text-center" style="width: 14%;">Durasi / Qty</th>
+                <th class="text-right" style="width: 17%;">Tarif Satuan</th>
+                <th class="text-right" style="width: 17%;">Jumlah</th>
             </tr>
         </thead>
         <tbody>
             @foreach ($lineItems as $index => $item)
-                <tr class="{{ $index % 2 === 1 ? 'alt' : '' }}">
-                    <td class="text-center">{{ $index + 1 }}</td>
-                    <td>
+                <tr>
+                    <td class="text-center" style="width: 6%;">{{ $index + 1 }}</td>
+                    <td style="width: 46%;">
                         <div class="item-desc">{{ $item['description'] }}</div>
                         @if ($item['meta'] !== '')
                             <div class="item-meta">{{ $item['meta'] }}</div>
                         @endif
                     </td>
-                    <td class="text-center nowrap">{{ $item['qty'] }}</td>
-                    <td class="text-right nowrap">Rp {{ number_format($item['unit_price'], 0, ',', '.') }}</td>
-                    <td class="text-right nowrap"><strong>Rp {{ number_format($item['subtotal'], 0, ',', '.') }}</strong></td>
+                    <td class="text-center nowrap" style="width: 14%;">{{ $item['qty'] }}</td>
+                    <td class="text-right nowrap" style="width: 17%;">Rp {{ number_format($item['unit_price'], 0, ',', '.') }}</td>
+                    <td class="text-right nowrap" style="width: 17%;"><strong>Rp {{ number_format($item['subtotal'], 0, ',', '.') }}</strong></td>
                 </tr>
             @endforeach
             @if ($adjustments->isNotEmpty())
                 @foreach ($adjustments as $adj)
                     <tr>
-                        <td class="text-center">-</td>
+                        <td class="text-center" style="width: 6%;">-</td>
                         <td colspan="3">
                             <div class="item-desc">Penyesuaian: {{ $adj->alasan ?? $adj->jenis }}</div>
                         </td>
-                        <td class="text-right nowrap">Rp {{ number_format((float) $adj->jumlah, 0, ',', '.') }}</td>
+                        <td class="text-right nowrap" style="width: 17%;">Rp {{ number_format((float) $adj->jumlah, 0, ',', '.') }}</td>
                     </tr>
                 @endforeach
             @endif
@@ -284,13 +264,12 @@
 
     <table class="summary-wrap">
         <tr>
-            <td class="terbilang-cell">
-                <div class="terbilang-box">
-                    <div class="terbilang-label">{{ $isReceipt && $payment ? 'Terbilang Pembayaran' : 'Terbilang Total Tagihan' }}</div>
-                    <div class="terbilang-text">{{ $terbilang }}</div>
-                </div>
+            <td class="terbilang-cell" style="width: 48%;">
+                <div class="terbilang-label">{{ $isReceipt && $payment ? 'Terbilang Pembayaran' : 'Terbilang Total Tagihan' }}</div>
+                <div class="terbilang-text">{{ $terbilang }}</div>
             </td>
-            <td class="totals-cell">
+            <td style="width: 4%;">&nbsp;</td>
+            <td style="width: 48%;">
                 <table class="totals-table">
                     <tr>
                         <td class="totals-label">Total Tagihan</td>
@@ -301,8 +280,8 @@
                         <td class="totals-amount">Rp {{ number_format($paid, 0, ',', '.') }}</td>
                     </tr>
                     <tr class="totals-grand">
-                        <td>{{ $remaining > 0 ? 'Sisa Tagihan' : 'Status Pembayaran' }}</td>
-                        <td class="totals-amount">
+                        <td style="width: 56%;">{{ $remaining > 0 ? 'Sisa Tagihan' : 'Status Pembayaran' }}</td>
+                        <td class="totals-amount" style="width: 44%;">
                             @if ($remaining > 0)
                                 Rp {{ number_format($remaining, 0, ',', '.') }}
                             @else
@@ -316,36 +295,36 @@
     </table>
 
     @if ($payment)
-        <div class="payment-box">
-            <div class="payment-box-title">Rincian Pembayaran Diterima</div>
+        <div class="payment-section">
+            <div class="payment-title">Rincian Pembayaran Diterima</div>
             <table class="meta-table">
                 <tr>
-                    <td class="meta-label">Referensi Pembayaran</td>
-                    <td class="meta-colon">:</td>
-                    <td class="meta-val"><strong>{{ $payment->referensi }}</strong></td>
+                    <td class="meta-label" style="width: 24%;">Referensi Pembayaran</td>
+                    <td class="meta-colon" style="width: 3%;">:</td>
+                    <td class="meta-val" style="width: 73%;"><strong>{{ $payment->referensi }}</strong></td>
                 </tr>
                 <tr>
-                    <td class="meta-label">Tanggal Pembayaran</td>
-                    <td class="meta-colon">:</td>
-                    <td class="meta-val">{{ \App\Services\BillingDocumentRenderer::formatDate($payment->dibayar_pada) }}</td>
+                    <td class="meta-label" style="width: 24%;">Tanggal Pembayaran</td>
+                    <td class="meta-colon" style="width: 3%;">:</td>
+                    <td class="meta-val" style="width: 73%;">{{ \App\Services\BillingDocumentRenderer::formatDate($payment->dibayar_pada) }}</td>
                 </tr>
                 <tr>
-                    <td class="meta-label">Jumlah Dibayarkan</td>
-                    <td class="meta-colon">:</td>
-                    <td class="meta-val"><strong>Rp {{ number_format((float) $payment->jumlah, 0, ',', '.') }}</strong></td>
+                    <td class="meta-label" style="width: 24%;">Jumlah Dibayarkan</td>
+                    <td class="meta-colon" style="width: 3%;">:</td>
+                    <td class="meta-val" style="width: 73%;"><strong>Rp {{ number_format((float) $payment->jumlah, 0, ',', '.') }}</strong></td>
                 </tr>
             </table>
         </div>
     @elseif ($remaining > 0)
-        <div class="payment-box">
-            <div class="payment-box-title">Informasi Pembayaran Resmi</div>
+        <div class="payment-section">
+            <div class="payment-title">Informasi Pembayaran Resmi</div>
             @if ($bankAccounts->isNotEmpty())
                 <table class="bank-table">
                     @foreach ($bankAccounts as $account)
                         <tr>
-                            <td class="bank-name">{{ $account->bank_name }}</td>
-                            <td class="bank-number">{{ $account->account_number }}</td>
-                            <td class="bank-holder">a.n. {{ $account->account_name }}</td>
+                            <td class="bank-name" style="width: 38%;">{{ $account->bank_name }}</td>
+                            <td class="bank-number" style="width: 24%;">{{ $account->account_number }}</td>
+                            <td class="bank-holder" style="width: 38%;">a.n. {{ $account->account_name }}</td>
                         </tr>
                     @endforeach
                 </table>
@@ -360,17 +339,18 @@
 
     <table class="footer-grid">
         <tr>
-            <td class="footer-note">
-                <strong>Catatan Penting:</strong><br>
+            <td class="footer-note" style="width: 56%;">
+                <strong>Catatan:</strong><br>
                 1. Dokumen ini diterbitkan secara elektronik oleh Sistem Informasi Andalas Residence Universitas Andalas.<br>
                 2. Pembayaran dinyatakan lunas setelah dana terverifikasi oleh Bagian Keuangan Universitas Andalas.<br>
                 3. Simpan dokumen ini sebagai bukti resmi administrasi hunian.
             </td>
-            <td class="footer-sign">
+            <td style="width: 4%;">&nbsp;</td>
+            <td class="footer-sign" style="width: 40%;">
                 Padang, {{ $printedDate }}<br>
-                Administrasi Andalas Residence
+                Bagian Administrasi
                 <div class="sign-spacer"></div>
-                <span class="sign-line">UPT Asrama Universitas Andalas</span>
+                <span class="sign-line">Andalas Residence</span>
             </td>
         </tr>
     </table>

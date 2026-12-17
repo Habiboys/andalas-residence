@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Storage;
 
 class BillingDocumentRenderer
 {
-    public const VERSION = 'billing-v2';
+    public const VERSION = 'billing-v3';
 
     public function renderPdf(
         Tagihan $invoice,
@@ -296,44 +296,44 @@ class BillingDocumentRenderer
         if ($isReceipt || $invoice->status === TagihanStatus::Lunas || ($remaining <= 0.0 && (float) $invoice->total > 0)) {
             return [
                 'label' => 'LUNAS',
-                'bg' => '#ecfdf5',
-                'border' => '#15803d',
-                'color' => '#14532d',
+                'bg' => '#ffffff',
+                'border' => '#111111',
+                'color' => '#111111',
             ];
         }
 
         if ($invoice->status === TagihanStatus::Batal) {
             return [
                 'label' => 'DIBATALKAN',
-                'bg' => '#f3f4f6',
-                'border' => '#6b7280',
-                'color' => '#374151',
+                'bg' => '#ffffff',
+                'border' => '#666666',
+                'color' => '#555555',
             ];
         }
 
         if ($hasPendingProof) {
             return [
                 'label' => 'MENUNGGU VERIFIKASI',
-                'bg' => '#fffbeb',
-                'border' => '#b45309',
-                'color' => '#92400e',
+                'bg' => '#ffffff',
+                'border' => '#111111',
+                'color' => '#111111',
             ];
         }
 
         if ($paid > 0.0 || $invoice->status === TagihanStatus::Sebagian) {
             return [
                 'label' => 'SEBAGIAN DIBAYAR',
-                'bg' => '#fffbeb',
-                'border' => '#b45309',
-                'color' => '#92400e',
+                'bg' => '#ffffff',
+                'border' => '#111111',
+                'color' => '#111111',
             ];
         }
 
         return [
             'label' => 'BELUM LUNAS',
-            'bg' => '#fef2f2',
-            'border' => '#b91c1c',
-            'color' => '#991b1b',
+            'bg' => '#ffffff',
+            'border' => '#111111',
+            'color' => '#111111',
         ];
     }
 
