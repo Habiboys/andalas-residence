@@ -63,6 +63,7 @@ use App\Services\ResidenceWorkflow;
 use App\Services\RoomEligibility;
 use App\Services\RoomReservations;
 use App\Services\UserProfileSummary;
+use App\Support\GoInspectionChecklist;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -133,6 +134,7 @@ class RolePageController extends Controller
                     : [],
                 'inspection_pending' => $request->user()->hasRole('go')
                     ? CheckoutRequest::whereNotIn('status', ['selesai', 'ditolak'])
+                        ->whereHas('placement.kamar.lantai.gedung', fn ($buildings) => $buildings->requiresGoInspection())
                         ->when(
                             ResidenceBuildingAccess::ids($request->user()) !== [],
                             fn ($query) => $query->whereHas('placement.kamar.lantai', fn ($floors) => $floors->whereIn('gedung_id', ResidenceBuildingAccess::ids($request->user())))
@@ -142,10 +144,12 @@ class RolePageController extends Controller
                     : 0,
                 ...($request->user()->hasRole('go') ? (function () use ($request): array {
                     $goIds = ResidenceBuildingAccess::ids($request->user());
-                    $scopeGo = fn ($query) => $query->when(
-                        $goIds !== [],
-                        fn ($q) => $q->whereHas('placement.kamar.lantai', fn ($floors) => $floors->whereIn('gedung_id', $goIds))
-                    );
+                    $scopeGo = fn ($query) => $query
+                        ->whereHas('placement.kamar.lantai.gedung', fn ($buildings) => $buildings->requiresGoInspection())
+                        ->when(
+                            $goIds !== [],
+                            fn ($q) => $q->whereHas('placement.kamar.lantai', fn ($floors) => $floors->whereIn('gedung_id', $goIds))
+                        );
 
                     return [
                         'go_summary' => [
@@ -229,7 +233,18 @@ class RolePageController extends Controller
                     ? ResidenceBuildingAccess::ids($user)
                     : ($page === 'checkout-inspection' && $goIds !== [] ? $goIds : null);
 
-                $checkouts = CheckoutRequest::with(['inspection.findings.aset', 'placement.kamar.lantai.gedung', 'placement.kamar.aset', 'mahasiswa.user'])
+                $checkouts = CheckoutRequest::with([
+                    'inspection.findings.aset',
+                    'inspection.inspector:id,nama',
+                    'requestedBy:id,nama',
+                    'placement.kamar.lantai.gedung',
+                    'placement.kamar.aset',
+                    'mahasiswa.user:id,nama,nim_nip',
+                ])
+                    ->when(
+                        $page === 'checkout-inspection',
+                        fn ($query) => $query->whereHas('placement.kamar.lantai.gedung', fn ($buildings) => $buildings->requiresGoInspection())
+                    )
                     ->when(
                         $scopeBuildingIds !== null,
                         fn ($query) => $query->whereHas('placement.kamar.lantai', fn ($floors) => $floors->whereIn('gedung_id', $scopeBuildingIds))
@@ -238,14 +253,15 @@ class RolePageController extends Controller
                     ->get();
 
                 $roomIds = $checkouts->map(fn (CheckoutRequest $c): ?string => $c->placement?->kamar_id)->filter()->unique()->values();
-                $activeByRoom = $roomIds->isEmpty()
+                $activePlacementsByRoom = $roomIds->isEmpty()
                     ? collect()
                     : PenempatanKamar::query()
                         ->whereIn('kamar_id', $roomIds)
                         ->where('status', 'aktif')
-                        ->selectRaw('kamar_id, COUNT(*) as total')
-                        ->groupBy('kamar_id')
-                        ->pluck('total', 'kamar_id');
+                        ->with('mahasiswa.user:id,nama,nim_nip')
+                        ->get()
+                        ->groupBy('kamar_id');
+                $activeByRoom = $activePlacementsByRoom->map->count();
                 $openCheckoutsByRoom = $roomIds->isEmpty()
                     ? collect()
                     : CheckoutRequest::query()
@@ -256,18 +272,92 @@ class RolePageController extends Controller
                         ->groupBy(fn (CheckoutRequest $c): string => $c->placement !== null ? (string) $c->placement->kamar_id : '')
                         ->map->count();
 
-                $enriched = $checkouts->map(function (CheckoutRequest $c) use ($activeByRoom, $openCheckoutsByRoom): array {
+                $studentIdsForDebt = $activePlacementsByRoom->flatten(1)
+                    ->pluck('mahasiswa_id')
+                    ->merge($checkouts->pluck('mahasiswa_id'))
+                    ->filter()
+                    ->unique()
+                    ->values();
+                $debtByStudent = $studentIdsForDebt->isEmpty()
+                    ? collect()
+                    : Tagihan::query()
+                        ->whereIn('mahasiswa_id', $studentIdsForDebt)
+                        ->where('status', '!=', 'batal')
+                        ->selectRaw('mahasiswa_id, SUM(CASE WHEN total > total_dibayar THEN total - total_dibayar ELSE 0 END) as remaining')
+                        ->groupBy('mahasiswa_id')
+                        ->pluck('remaining', 'mahasiswa_id');
+
+                $groupMemberNames = $checkouts
+                    ->filter(fn (CheckoutRequest $c): bool => $c->scope === CheckoutRequest::SCOPE_ROOM && filled($c->room_checkout_group_id))
+                    ->groupBy('room_checkout_group_id')
+                    ->map(fn (Collection $group): array => $group->map(fn (CheckoutRequest $c): string => $c->mahasiswa?->user?->nama ?? 'Penghuni')->values()->all());
+
+                $enriched = $checkouts->map(function (CheckoutRequest $c) use ($activeByRoom, $activePlacementsByRoom, $openCheckoutsByRoom, $debtByStudent, $groupMemberNames): array {
                     $roomId = $c->placement?->kamar_id;
+                    $building = $c->placement?->kamar?->lantai?->gedung;
                     $activeCount = (int) ($roomId ? ($activeByRoom[$roomId] ?? 0) : 0);
                     $pendingCount = (int) ($roomId ? ($openCheckoutsByRoom[$roomId] ?? 0) : 0);
+                    $activePlacements = $roomId ? $activePlacementsByRoom->get($roomId, collect()) : collect();
+                    $roomOccupants = $activePlacements->map(function (PenempatanKamar $p) use ($debtByStudent, $c): array {
+                        $remaining = (float) ($debtByStudent[$p->mahasiswa_id] ?? 0);
+
+                        return [
+                            'mahasiswa_id' => $p->mahasiswa_id,
+                            'name' => $p->mahasiswa?->user?->nama ?? '-',
+                            'nim_nip' => $p->mahasiswa?->user?->nim_nip ?? '-',
+                            'remaining_debt' => $remaining,
+                            'is_paid' => $remaining <= 0,
+                            'is_target' => $c->scope === CheckoutRequest::SCOPE_ROOM || $p->mahasiswa_id === $c->mahasiswa_id,
+                        ];
+                    })->values()->all();
+
+                    if ($c->mahasiswa_id && ! collect($roomOccupants)->contains('mahasiswa_id', $c->mahasiswa_id)) {
+                        $remaining = (float) ($debtByStudent[$c->mahasiswa_id] ?? 0);
+                        $roomOccupants[] = [
+                            'mahasiswa_id' => $c->mahasiswa_id,
+                            'name' => $c->mahasiswa?->user?->nama ?? '-',
+                            'nim_nip' => $c->mahasiswa?->user?->nim_nip ?? '-',
+                            'remaining_debt' => $remaining,
+                            'is_paid' => $remaining <= 0,
+                            'is_target' => true,
+                        ];
+                    }
+
+                    $occupantNames = ($c->scope === CheckoutRequest::SCOPE_ROOM && filled($c->room_checkout_group_id))
+                        ? ($groupMemberNames[$c->room_checkout_group_id] ?? [$c->mahasiswa?->user?->nama ?? 'Penghuni'])
+                        : [$c->mahasiswa?->user?->nama ?? 'Penghuni'];
 
                     return [
                         ...$c->toArray(),
+                        'scope' => $c->scope ?: CheckoutRequest::SCOPE_INDIVIDUAL,
+                        'requires_go_inspection' => $building instanceof Gedung && $building->requiresGoInspection(),
+                        'occupant_names' => $occupantNames,
+                        'occupant_debt' => (float) ($debtByStudent[$c->mahasiswa_id] ?? 0),
+                        'room_occupants' => $roomOccupants,
                         'room_active_occupants' => $activeCount,
                         'room_pending_checkouts' => $pendingCount,
-                        'all_room_occupants_checked_out' => $activeCount === 0 || $pendingCount >= $activeCount,
+                        'all_room_occupants_checked_out' => $c->scope === CheckoutRequest::SCOPE_ROOM || $activeCount === 0 || $pendingCount >= $activeCount,
                     ];
                 })->values();
+
+                if ($page === 'checkout-inspection') {
+                    $seenGroups = [];
+                    $enriched = $enriched
+                        ->sortByDesc(fn (array $row): int => (int) (($row['inspection']['status'] ?? '') === 'selesai') * 2 + (int) (! empty($row['inspection']['findings'] ?? [])))
+                        ->filter(function (array $row) use (&$seenGroups): bool {
+                            $groupId = $row['room_checkout_group_id'] ?? null;
+                            if (($row['scope'] ?? 'individual') === CheckoutRequest::SCOPE_ROOM && is_string($groupId) && $groupId !== '') {
+                                if (isset($seenGroups[$groupId])) {
+                                    return false;
+                                }
+                                $seenGroups[$groupId] = true;
+                            }
+
+                            return true;
+                        })
+                        ->sortByDesc('created_at')
+                        ->values();
+                }
 
                 $activePlacements = [];
                 if ($page === 'checkout-approval') {
@@ -291,6 +381,7 @@ class RolePageController extends Controller
                                 'nim_nip' => $studentUser !== null ? ($studentUser->nim_nip ?? '-') : '-',
                                 'lokasi' => ($building !== null ? $building->nama_gedung : '-').' / Kamar '.($p->kamar !== null ? $p->kamar->nomor_kamar : '-'),
                                 'tanggal_mulai' => (string) $p->tanggal_mulai,
+                                'requires_go_inspection' => $building instanceof Gedung && $building->requiresGoInspection(),
                             ];
                         })
                         ->values()
@@ -300,6 +391,10 @@ class RolePageController extends Controller
                 return [
                     'checkout' => $enriched,
                     'active_placements' => $activePlacements,
+                    'checklists' => GoInspectionChecklist::all(),
+                    'go_building_exempt' => $page === 'checkout-inspection'
+                        && $goIds !== []
+                        && ! Gedung::whereIn('id', $goIds)->requiresGoInspection()->exists(),
                 ];
             })(),
             'data-mahasiswa' => [
@@ -363,7 +458,64 @@ class RolePageController extends Controller
                     }),
             ],
             'detail-kamar' => $this->detailKamarPayload($request),
-            'checkout' => ['checkout' => CheckoutRequest::with(['inspection', 'placement.kamar.lantai.gedung'])->where('mahasiswa_id', $request->user()->mahasiswaProfil?->id)->latest()->get()],
+            'checkout' => (function () use ($request): array {
+                $user = $request->user();
+                $student = $user->mahasiswaProfil;
+                $activePlacement = $student?->penempatanKamar()
+                    ->where('status', 'aktif')
+                    ->with('kamar.lantai.gedung')
+                    ->latest('tanggal_mulai')
+                    ->first();
+                $room = $activePlacement?->kamar;
+                $building = $room?->lantai?->gedung;
+                $requiresGo = $building instanceof Gedung && $building->requiresGoInspection();
+
+                $activeRoomCheckout = $room === null
+                    ? null
+                    : CheckoutRequest::query()
+                        ->with('requestedBy:id,nama')
+                        ->where('scope', CheckoutRequest::SCOPE_ROOM)
+                        ->whereNotIn('status', ['selesai', 'ditolak'])
+                        ->whereHas('placement', fn ($q) => $q->where('kamar_id', $room->id)->where('status', 'aktif'))
+                        ->latest()
+                        ->first();
+
+                $roommatesCount = $room === null
+                    ? 0
+                    : PenempatanKamar::query()
+                        ->where('kamar_id', $room->id)
+                        ->where('status', 'aktif')
+                        ->count();
+
+                $history = CheckoutRequest::with(['inspection.inspector:id,nama', 'requestedBy:id,nama', 'placement.kamar.lantai.gedung'])
+                    ->where('mahasiswa_id', $student?->id)
+                    ->latest()
+                    ->get()
+                    ->map(function (CheckoutRequest $item): array {
+                        $itemBuilding = $item->placement?->kamar?->lantai?->gedung;
+
+                        return [
+                            ...$item->toArray(),
+                            'scope' => $item->scope ?: CheckoutRequest::SCOPE_INDIVIDUAL,
+                            'requires_go_inspection' => $itemBuilding instanceof Gedung && $itemBuilding->requiresGoInspection(),
+                        ];
+                    })
+                    ->values();
+
+                return [
+                    'checkout' => $history,
+                    'active_room_checkout' => $activeRoomCheckout === null ? null : [
+                        'group_id' => $activeRoomCheckout->room_checkout_group_id,
+                        'requested_by_id' => $activeRoomCheckout->requested_by,
+                        'requested_by_name' => $activeRoomCheckout->requestedBy?->nama ?? 'Rekan sekamar',
+                        'is_mine' => $activeRoomCheckout->requested_by === $user->id,
+                        'diajukan_at' => $activeRoomCheckout->diajukan_at?->toIso8601String(),
+                        'status' => $activeRoomCheckout->status->value,
+                    ],
+                    'roommates_count' => $roommatesCount,
+                    'requires_go_inspection' => $requiresGo,
+                ];
+            })(),
             'bebas-asrama' => [
                 'letterIdentity' => [
                     'nim' => $request->user()->nim_nip,
@@ -1033,15 +1185,35 @@ class RolePageController extends Controller
     {
         $detailed = $user === null || ! $user->hasRole('mahasiswa');
         $isFacilitator = $user !== null && $user->hasRole('fasilitator') && ! $user->hasRole('superadmin');
-        $isAssignedGo = $user !== null && $user->hasRole('go') && ! $user->hasRole('superadmin') && ResidenceBuildingAccess::ids($user) !== [];
+        $isGo = $user !== null && $user->hasRole('go') && ! $user->hasRole('superadmin');
+        $isAssignedGo = $isGo && ResidenceBuildingAccess::ids($user) !== [];
         $scoped = $isFacilitator || $isAssignedGo;
         $ids = $scoped ? ResidenceBuildingAccess::ids($user) : [];
 
         $openCheckoutsByRoom = CheckoutRequest::query()
             ->whereNotIn('status', ['selesai', 'ditolak'])
-            ->with(['inspection:id,checkout_request_id,status', 'placement:id,kamar_id'])
+            ->with([
+                'inspection:id,checkout_request_id,status,ready_for_checkin,inspected_at,inspector_id',
+                'inspection.inspector:id,nama',
+                'placement:id,kamar_id',
+                'mahasiswa.user:id,nama',
+            ])
             ->get()
             ->groupBy(fn (CheckoutRequest $req): string => $req->placement !== null ? (string) $req->placement->kamar_id : '');
+
+        $latestCompletedByRoom = $isGo
+            ? CheckoutRequest::query()
+                ->whereHas('inspection', fn ($q) => $q->where('status', 'selesai'))
+                ->with([
+                    'inspection:id,checkout_request_id,status,ready_for_checkin,inspected_at,inspector_id',
+                    'inspection.inspector:id,nama',
+                    'placement:id,kamar_id',
+                ])
+                ->latest('updated_at')
+                ->get()
+                ->unique(fn (CheckoutRequest $req): string => $req->placement !== null ? (string) $req->placement->kamar_id : '')
+                ->keyBy(fn (CheckoutRequest $req): string => $req->placement !== null ? (string) $req->placement->kamar_id : '')
+            : collect();
 
         $openDamageByRoom = LaporanKerusakan::query()
             ->whereNotIn('status', ['selesai', 'ditolak', 'dibatalkan'])
@@ -1051,6 +1223,7 @@ class RolePageController extends Controller
             ->pluck('total', 'kamar_id');
 
         $buildings = Gedung::when($scoped, fn ($query) => $query->whereIn('id', $ids))
+            ->when($isGo, fn ($query) => $query->requiresGoInspection())
             ->orderBy('kode_gedung')
             ->with([
                 'lantai.kamar.penempatanKamar' => fn ($query) => $query->where('status', 'aktif'),
@@ -1063,23 +1236,64 @@ class RolePageController extends Controller
                 ] : [],
             ])->get()->toArray();
 
-        foreach ($buildings as &$building) {
-            foreach ($building['lantai'] ?? [] as &$floor) {
-                foreach ($floor['kamar'] ?? [] as &$room) {
+        foreach ($buildings as $bIndex => $building) {
+            $buildingRequiresGo = in_array(
+                strtoupper(trim((string) ($building['kode_gedung'] ?? ''))),
+                Gedung::GO_INSPECTION_CODES,
+                true,
+            );
+            foreach ($building['lantai'] ?? [] as $fIndex => $floor) {
+                foreach ($floor['kamar'] ?? [] as $rIndex => $room) {
                     $roomCheckouts = $openCheckoutsByRoom->get($room['id'], collect());
-                    $room['pending_checkout_count'] = $roomCheckouts->count();
-                    $room['needs_go_inspection'] = $roomCheckouts->contains(function (CheckoutRequest $c): bool {
+                    $uninspectedCheckout = $roomCheckouts->first(function (CheckoutRequest $c): bool {
                         $status = $c->inspection?->status;
 
                         return ($status !== null ? $status->value : 'menunggu') !== 'selesai';
                     });
-                    $room['open_damage_count'] = (int) ($openDamageByRoom[$room['id']] ?? 0);
+                    $completedOpenCheckout = $roomCheckouts->first(
+                        fn (CheckoutRequest $c): bool => $c->inspection?->status?->value === 'selesai'
+                    );
+                    $latestCompleted = $completedOpenCheckout ?? $latestCompletedByRoom->get($room['id']);
+                    $hasActiveOccupants = ! empty($room['penempatan_kamar']);
+
+                    $needsGo = $buildingRequiresGo && $uninspectedCheckout !== null;
+                    $goStatus = 'none';
+                    $goCheckoutId = null;
+                    $goInspectedAt = null;
+                    $goInspectorName = null;
+
+                    if ($needsGo && $uninspectedCheckout instanceof CheckoutRequest) {
+                        $goStatus = 'uninspected';
+                        $goCheckoutId = $uninspectedCheckout->id;
+                    } elseif (
+                        $buildingRequiresGo
+                        && $latestCompleted instanceof CheckoutRequest
+                        && ($completedOpenCheckout !== null || ! $hasActiveOccupants)
+                    ) {
+                        $ready = $latestCompleted->inspection?->ready_for_checkin;
+                        $goStatus = $ready === false ? 'not_ready' : ($ready === true ? 'ready' : 'none');
+                        $goCheckoutId = $latestCompleted->id;
+                        $goInspectedAt = $latestCompleted->inspection?->inspected_at?->toIso8601String();
+                        $goInspectorName = $latestCompleted->inspection?->inspector?->nama;
+                    }
+
+                    $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['requires_go_inspection'] = $buildingRequiresGo;
+                    $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['pending_checkout_count'] = $roomCheckouts->count();
+                    $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['needs_go_inspection'] = $needsGo;
+                    $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['go_inspection_status'] = $goStatus;
+                    $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['go_checkout_request_id'] = $goCheckoutId;
+                    $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['go_inspected_at'] = $goInspectedAt;
+                    $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['go_inspector_name'] = $goInspectorName;
+                    $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['go_pending_occupants'] = $roomCheckouts
+                        ->map(fn (CheckoutRequest $c): ?string => $c->mahasiswa?->user?->nama)
+                        ->filter()
+                        ->unique()
+                        ->values()
+                        ->all();
+                    $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['open_damage_count'] = (int) ($openDamageByRoom[$room['id']] ?? 0);
                 }
-                unset($room);
             }
-            unset($floor);
         }
-        unset($building);
 
         return $buildings;
     }

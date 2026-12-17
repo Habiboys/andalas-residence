@@ -35,10 +35,26 @@ class DamageReportController extends Controller
         abort_unless($user->status === 'aktif' && $user->hasAnyRole(['superadmin', 'staff_admin', 'admin_layanan', 'admin_aset', 'pimpinan', 'fasilitator', 'teknisi', 'mahasiswa']), 403);
         $filters = $request->validate([
             'status' => ['nullable', Rule::in(array_column(Status::cases(), 'value'))],
+            'source' => ['nullable', Rule::in(['resident', 'checkout'])],
             'gedung_id' => 'nullable|uuid', 'technician_id' => 'nullable|uuid', 'date' => 'nullable|date_format:Y-m-d',
         ]);
         $base = DamageReportAccess::query($user);
+        $sourceCountsBase = (clone $base)
+            ->when($filters['gedung_id'] ?? null, fn ($q, $value) => $q->where('gedung_id', $value))
+            ->when($filters['technician_id'] ?? null, fn ($q, $value) => $q->where(fn ($assigned) => $assigned->where('teknisi_id', $value)->orWhereHas('assignments', fn ($a) => $a->where('technician_id', $value)->whereNull('ended_at'))));
+        $sourceCounts = [
+            'all' => (clone $sourceCountsBase)->count(),
+            'resident' => (clone $sourceCountsBase)->where('source', '!=', 'checkout')->count(),
+            'checkout' => (clone $sourceCountsBase)->where('source', 'checkout')->count(),
+        ];
         $query = (clone $base)->when($filters['status'] ?? null, fn ($q, $value) => $q->where('status', $value))
+            ->when($filters['source'] ?? null, function ($q, string $value): void {
+                if ($value === 'checkout') {
+                    $q->where('source', 'checkout');
+                } else {
+                    $q->where('source', '!=', 'checkout');
+                }
+            })
             ->when($filters['gedung_id'] ?? null, fn ($q, $value) => $q->where('gedung_id', $value))
             ->when($filters['technician_id'] ?? null, fn ($q, $value) => $q->where(fn ($assigned) => $assigned->where('teknisi_id', $value)->orWhereHas('assignments', fn ($a) => $a->where('technician_id', $value)->whereNull('ended_at'))));
         $reports = (clone $query)->with(['aset', 'kamar.lantai.gedung', 'gedung', 'fasilitasUmum', 'pelapor:id,nama,no_hp', 'teknisi', 'photos', 'statusHistories.actor', 'assignments.technician', 'progress.user', 'items.photos', 'items.reporter:id,nama,no_hp', 'complaints', 'penilaian'])->latest('tanggal_lapor')->paginate(15)->withQueryString();
@@ -55,7 +71,7 @@ class DamageReportController extends Controller
 
         return Inertia::render($user->hasRole('mahasiswa') ? 'mahasiswa/pelaporan' : 'teknisi/pelaporan', [
             'initialUser' => app(RolePageController::class)->userPayload($request), 'role' => $user->getRoleNames()->first(), 'page' => 'pelaporan',
-            'reports' => $reports, 'filters' => [...$filters, 'date' => $date], 'summary' => $summary, 'today' => today()->toDateString(),
+            'reports' => $reports, 'filters' => [...$filters, 'date' => $date], 'summary' => $summary, 'source_counts' => $sourceCounts, 'today' => today()->toDateString(),
             'blocked_count' => (clone $query)->where('status', Status::SedangDikerjakan)->where('is_blocked', true)->count(),
             'daily' => DamageReportProgress::with(['user:id,nama', 'report:id,nomor_tiket,location_label'])->whereDate('work_date', $date)->whereIn('laporan_kerusakan_id', (clone $query)->select('id'))->latest()->paginate(20, ['*'], 'daily_page')->withQueryString(),
             'technicians' => $staff && ! $user->hasRole('teknisi') ? User::whereHas('roles', fn ($q) => $q->where('name', 'teknisi')->where('guard_name', 'web'))->where('status', 'aktif')->orderBy('nama')->get(['id', 'nama']) : [],

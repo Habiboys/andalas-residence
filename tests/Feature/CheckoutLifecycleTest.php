@@ -5,7 +5,7 @@ use App\Actions\Checkout\CreateCheckoutRequest;
 use App\Enums\CheckoutRequestStatus;
 use App\Enums\RoomInspectionStatus;
 use App\Enums\TagihanStatus;
-use App\Models\Aset;
+use App\Models\CheckoutRequest;
 use App\Models\Gedung;
 use App\Models\Kamar;
 use App\Models\Lantai;
@@ -13,10 +13,10 @@ use App\Models\MahasiswaProfil;
 use App\Models\PenempatanKamar;
 use App\Models\Tagihan;
 use App\Models\User;
-use Illuminate\Validation\ValidationException;
+use App\Support\GoInspectionChecklist;
 use Spatie\Permission\Models\Permission;
 
-function checkoutFixture(int $capacity = 1): array
+function checkoutFixture(int $capacity = 1, string $buildingCode = 'A'): array
 {
     $user = User::factory()->create();
     $mahasiswa = MahasiswaProfil::create([
@@ -24,8 +24,11 @@ function checkoutFixture(int $capacity = 1): array
         'barcode_code' => 'BC-'.$user->id,
         'status_huni' => 'aktif',
     ]);
-    $gedung = Gedung::create(['kode_gedung' => 'G-'.fake()->unique()->numerify('###'), 'nama_gedung' => 'Gedung Uji']);
-    $lantai = Lantai::create(['gedung_id' => $gedung->id, 'nomor_lantai' => 1, 'nama_lantai' => 'Lantai 1']);
+    $gedung = Gedung::firstOrCreate(
+        ['kode_gedung' => $buildingCode],
+        ['nama_gedung' => "({$buildingCode}) Gedung Uji"]
+    );
+    $lantai = Lantai::create(['gedung_id' => $gedung->id, 'nomor_lantai' => fake()->unique()->numberBetween(1, 900), 'nama_lantai' => 'Lantai 1']);
     $kamar = Kamar::create([
         'lantai_id' => $lantai->id,
         'nomor_kamar' => fake()->unique()->numerify('R-###'),
@@ -39,10 +42,26 @@ function checkoutFixture(int $capacity = 1): array
         'status' => 'aktif',
     ]);
 
-    return compact('user', 'mahasiswa', 'kamar', 'placement');
+    return compact('user', 'mahasiswa', 'gedung', 'kamar', 'placement');
 }
 
-it('creates one checkout request and required reviews idempotently', function () {
+function validChecklistPayload(string $buildingCode = 'A'): array
+{
+    $template = GoInspectionChecklist::forBuilding($buildingCode);
+
+    return [
+        'items' => array_map(
+            fn (array $entry): array => ['key' => $entry['key'], 'condition' => 'lengkap'],
+            $template['items'],
+        ),
+        'cleanliness' => array_map(
+            fn (array $entry): array => ['key' => $entry['key'], 'status' => 'bersih'],
+            $template['cleanliness'],
+        ),
+    ];
+}
+
+it('creates one checkout request and required reviews idempotently for A-H buildings', function () {
     $fixture = checkoutFixture();
     $action = new CreateCheckoutRequest;
 
@@ -50,23 +69,31 @@ it('creates one checkout request and required reviews idempotently', function ()
     $second = $action->handle($fixture['mahasiswa'], 'Permintaan duplikat');
 
     expect($second->id)->toBe($first->id)
-        ->and($first->status)->toBe(CheckoutRequestStatus::Diajukan);
+        ->and($first->status)->toBe(CheckoutRequestStatus::Diajukan)
+        ->and($first->scope)->toBe(CheckoutRequest::SCOPE_INDIVIDUAL);
     $this->assertDatabaseCount('checkout_requests', 1);
     $this->assertDatabaseHas('room_inspections', ['checkout_request_id' => $first->id]);
 });
 
-it('refuses checkout until the GO inspection is complete', function () {
+it('allows facilitator to finalize checkout even before GO inspection completes', function () {
     $fixture = checkoutFixture();
-    $request = (new CreateCheckoutRequest)->handle($fixture['mahasiswa']);
+    $request = (new CreateCheckoutRequest)->handle($fixture['mahasiswa'], null, CheckoutRequest::SCOPE_ROOM);
 
-    expect(fn () => (new CompleteCheckout)->handle($request))
-        ->toThrow(ValidationException::class);
+    $completed = (new CompleteCheckout)->handle($request, null, [
+        'keys_returned' => true,
+        'room_empty' => true,
+        'admin_complete' => true,
+        'room_status' => 'ready',
+    ]);
 
-    $this->assertDatabaseHas('penempatan_kamar', ['id' => $fixture['placement']->id, 'status' => 'aktif']);
-    $this->assertDatabaseHas('checkout_requests', ['id' => $request->id, 'status' => 'diajukan']);
+    expect($completed->status)->toBe(CheckoutRequestStatus::Selesai)
+        ->and($completed->finalization_checklist['bypassed_go_inspection'])->toBeTrue();
+    $this->assertDatabaseHas('penempatan_kamar', ['id' => $fixture['placement']->id, 'status' => 'berakhir']);
+    $this->assertDatabaseHas('mahasiswa_profil', ['id' => $fixture['mahasiswa']->id, 'status_huni' => 'keluar']);
+    $this->assertDatabaseHas('kamar', ['id' => $fixture['kamar']->id, 'status' => 'kosong']);
 });
 
-it('refuses checkout while the student still has unsettled personal invoices', function () {
+it('allows checkout finalization while keeping unsettled personal invoices intact', function () {
     $fixture = checkoutFixture();
     $request = (new CreateCheckoutRequest)->handle($fixture['mahasiswa']);
     $request->inspection->update(['status' => RoomInspectionStatus::Selesai, 'inspected_at' => now()]);
@@ -81,19 +108,19 @@ it('refuses checkout while the student still has unsettled personal invoices', f
     ]);
     $invoice->items()->create(['deskripsi' => 'Sewa', 'kuantitas' => 1, 'harga_satuan' => 500000, 'jumlah' => 500000]);
 
-    expect(fn () => (new CompleteCheckout)->handle($request))
-        ->toThrow(ValidationException::class);
+    (new CompleteCheckout)->handle($request);
 
-    $this->assertDatabaseHas('penempatan_kamar', ['id' => $fixture['placement']->id, 'status' => 'aktif']);
-    $this->assertDatabaseHas('checkout_requests', ['id' => $request->id, 'status' => 'diajukan']);
+    $this->assertDatabaseHas('penempatan_kamar', ['id' => $fixture['placement']->id, 'status' => 'berakhir']);
+    $this->assertDatabaseHas('checkout_requests', ['id' => $request->id, 'status' => 'selesai']);
+    $this->assertDatabaseHas('tagihan', ['id' => $invoice->id, 'status' => 'terbit', 'total_dibayar' => 0]);
 });
 
-it('atomically completes checkout and recalculates room occupancy', function () {
+it('atomically completes room checkout and updates room status idempotently', function () {
     $fixture = checkoutFixture();
-    $request = (new CreateCheckoutRequest)->handle($fixture['mahasiswa']);
-    $request->inspection->update(['status' => RoomInspectionStatus::Selesai, 'inspected_at' => now()]);
+    $request = (new CreateCheckoutRequest)->handle($fixture['mahasiswa'], null, CheckoutRequest::SCOPE_ROOM);
+    $request->inspection->update(['status' => RoomInspectionStatus::Selesai, 'ready_for_checkin' => true, 'inspected_at' => now()]);
 
-    $completed = (new CompleteCheckout)->handle($request);
+    $completed = (new CompleteCheckout)->handle($request, null, ['room_status' => 'ready']);
     $repeated = (new CompleteCheckout)->handle($completed);
 
     expect($completed->status)->toBe(CheckoutRequestStatus::Selesai)
@@ -103,47 +130,52 @@ it('atomically completes checkout and recalculates room occupancy', function () 
     $this->assertDatabaseHas('kamar', ['id' => $fixture['kamar']->id, 'status' => 'kosong']);
 });
 
-it('finishes checkout after GO inspection without obsolete manual clearance steps', function () {
-    $fixture = checkoutFixture();
-    $request = (new CreateCheckoutRequest)->handle($fixture['mahasiswa']);
-    $request->inspection->update(['status' => RoomInspectionStatus::Selesai, 'inspected_at' => now()]);
+it('leaves room status unchanged for individual checkout finalization', function () {
+    $fixture = checkoutFixture(capacity: 2);
+    $request = (new CreateCheckoutRequest)->handle($fixture['mahasiswa'], null, CheckoutRequest::SCOPE_INDIVIDUAL);
 
     (new CompleteCheckout)->handle($request);
 
     expect($fixture['mahasiswa']->fresh()->status_huni)->toBe('keluar');
+    $this->assertDatabaseHas('kamar', ['id' => $fixture['kamar']->id, 'status' => 'penuh']);
     $this->assertDatabaseHas('residence_histories', ['mahasiswa_id' => $fixture['mahasiswa']->id, 'event' => 'checked_out']);
 });
 
-it('records GO inventory findings as damage tickets and refuses later inspection edits', function () {
+it('records GO spreadsheet checklist, optional damage findings, and refuses later inspection edits', function () {
     $fixture = checkoutFixture();
     $request = (new CreateCheckoutRequest)->handle($fixture['mahasiswa']);
     $officer = User::factory()->create();
     $officer->givePermissionTo(Permission::findOrCreate('inspection.manage'));
-    $asset = Aset::create(['kamar_id' => $fixture['kamar']->id, 'kode_inventaris' => 'GO-ASSET', 'nama_aset' => 'Lemari', 'kategori' => 'Furniture']);
 
     $this->actingAs($officer)->put(route('andalas.checkout.inspection.update', $request), [
-        'status' => 'selesai', 'catatan' => 'Kamar diperiksa',
-    ])->assertSessionHasErrors('asset_checks');
+        'status' => 'selesai',
+    ])->assertSessionHasErrors('ready_for_checkin');
+
+    $checklist = validChecklistPayload('A');
+    $checklist['items'][0] = ['key' => 'item_kunci_pintu', 'condition' => 'kurang', 'missing_qty' => 1, 'note' => 'Hilang 1'];
+    $checklist['cleanliness'][0] = ['key' => 'clean_kamar_mandi_umum', 'status' => 'tidak_bersih'];
 
     $this->actingAs($officer)->put(route('andalas.checkout.inspection.update', $request), [
-        'status' => 'selesai', 'catatan' => 'Kamar diperiksa',
-        'asset_checks' => [[
-            'aset_id' => $asset->id,
-            'actual_quantity' => 1,
-            'condition' => 'rusak_ringan',
-            'note' => 'Engsel patah',
-        ]],
-        'findings' => [['aset_id' => $asset->id, 'description' => 'Engsel patah', 'severity' => 'rusak_ringan']],
+        'status' => 'selesai',
+        'ready_for_checkin' => false,
+        'catatan' => 'Kamar diperiksa GO',
+        'checklist_data' => $checklist,
+        'findings' => [['description' => 'Engsel pintu patah', 'severity' => 'rusak_ringan']],
     ])->assertSessionHasNoErrors();
 
-    $this->assertDatabaseHas('aset', ['id' => $asset->id, 'kondisi' => 'rusak_ringan']);
-    $this->assertDatabaseHas('laporan_kerusakan', ['aset_id' => $asset->id, 'kamar_id' => $fixture['kamar']->id]);
-    $check = $request->inspection->fresh()->asset_checks[0];
-    expect($check['aset_id'])->toBe($asset->id)
-        ->and($check['expected_quantity'])->toBe(1)
-        ->and($check['actual_quantity'])->toBe(1)
-        ->and($check['condition'])->toBe('rusak_ringan');
-    $this->actingAs($officer)->put(route('andalas.checkout.inspection.update', $request), ['status' => 'menunggu'])->assertSessionHasErrors('status');
+    $inspection = $request->inspection->fresh();
+    expect($inspection->status)->toBe(RoomInspectionStatus::Selesai)
+        ->and($inspection->ready_for_checkin)->toBeFalse()
+        ->and($inspection->checklist_data['building_code'])->toBe('A')
+        ->and($inspection->checklist_data['items'][0]['condition'])->toBe('kurang')
+        ->and($inspection->checklist_data['items'][0]['missing_qty'])->toBe(1);
+    $this->assertDatabaseHas('laporan_kerusakan', [
+        'kamar_id' => $fixture['kamar']->id,
+        'source' => 'checkout',
+        'deskripsi' => 'Engsel pintu patah',
+    ]);
+    $this->actingAs($officer)->put(route('andalas.checkout.inspection.update', $request), ['status' => 'menunggu'])
+        ->assertSessionHasErrors('status');
 });
 
 it('rejects checkout for a reserved room before resident activation', function () {

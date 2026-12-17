@@ -1,17 +1,21 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useForm } from '@inertiajs/react';
 import {
+    AlertTriangle,
     Building2,
     CheckCircle2,
     ClipboardCheck,
     Clock,
     DoorOpen,
     Eye,
-    Package,
+    Info,
     Plus,
     Search,
+    Sparkles,
     Trash2,
     User as UserIcon,
+    Users,
+    Wrench,
 } from 'lucide-react';
 import { update } from '@/routes/andalas/checkout/inspection';
 import {
@@ -24,22 +28,14 @@ import {
     PageHeader,
     StatusBadge,
 } from '../../components/ui';
-
-type Asset = {
-    id: string;
-    nama_aset: string;
-    kode_inventaris: string;
-    jumlah: number;
-};
-
-type AssetCheck = {
-    aset_id: string;
-    actual_quantity: number;
-    condition: string;
-    note: string;
-    expected_quantity?: number;
-    name?: string;
-};
+import {
+    InspectionResultView,
+    type BuildingChecklistTemplate,
+    type ChecklistItemAnswer,
+    type ChecklistItemCondition,
+    type CleanlinessAnswer,
+    type InspectionRecord,
+} from '../../components/organisms/InspectionResultView';
 
 type GeneralFinding = {
     aset_id: null;
@@ -50,54 +46,118 @@ type GeneralFinding = {
 type Row = {
     id: string;
     status: string;
+    scope?: 'individual' | 'room';
+    room_checkout_group_id?: string | null;
+    occupant_names?: string[];
     room_active_occupants?: number;
     room_pending_checkouts?: number;
     all_room_occupants_checked_out?: boolean;
+    requires_go_inspection?: boolean;
     mahasiswa?: { user?: { nama: string } };
     placement?: {
         kamar?: {
             nomor_kamar: string;
-            aset?: Asset[];
-            lantai?: { gedung?: { nama_gedung: string } };
+            lantai?: {
+                gedung?: { kode_gedung?: string; nama_gedung: string };
+            };
         };
     };
-    inspection?: {
-        status: string;
-        catatan?: string;
-        asset_checks?: AssetCheck[];
-        findings?: Array<{
-            id: string;
-            aset_id?: string | null;
-            description: string;
-            severity: string;
-        }>;
-    };
+    inspection?: InspectionRecord | null;
 };
 
 type RoomInspectionCard = Row & {
     mahasiswa_nama: string;
+    building_code: string;
     building_name: string;
     room_number: string;
     lokasi: string;
     status_inspeksi: string;
 };
 
+const FALLBACK_TEMPLATE: BuildingChecklistTemplate = {
+    code: 'A',
+    label: '(A) RPX',
+    items: [
+        { key: 'item_kunci_pintu', label: 'Kunci Pintu' },
+        { key: 'item_kunci_lemari', label: 'Kunci Lemari' },
+        { key: 'item_lampu_kamar', label: 'Lampu Kamar' },
+        { key: 'item_kursi', label: 'Kursi' },
+        { key: 'item_kasur', label: 'Kasur' },
+        { key: 'item_jemuran', label: 'Jemuran' },
+    ],
+    cleanliness: [
+        { key: 'clean_kamar_mandi_umum', label: 'Kamar Mandi Umum' },
+        { key: 'clean_westafel', label: 'Westafel' },
+        { key: 'clean_kamar_penghuni', label: 'Kamar Penghuni' },
+        { key: 'clean_jendela', label: 'Jendela' },
+        { key: 'clean_lemari_dan_laci', label: 'Lemari dan Laci' },
+        { key: 'clean_meja_belajar', label: 'Meja Belajar' },
+        { key: 'clean_kasur', label: 'Kasur' },
+        { key: 'clean_lantai', label: 'Lantai' },
+        { key: 'clean_plafon', label: 'Plafon' },
+    ],
+};
+
+const CONDITION_OPTIONS: Array<{
+    value: ChecklistItemCondition;
+    label: string;
+    activeClass: string;
+}> = [
+    {
+        value: 'lengkap',
+        label: 'Lengkap',
+        activeClass: 'border-emerald-500 bg-emerald-50 text-emerald-800',
+    },
+    {
+        value: 'kurang',
+        label: 'Kurang',
+        activeClass: 'border-amber-500 bg-amber-50 text-amber-800',
+    },
+    {
+        value: 'rusak',
+        label: 'Rusak',
+        activeClass: 'border-rose-500 bg-rose-50 text-rose-800',
+    },
+    {
+        value: 'tidak_punya',
+        label: 'Tidak Punya',
+        activeClass: 'border-base-content/50 bg-base-200 text-base-content',
+    },
+];
+
 export default function CheckoutInspection({
     checkout = [],
+    checklists = {},
+    go_building_exempt = false,
 }: {
     checkout?: Row[];
+    checklists?: Record<string, BuildingChecklistTemplate>;
+    go_building_exempt?: boolean;
 }) {
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [confirmComplete, setConfirmComplete] = useState(false);
+    const [validationHint, setValidationHint] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [statusFilter, setStatusFilter] = useState<string>('all');
     const [buildingFilter, setBuildingFilter] = useState<string>('all');
-    const form = useForm({
+
+    const form = useForm<{
+        status: 'selesai';
+        ready_for_checkin: boolean | null;
+        catatan: string;
+        checklist_data: {
+            items: ChecklistItemAnswer[];
+            cleanliness: CleanlinessAnswer[];
+        };
+        findings: GeneralFinding[];
+    }>({
         status: 'selesai',
+        ready_for_checkin: null,
         catatan: '',
-        asset_checks: [] as AssetCheck[],
-        findings: [] as GeneralFinding[],
+        checklist_data: { items: [], cleanliness: [] },
+        findings: [],
     });
+
     const rows: RoomInspectionCard[] = useMemo(
         () =>
             checkout.map((row) => {
@@ -105,18 +165,24 @@ export default function CheckoutInspection({
                 const building =
                     selectedRoom?.lantai?.gedung?.nama_gedung ??
                     'Gedung Belum Ditentukan';
+                const buildingCode = (
+                    selectedRoom?.lantai?.gedung?.kode_gedung ?? 'A'
+                )
+                    .trim()
+                    .toUpperCase();
                 const roomNumber = selectedRoom?.nomor_kamar ?? '-';
+                const names =
+                    row.occupant_names && row.occupant_names.length > 0
+                        ? row.occupant_names.join(', ')
+                        : (row.mahasiswa?.user?.nama ?? '-');
 
                 return {
                     ...row,
-                    mahasiswa_nama: row.mahasiswa?.user?.nama ?? '-',
+                    mahasiswa_nama: names,
+                    building_code: buildingCode,
                     building_name: building,
                     room_number: roomNumber,
-                    lokasi: [
-                        selectedRoom?.lantai?.gedung?.nama_gedung,
-                        selectedRoom?.nomor_kamar &&
-                            `Kamar ${selectedRoom.nomor_kamar}`,
-                    ]
+                    lokasi: [building, roomNumber !== '-' && `Kamar ${roomNumber}`]
                         .filter(Boolean)
                         .join(' · '),
                     status_inspeksi: row.inspection?.status ?? 'menunggu',
@@ -124,21 +190,24 @@ export default function CheckoutInspection({
             }),
         [checkout],
     );
+
     const selected = rows.find((item) => item.id === selectedId) ?? null;
-    const room = selected?.placement?.kamar;
     const done =
         selected?.inspection?.status === 'selesai' ||
         selected?.status === 'selesai';
-    const savedFindings = (selected?.inspection?.findings ?? []).filter(
-        (item) => !item.aset_id,
-    );
+
+    function templateFor(buildingCode: string): BuildingChecklistTemplate {
+        return checklists[buildingCode] ?? checklists.A ?? FALLBACK_TEMPLATE;
+    }
+
+    const activeTemplate = selected
+        ? templateFor(selected.building_code)
+        : FALLBACK_TEMPLATE;
 
     const statusCounts = useMemo(
         () => ({
             all: rows.length,
-            menunggu: rows.filter((r) => r.status_inspeksi === 'menunggu')
-                .length,
-            berlangsung: rows.filter((r) => r.status_inspeksi === 'berlangsung')
+            menunggu: rows.filter((r) => r.status_inspeksi !== 'selesai')
                 .length,
             selesai: rows.filter((r) => r.status_inspeksi === 'selesai').length,
         }),
@@ -156,7 +225,16 @@ export default function CheckoutInspection({
     const filteredRows = useMemo(() => {
         const needle = searchQuery.trim().toLowerCase();
         return rows.filter((row) => {
-            if (statusFilter !== 'all' && row.status_inspeksi !== statusFilter) {
+            if (
+                statusFilter === 'menunggu' &&
+                row.status_inspeksi === 'selesai'
+            ) {
+                return false;
+            }
+            if (
+                statusFilter === 'selesai' &&
+                row.status_inspeksi !== 'selesai'
+            ) {
                 return false;
             }
             if (
@@ -171,8 +249,7 @@ export default function CheckoutInspection({
             return (
                 row.room_number.toLowerCase().includes(needle) ||
                 row.building_name.toLowerCase().includes(needle) ||
-                row.mahasiswa_nama.toLowerCase().includes(needle) ||
-                row.status_inspeksi.toLowerCase().includes(needle)
+                row.mahasiswa_nama.toLowerCase().includes(needle)
             );
         });
     }, [rows, searchQuery, statusFilter, buildingFilter]);
@@ -188,71 +265,134 @@ export default function CheckoutInspection({
     }, [filteredRows]);
 
     function openInspection(row: RoomInspectionCard) {
-        const selectedRoom = row.placement?.kamar;
-        const savedChecks = new Map(
-            (row.inspection?.asset_checks ?? []).map((item) => [
-                item.aset_id,
+        const template = templateFor(row.building_code);
+        const savedItems = new Map(
+            (row.inspection?.checklist_data?.items ?? []).map((item) => [
+                item.key,
                 item,
             ]),
         );
+        const savedClean = new Map(
+            (row.inspection?.checklist_data?.cleanliness ?? []).map((item) => [
+                item.key,
+                item,
+            ]),
+        );
+
         form.clearErrors();
+        setValidationHint(null);
         setConfirmComplete(false);
         form.setData({
             status: 'selesai',
+            ready_for_checkin: row.inspection?.ready_for_checkin ?? null,
             catatan: row.inspection?.catatan ?? '',
-            asset_checks: (selectedRoom?.aset ?? []).map((asset) => {
-                const existing = savedChecks.get(asset.id);
-                return {
-                    aset_id: asset.id,
-                    actual_quantity:
-                        existing?.actual_quantity ?? asset.jumlah ?? 1,
-                    condition: existing?.condition ?? 'baik',
-                    note: existing?.note ?? '',
-                };
-            }),
+            checklist_data: {
+                items: template.items.map((entry) => {
+                    const existing = savedItems.get(entry.key);
+                    return {
+                        key: entry.key,
+                        label: entry.label,
+                        condition: existing?.condition ?? 'lengkap',
+                        missing_qty: existing?.missing_qty ?? null,
+                        note: existing?.note ?? '',
+                    };
+                }),
+                cleanliness: template.cleanliness.map((entry) => {
+                    const existing = savedClean.get(entry.key);
+                    return {
+                        key: entry.key,
+                        label: entry.label,
+                        status: existing?.status ?? 'bersih',
+                        note: existing?.note ?? '',
+                    };
+                }),
+            },
             findings: [],
         });
         setSelectedId(row.id);
     }
 
+    useEffect(() => {
+        if (typeof window === 'undefined' || selectedId !== null) {
+            return;
+        }
+        const targetId = new URLSearchParams(window.location.search).get(
+            'checkout',
+        );
+        if (!targetId) {
+            return;
+        }
+        const match = rows.find((row) => row.id === targetId);
+        if (match) {
+            openInspection(match);
+        }
+    }, [rows.length]);
+
     function closeInspection() {
         setConfirmComplete(false);
+        setValidationHint(null);
         setSelectedId(null);
         form.clearErrors();
     }
 
-    function updateCheck(
+    function updateItem(
         index: number,
-        key: 'actual_quantity' | 'condition' | 'note',
-        value: number | string,
+        patch: Partial<ChecklistItemAnswer>,
     ) {
-        form.setData(
-            'asset_checks',
-            form.data.asset_checks.map((item, position) =>
-                position === index ? { ...item, [key]: value } : item,
+        form.setData('checklist_data', {
+            ...form.data.checklist_data,
+            items: form.data.checklist_data.items.map((item, idx) =>
+                idx === index ? { ...item, ...patch } : item,
             ),
-        );
+        });
     }
 
-    function saveDraft() {
-        if (!selected) {
-            return;
-        }
-
-        form.transform((values) => ({ ...values, status: 'berlangsung' }));
-        form.put(update.url({ checkoutRequest: selected.id }), {
-            preserveScroll: true,
-            onSuccess: closeInspection,
+    function updateCleanliness(
+        index: number,
+        status: CleanlinessAnswer['status'],
+    ) {
+        form.setData('checklist_data', {
+            ...form.data.checklist_data,
+            cleanliness: form.data.checklist_data.cleanliness.map((entry, idx) =>
+                idx === index ? { ...entry, status } : entry,
+            ),
         });
+    }
+
+    function addFindingFromItem(label: string) {
+        form.setData('findings', [
+            ...form.data.findings,
+            {
+                aset_id: null,
+                description: `${label} rusak - `,
+                severity: 'rusak_ringan',
+            },
+        ]);
     }
 
     function submitInspection(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-
+        setValidationHint(null);
         if (!selected) {
             return;
         }
-
+        const missingQtyItem = form.data.checklist_data.items.find(
+            (item) =>
+                item.condition === 'kurang' &&
+                (!item.missing_qty || item.missing_qty < 1),
+        );
+        if (missingQtyItem) {
+            setValidationHint(
+                `Isi jumlah kurang untuk "${missingQtyItem.label ?? missingQtyItem.key}".`,
+            );
+            return;
+        }
+        if (form.data.ready_for_checkin === null) {
+            setValidationHint(
+                'Pilih status "Ready" atau "Tidak Ready" untuk check-in terlebih dahulu.',
+            );
+            return;
+        }
         setConfirmComplete(true);
     }
 
@@ -260,8 +400,26 @@ export default function CheckoutInspection({
         if (!selected) {
             return;
         }
-
-        form.transform((values) => ({ ...values, status: 'selesai' }));
+        form.transform((values) => ({
+            ...values,
+            status: 'selesai',
+            checklist_data: {
+                items: values.checklist_data.items.map((item) => ({
+                    key: item.key,
+                    condition: item.condition,
+                    missing_qty:
+                        item.condition === 'kurang'
+                            ? Number(item.missing_qty ?? 1)
+                            : null,
+                    note: item.note?.trim() || null,
+                })),
+                cleanliness: values.checklist_data.cleanliness.map((entry) => ({
+                    key: entry.key,
+                    status: entry.status,
+                    note: entry.note?.trim() || null,
+                })),
+            },
+        }));
         form.put(update.url({ checkoutRequest: selected.id }), {
             onSuccess: closeInspection,
             onError: () => setConfirmComplete(false),
@@ -272,8 +430,19 @@ export default function CheckoutInspection({
         <div className="space-y-4">
             <PageHeader
                 title="Inspeksi Check-out"
-                subtitle="Pilih kamar yang mengajukan check-out untuk memeriksa kondisi aset. Kerusakan otomatis menjadi tiket teknisi."
+                subtitle="Periksa kelengkapan barang dan kebersihan kamar check-out (khusus Asrama A–H)."
             />
+
+            {go_building_exempt && (
+                <div className="border-info/40 bg-info/10 flex items-start gap-2.5 rounded-2xl border p-4 text-xs sm:text-sm">
+                    <Info className="text-info mt-0.5 size-4 shrink-0" />
+                    <p>
+                        Inspeksi kamar oleh GO hanya berlaku untuk{' '}
+                        <strong>Asrama A sampai H</strong>. Asrama Nakes dan ASN
+                        tidak memerlukan pemeriksaan GO saat check-out.
+                    </p>
+                </div>
+            )}
 
             {/* Compact mobile search + quick status pills */}
             <div className="space-y-2.5">
@@ -307,13 +476,8 @@ export default function CheckoutInspection({
                         },
                         {
                             key: 'menunggu',
-                            label: 'Menunggu',
+                            label: 'Belum Diinspeksi',
                             count: statusCounts.menunggu,
-                        },
-                        {
-                            key: 'berlangsung',
-                            label: 'Berlangsung',
-                            count: statusCounts.berlangsung,
                         },
                         {
                             key: 'selesai',
@@ -396,7 +560,7 @@ export default function CheckoutInspection({
                     </p>
                     <p className="text-base-content/60 mt-1 max-w-xs text-xs">
                         {rows.length === 0
-                            ? 'Kamar yang siap diperiksa akan tampil sebagai kartu kamar di halaman ini.'
+                            ? 'Kamar Asrama A–H yang siap diperiksa akan tampil di halaman ini.'
                             : 'Ubah kata kunci pencarian atau pilih tab status lainnya.'}
                     </p>
                 </div>
@@ -426,17 +590,16 @@ export default function CheckoutInspection({
                                     const isDone =
                                         row.inspection?.status === 'selesai' ||
                                         row.status === 'selesai';
-                                    const isInProgress =
-                                        !isDone &&
-                                        row.status_inspeksi === 'berlangsung';
-                                    const assetCount =
-                                        row.placement?.kamar?.aset?.length ?? 0;
+                                    const isRoomScope = row.scope === 'room';
+                                    const readyFlag =
+                                        row.inspection?.ready_for_checkin;
+                                    const tpl = templateFor(row.building_code);
 
                                     const roomTileTone = isDone
-                                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                                        : isInProgress
-                                          ? 'border-sky-300 bg-sky-50 text-sky-800'
-                                          : 'border-amber-300 bg-amber-50 text-amber-800';
+                                        ? readyFlag === false
+                                            ? 'border-rose-300 bg-rose-50 text-rose-800'
+                                            : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                        : 'border-amber-300 bg-amber-50 text-amber-800';
 
                                     return (
                                         <div
@@ -449,10 +612,10 @@ export default function CheckoutInspection({
                                                         <div
                                                             className={`flex h-12 min-w-12 shrink-0 flex-col items-center justify-center rounded-xl border px-2 text-center ${roomTileTone}`}
                                                         >
-                                                            <span className="text-[9px] font-semibold uppercase leading-none opacity-75">
+                                                            <span className="text-[9px] leading-none font-semibold uppercase opacity-75">
                                                                 Kamar
                                                             </span>
-                                                            <span className="mt-0.5 text-sm font-bold leading-tight">
+                                                            <span className="mt-0.5 text-sm leading-tight font-bold">
                                                                 {
                                                                     row.room_number
                                                                 }
@@ -466,10 +629,17 @@ export default function CheckoutInspection({
                                                                 }
                                                             </p>
                                                             <p className="text-base-content/65 flex items-center gap-1 truncate text-xs">
-                                                                <UserIcon
-                                                                    className="size-3 shrink-0"
-                                                                    aria-hidden="true"
-                                                                />
+                                                                {isRoomScope ? (
+                                                                    <Users
+                                                                        className="size-3 shrink-0"
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                ) : (
+                                                                    <UserIcon
+                                                                        className="size-3 shrink-0"
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                )}
                                                                 <span className="truncate">
                                                                     {
                                                                         row.mahasiswa_nama
@@ -486,36 +656,45 @@ export default function CheckoutInspection({
                                                 </div>
 
                                                 <div className="flex flex-wrap items-center gap-1.5">
-                                                    {row.all_room_occupants_checked_out ? (
-                                                        <Badge color="green">
-                                                            <span className="inline-flex items-center gap-1">
-                                                                <CheckCircle2 className="size-3" />
-                                                                Seluruh penghuni
-                                                                checkout · Siap
-                                                                dicek
-                                                            </span>
+                                                    {isRoomScope ? (
+                                                        <Badge color="blue">
+                                                            Check-Out Sekamar
                                                         </Badge>
                                                     ) : (
+                                                        <Badge color="gray">
+                                                            Check-Out Sendiri
+                                                        </Badge>
+                                                    )}
+                                                    {isDone &&
+                                                        readyFlag === true && (
+                                                            <Badge color="green">
+                                                                Ready Check-in
+                                                            </Badge>
+                                                        )}
+                                                    {isDone &&
+                                                        readyFlag === false && (
+                                                            <Badge color="red">
+                                                                Tidak Ready
+                                                            </Badge>
+                                                        )}
+                                                    {!isDone && (
                                                         <Badge color="yellow">
                                                             <span className="inline-flex items-center gap-1">
                                                                 <Clock className="size-3" />
-                                                                {row.room_pending_checkouts ??
-                                                                    1}
-                                                                /
-                                                                {row.room_active_occupants ??
-                                                                    1}{' '}
-                                                                penghuni
-                                                                checkout
+                                                                {
+                                                                    tpl.items
+                                                                        .length
+                                                                }{' '}
+                                                                barang &middot;{' '}
+                                                                {
+                                                                    tpl
+                                                                        .cleanliness
+                                                                        .length
+                                                                }{' '}
+                                                                kebersihan
                                                             </span>
                                                         </Badge>
                                                     )}
-                                                    <span className="text-base-content/60 inline-flex items-center gap-1 rounded-full bg-base-200 px-2 py-0.5 text-[11px] font-medium">
-                                                        <Package
-                                                            className="size-3"
-                                                            aria-hidden="true"
-                                                        />
-                                                        {assetCount} aset
-                                                    </span>
                                                 </div>
                                             </div>
 
@@ -540,14 +719,6 @@ export default function CheckoutInspection({
                                                         />
                                                         Lihat Hasil Inspeksi
                                                     </>
-                                                ) : isInProgress ? (
-                                                    <>
-                                                        <ClipboardCheck
-                                                            className="size-4"
-                                                            aria-hidden="true"
-                                                        />
-                                                        Lanjut Inspeksi
-                                                    </>
                                                 ) : (
                                                     <>
                                                         <ClipboardCheck
@@ -571,6 +742,7 @@ export default function CheckoutInspection({
                 open={selected !== null}
                 onClose={closeInspection}
                 title={done ? 'Hasil inspeksi kamar' : 'Inspeksi kamar'}
+                width="max-w-lg"
                 footer={
                     !done ? (
                         <div className="flex flex-wrap justify-end gap-2">
@@ -581,14 +753,6 @@ export default function CheckoutInspection({
                                 disabled={form.processing}
                             >
                                 Batal
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                onClick={saveDraft}
-                                disabled={form.processing}
-                            >
-                                Simpan sementara
                             </Button>
                             <Button
                                 type="submit"
@@ -604,219 +768,367 @@ export default function CheckoutInspection({
                 }
             >
                 {selected && (
-                    <div className="space-y-5">
-                        <div className="space-y-1 text-sm">
-                            <p className="font-semibold">
-                                {selected.mahasiswa_nama}
-                            </p>
-                            <p className="text-muted">{selected.lokasi}</p>
-                            <StatusBadge status={selected.status_inspeksi} />
+                    <div className="space-y-4">
+                        <div className="border-base-300 bg-base-200/40 flex flex-wrap items-start justify-between gap-2 rounded-xl border p-3 text-sm">
+                            <div className="min-w-0">
+                                <p className="font-semibold">
+                                    {selected.lokasi}
+                                </p>
+                                <p className="text-muted text-xs">
+                                    {selected.mahasiswa_nama}
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <Badge
+                                    color={
+                                        selected.scope === 'room'
+                                            ? 'blue'
+                                            : 'gray'
+                                    }
+                                >
+                                    {selected.scope === 'room'
+                                        ? 'Sekamar'
+                                        : 'Per Orang'}
+                                </Badge>
+                                <StatusBadge
+                                    status={selected.status_inspeksi}
+                                />
+                            </div>
                         </div>
 
                         {done ? (
-                            <div className="space-y-3">
-                                <p>
-                                    {selected.inspection?.catatan ??
-                                        'Pemeriksaan selesai.'}
-                                </p>
-                                {(selected.inspection?.asset_checks ?? []).map(
-                                    (check) => (
-                                        <div
-                                            key={check.aset_id}
-                                            className="border-base-300 flex flex-wrap justify-between gap-2 border-t pt-3 text-sm"
-                                        >
-                                            <span>{check.name}</span>
-                                            <span>
-                                                Fisik {check.actual_quantity} /
-                                                tercatat{' '}
-                                                {check.expected_quantity}{' '}
-                                                &middot; {check.condition}
-                                            </span>
-                                        </div>
-                                    ),
-                                )}
-                                {savedFindings.length > 0 && (
-                                    <div className="border-base-300 space-y-2 border-t pt-3">
-                                        <p className="text-sm font-semibold">
-                                            Temuan Kerusakan Kamar Tercatat (
-                                            {savedFindings.length})
-                                        </p>
-                                        {savedFindings.map((finding) => (
-                                            <div
-                                                key={finding.id}
-                                                className="border-base-300 bg-base-200/40 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm"
-                                            >
-                                                <span>
-                                                    {finding.description}
-                                                </span>
-                                                <StatusBadge
-                                                    status={finding.severity}
-                                                />
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
+                            <InspectionResultView
+                                inspection={selected.inspection}
+                            />
                         ) : (
                             <form
                                 id="inspection-form"
                                 className="space-y-5"
                                 onSubmit={submitInspection}
                             >
-                                <FormField label="Catatan pemeriksaan">
-                                    <textarea
-                                        required
-                                        className={inputClass}
-                                        value={form.data.catatan}
-                                        onChange={(event) =>
-                                            form.setData(
-                                                'catatan',
-                                                event.target.value,
-                                            )
-                                        }
-                                    />
-                                </FormField>
-
-                                <section className="space-y-3">
-                                    <h3 className="font-medium">
-                                        Hitung aset kamar
-                                    </h3>
-                                    {(room?.aset ?? []).length === 0 && (
-                                        <p className="text-muted text-sm">
-                                            Tidak ada aset yang tercatat di
-                                            kamar ini.
-                                        </p>
-                                    )}
-                                    {(room?.aset ?? []).map((asset, index) => {
-                                        const check =
-                                            form.data.asset_checks[index];
-
-                                        if (!check) {
-                                            return null;
-                                        }
-
-                                        return (
-                                            <div
-                                                key={asset.id}
-                                                className="border-base-300 grid gap-3 border-t pt-3"
-                                            >
-                                                <div>
-                                                    <p className="font-medium">
-                                                        {asset.nama_aset}
-                                                    </p>
-                                                    <p className="text-muted text-sm">
-                                                        {asset.kode_inventaris}{' '}
-                                                        &middot; tercatat{' '}
-                                                        {asset.jumlah ?? 1}
-                                                    </p>
-                                                </div>
-                                                <div className="grid gap-3 sm:grid-cols-2">
-                                                    <FormField label="Jumlah fisik">
+                                {/* Section 1: Pengecekan Barang */}
+                                <section className="space-y-2.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <h3 className="flex items-center gap-1.5 text-sm font-bold">
+                                            <ClipboardCheck className="text-primary size-4" />
+                                            Pengecekan Barang (
+                                            {activeTemplate.label})
+                                        </h3>
+                                        <span className="text-muted text-xs">
+                                            {
+                                                form.data.checklist_data.items
+                                                    .length
+                                            }{' '}
+                                            item
+                                        </span>
+                                    </div>
+                                    <div className="space-y-2.5">
+                                        {form.data.checklist_data.items.map(
+                                            (item, index) => (
+                                                <div
+                                                    key={item.key}
+                                                    className="border-base-300 bg-base-100 space-y-2 rounded-xl border p-3"
+                                                >
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="text-xs font-semibold sm:text-sm">
+                                                            {index + 1}.{' '}
+                                                            {item.label}
+                                                        </span>
+                                                        {item.condition ===
+                                                            'rusak' && (
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-ghost btn-xs text-error gap-1"
+                                                                onClick={() =>
+                                                                    addFindingFromItem(
+                                                                        item.label ??
+                                                                            item.key,
+                                                                    )
+                                                                }
+                                                            >
+                                                                <Plus className="size-3" />
+                                                                Lapor Teknisi
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                                                        {CONDITION_OPTIONS.map(
+                                                            (opt) => {
+                                                                const active =
+                                                                    item.condition ===
+                                                                    opt.value;
+                                                                return (
+                                                                    <button
+                                                                        key={
+                                                                            opt.value
+                                                                        }
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            updateItem(
+                                                                                index,
+                                                                                {
+                                                                                    condition:
+                                                                                        opt.value,
+                                                                                    missing_qty:
+                                                                                        opt.value ===
+                                                                                        'kurang'
+                                                                                            ? (item.missing_qty ??
+                                                                                              1)
+                                                                                            : null,
+                                                                                },
+                                                                            )
+                                                                        }
+                                                                        className={`rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
+                                                                            active
+                                                                                ? opt.activeClass
+                                                                                : 'border-base-300 bg-base-100 text-base-content/70 hover:bg-base-200/60'
+                                                                        }`}
+                                                                    >
+                                                                        {
+                                                                            opt.label
+                                                                        }
+                                                                    </button>
+                                                                );
+                                                            },
+                                                        )}
+                                                    </div>
+                                                    {item.condition ===
+                                                        'kurang' && (
+                                                        <div className="grid gap-2 sm:grid-cols-2">
+                                                            <label className="space-y-1 text-xs">
+                                                                <span className="font-medium">
+                                                                    Jumlah
+                                                                    kurang *
+                                                                </span>
+                                                                <input
+                                                                    type="number"
+                                                                    min={1}
+                                                                    max={100}
+                                                                    required
+                                                                    className={
+                                                                        inputClass
+                                                                    }
+                                                                    value={
+                                                                        item.missing_qty ??
+                                                                        ''
+                                                                    }
+                                                                    onChange={(
+                                                                        e,
+                                                                    ) =>
+                                                                        updateItem(
+                                                                            index,
+                                                                            {
+                                                                                missing_qty:
+                                                                                    e
+                                                                                        .target
+                                                                                        .value ===
+                                                                                    ''
+                                                                                        ? null
+                                                                                        : Number(
+                                                                                              e
+                                                                                                  .target
+                                                                                                  .value,
+                                                                                          ),
+                                                                            },
+                                                                        )
+                                                                    }
+                                                                />
+                                                            </label>
+                                                            <label className="space-y-1 text-xs">
+                                                                <span className="font-medium">
+                                                                    Keterangan
+                                                                    (opsional)
+                                                                </span>
+                                                                <input
+                                                                    type="text"
+                                                                    className={
+                                                                        inputClass
+                                                                    }
+                                                                    placeholder="Contoh: 1 kunci hilang"
+                                                                    value={
+                                                                        item.note ??
+                                                                        ''
+                                                                    }
+                                                                    onChange={(
+                                                                        e,
+                                                                    ) =>
+                                                                        updateItem(
+                                                                            index,
+                                                                            {
+                                                                                note: e
+                                                                                    .target
+                                                                                    .value,
+                                                                            },
+                                                                        )
+                                                                    }
+                                                                />
+                                                            </label>
+                                                        </div>
+                                                    )}
+                                                    {item.condition ===
+                                                        'rusak' && (
                                                         <input
-                                                            required
-                                                            type="number"
-                                                            min={0}
-                                                            max={
-                                                                asset.jumlah ??
-                                                                1
-                                                            }
+                                                            type="text"
                                                             className={
                                                                 inputClass
                                                             }
+                                                            placeholder="Keterangan kerusakan (opsional)"
                                                             value={
-                                                                check.actual_quantity
+                                                                item.note ?? ''
                                                             }
-                                                            onChange={(event) =>
-                                                                updateCheck(
+                                                            onChange={(e) =>
+                                                                updateItem(
                                                                     index,
-                                                                    'actual_quantity',
-                                                                    Number(
-                                                                        event
+                                                                    {
+                                                                        note: e
                                                                             .target
                                                                             .value,
-                                                                    ),
+                                                                    },
                                                                 )
                                                             }
                                                         />
-                                                        <p className="text-muted mt-1 text-xs">
-                                                            Maksimal{' '}
-                                                            {asset.jumlah ?? 1}{' '}
-                                                            unit sesuai catatan.
-                                                        </p>
-                                                    </FormField>
-                                                    <FormField label="Kondisi">
-                                                        <select
-                                                            className={
-                                                                inputClass
-                                                            }
-                                                            value={
-                                                                check.condition
-                                                            }
-                                                            onChange={(event) =>
-                                                                updateCheck(
-                                                                    index,
-                                                                    'condition',
-                                                                    event.target
-                                                                        .value,
-                                                                )
-                                                            }
-                                                        >
-                                                            <option value="baik">
-                                                                Baik
-                                                            </option>
-                                                            <option value="rusak_ringan">
-                                                                Rusak ringan
-                                                            </option>
-                                                            <option value="rusak_berat">
-                                                                Rusak berat
-                                                            </option>
-                                                            <option value="hilang">
-                                                                Hilang
-                                                            </option>
-                                                        </select>
-                                                    </FormField>
+                                                    )}
                                                 </div>
-                                                {(check.actual_quantity <
-                                                    (asset.jumlah ?? 1) ||
-                                                    check.condition !==
-                                                        'baik') && (
-                                                    <FormField label="Catatan temuan">
-                                                        <textarea
-                                                            required
-                                                            className={
-                                                                inputClass
-                                                            }
-                                                            placeholder="Jelaskan kerusakan atau selisih jumlah"
-                                                            value={check.note}
-                                                            onChange={(event) =>
-                                                                updateCheck(
-                                                                    index,
-                                                                    'note',
-                                                                    event.target
-                                                                        .value,
-                                                                )
-                                                            }
-                                                        />
-                                                    </FormField>
-                                                )}
-                                            </div>
-                                        );
-                                    })}
+                                            ),
+                                        )}
+                                    </div>
                                 </section>
 
+                                {/* Section 2: Pengecekan Kebersihan */}
+                                <section className="border-base-200 space-y-2.5 border-t pt-4">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <h3 className="flex items-center gap-1.5 text-sm font-bold">
+                                            <Sparkles className="text-primary size-4" />
+                                            Pengecekan Kebersihan
+                                        </h3>
+                                        <span className="text-muted text-xs">
+                                            {
+                                                form.data.checklist_data.cleanliness.filter(
+                                                    (c) =>
+                                                        c.status === 'bersih',
+                                                ).length
+                                            }
+                                            /
+                                            {
+                                                form.data.checklist_data
+                                                    .cleanliness.length
+                                            }{' '}
+                                            bersih
+                                        </span>
+                                    </div>
+                                    <div className="border-base-300 bg-base-100 divide-base-200 divide-y overflow-hidden rounded-xl border">
+                                        {form.data.checklist_data.cleanliness.map(
+                                            (entry, index) => (
+                                                <div
+                                                    key={entry.key}
+                                                    className="flex items-center justify-between gap-2 px-3 py-2.5"
+                                                >
+                                                    <span className="text-xs font-medium sm:text-sm">
+                                                        {entry.label}
+                                                    </span>
+                                                    <div className="flex shrink-0 items-center gap-1.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                updateCleanliness(
+                                                                    index,
+                                                                    'bersih',
+                                                                )
+                                                            }
+                                                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                                                                entry.status ===
+                                                                'bersih'
+                                                                    ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                                                                    : 'border-base-300 bg-base-100 text-base-content/70'
+                                                            }`}
+                                                        >
+                                                            Bersih
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                updateCleanliness(
+                                                                    index,
+                                                                    'tidak_bersih',
+                                                                )
+                                                            }
+                                                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                                                                entry.status ===
+                                                                'tidak_bersih'
+                                                                    ? 'border-rose-500 bg-rose-50 text-rose-800'
+                                                                    : 'border-base-300 bg-base-100 text-base-content/70'
+                                                            }`}
+                                                        >
+                                                            Tidak Bersih
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ),
+                                        )}
+                                    </div>
+                                </section>
+
+                                {/* Section 3: Ready untuk Check-in? */}
+                                <section className="border-base-200 space-y-2 border-t pt-4">
+                                    <h3 className="text-sm font-bold">
+                                        Ready untuk check-in? *
+                                    </h3>
+                                    <p className="text-muted text-xs">
+                                        Status ini menjadi acuan fasilitator
+                                        saat memperbarui status kamar.
+                                    </p>
+                                    <div className="grid grid-cols-2 gap-2.5">
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                form.setData(
+                                                    'ready_for_checkin',
+                                                    true,
+                                                )
+                                            }
+                                            className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-3 text-sm font-semibold transition ${
+                                                form.data.ready_for_checkin ===
+                                                true
+                                                    ? 'border-emerald-500 bg-emerald-50 text-emerald-800 ring-2 ring-emerald-500/20'
+                                                    : 'border-base-300 bg-base-100 text-base-content/75 hover:bg-base-200/50'
+                                            }`}
+                                        >
+                                            <CheckCircle2 className="size-4" />
+                                            Ready
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                form.setData(
+                                                    'ready_for_checkin',
+                                                    false,
+                                                )
+                                            }
+                                            className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-3 text-sm font-semibold transition ${
+                                                form.data.ready_for_checkin ===
+                                                false
+                                                    ? 'border-rose-500 bg-rose-50 text-rose-800 ring-2 ring-rose-500/20'
+                                                    : 'border-base-300 bg-base-100 text-base-content/75 hover:bg-base-200/50'
+                                            }`}
+                                        >
+                                            <AlertTriangle className="size-4" />
+                                            Tidak Ready
+                                        </button>
+                                    </div>
+                                </section>
+
+                                {/* Section 4: Optional Damage Report to Technician */}
                                 <section className="border-base-200 space-y-3 border-t pt-4">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <div>
-                                            <h3 className="font-semibold">
-                                                Temuan Kerusakan Kamar Lainnya
-                                                (Non-Aset)
+                                            <h3 className="flex items-center gap-1.5 text-sm font-bold">
+                                                <Wrench className="text-primary size-4" />
+                                                Laporan Kerusakan ke Teknisi
+                                                (Opsional)
                                             </h3>
                                             <p className="text-muted text-xs">
-                                                Misal: dinding retak, kunci
-                                                pintu rusak, lampu mati, atau
-                                                keran bocor. Otomatis mengirim
-                                                notifikasi ke Fasilitator &amp;
-                                                Pimpinan.
+                                                Terhubung langsung ke daftar
+                                                Laporan GO pada akun teknisi.
                                             </p>
                                         </div>
                                         <Button
@@ -836,32 +1148,10 @@ export default function CheckoutInspection({
                                             }
                                         >
                                             <Plus className="mr-1 size-3.5" />
-                                            Tambah Kerusakan
+                                            Tambah Laporan
                                         </Button>
                                     </div>
-                                    {savedFindings.length > 0 && (
-                                        <div className="border-base-300 bg-base-200/40 space-y-2 rounded-xl border p-3">
-                                            <p className="text-xs font-semibold">
-                                                Temuan yang sudah tercatat (
-                                                {savedFindings.length})
-                                            </p>
-                                            {savedFindings.map((finding) => (
-                                                <div
-                                                    key={finding.id}
-                                                    className="bg-base-100 border-base-200 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-1.5 text-xs"
-                                                >
-                                                    <span>
-                                                        {finding.description}
-                                                    </span>
-                                                    <StatusBadge
-                                                        status={
-                                                            finding.severity
-                                                        }
-                                                    />
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )}
+
                                     {form.data.findings.map((finding, idx) => (
                                         <div
                                             key={idx}
@@ -949,11 +1239,37 @@ export default function CheckoutInspection({
                                     ))}
                                 </section>
 
+                                {/* Section 5: Optional Note to Facilitator */}
+                                <section className="border-base-200 border-t pt-4">
+                                    <FormField label="Catatan untuk Fasilitator (opsional)">
+                                        <textarea
+                                            className={inputClass}
+                                            placeholder="Tambahkan catatan bila diperlukan untuk fasilitator..."
+                                            value={form.data.catatan}
+                                            onChange={(event) =>
+                                                form.setData(
+                                                    'catatan',
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                    </FormField>
+                                </section>
+
+                                {validationHint && (
+                                    <p
+                                        className="text-error text-xs font-medium"
+                                        role="alert"
+                                    >
+                                        {validationHint}
+                                    </p>
+                                )}
+
                                 {Object.entries(form.errors).map(
                                     ([key, error]) => (
                                         <p
                                             key={key}
-                                            className="text-error text-sm"
+                                            className="text-error text-xs"
                                         >
                                             {String(error)}
                                         </p>
@@ -964,6 +1280,7 @@ export default function CheckoutInspection({
                     </div>
                 )}
             </Drawer>
+
             {confirmComplete && selected && (
                 <ConfirmDialog
                     open={confirmComplete}
@@ -972,13 +1289,13 @@ export default function CheckoutInspection({
                     }
                     onConfirm={confirmFinalize}
                     loading={form.processing}
-                    title="Selesaikan Inspeksi Checkout"
+                    title="Selesaikan Inspeksi Check-out"
                     confirmLabel={
                         form.processing
                             ? 'Menyimpan...'
                             : 'Ya, Selesaikan Inspeksi'
                     }
-                    message={`Tandai inspeksi ${selected.mahasiswa_nama} (${selected.lokasi}) sebagai selesai? Status tidak dapat diubah setelah diselesaikan dan akan diteruskan ke fasilitator.`}
+                    message={`Simpan hasil inspeksi ${selected.lokasi} dengan status "${form.data.ready_for_checkin ? 'Ready' : 'Tidak Ready'}"? Hasil tidak dapat diubah setelah diselesaikan dan akan diteruskan ke fasilitator.`}
                 />
             )}
         </div>

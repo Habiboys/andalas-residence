@@ -17,6 +17,7 @@ import {
     RoomQuickActionModal,
     type RoomGridItem,
 } from '../../components/organisms/RoomGridMap';
+import GoRoomMonitoring from '../go/GoRoomMonitoring';
 
 type Gedung = {
     id: string;
@@ -204,6 +205,10 @@ export default function PemetaanKamar({
 
     const pageHeading =
         role === 'fasilitator' ? 'Monitoring Kamar' : 'Pemetaan Kamar';
+
+    if (role === 'go') {
+        return <GoRoomMonitoring gedung={gedung} />;
+    }
 
     return (
         <div className="space-y-5">

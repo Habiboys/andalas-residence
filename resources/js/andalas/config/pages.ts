@@ -131,8 +131,8 @@ const ORANG_TUA_PAGES: Record<string, string> = {
 
 const GO_PAGES: Record<string, string> = {
     dashboard: 'Dashboard GO',
-    'pemetaan-kamar': 'Pemetaan Kamar',
-    'monitoring-kamar': 'Inspeksi Kamar',
+    'pemetaan-kamar': 'Monitoring Kamar',
+    'monitoring-kamar': 'Monitoring Kamar',
     'checkout-inspection': 'Inspeksi Check-out',
 };
 

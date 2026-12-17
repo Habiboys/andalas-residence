@@ -29,6 +29,7 @@ use App\Notifications\ResidenceWorkflowNotification;
 use App\Services\LandingContentService;
 use App\Services\ResidencePolicyService;
 use App\Services\ResidenceWorkflow;
+use App\Support\GoInspectionChecklist;
 use Database\Seeders\BuildingStaffAccountSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -230,11 +231,16 @@ it('notifies Fasilitator & Pimpinan on GO damage finding, lets Fasilitator check
     Notification::assertSentTo($goF, ResidenceWorkflowNotification::class);
 
     // GO records general (non-asset) damage during inspection -> notifies Fasilitator & Pimpinan
+    $templateF = GoInspectionChecklist::forBuilding('F');
     $this->actingAs($goF)
         ->put(route('andalas.checkout.inspection.update', $checkout), [
             'status' => 'selesai',
+            'ready_for_checkin' => false,
             'catatan' => 'Engsel pintu lepas',
-            'asset_checks' => [],
+            'checklist_data' => [
+                'items' => array_map(fn (array $e): array => ['key' => $e['key'], 'condition' => 'lengkap'], $templateF['items']),
+                'cleanliness' => array_map(fn (array $e): array => ['key' => $e['key'], 'status' => 'bersih'], $templateF['cleanliness']),
+            ],
             'findings' => [
                 ['aset_id' => null, 'description' => 'Engsel pintu kamar rusak parah', 'severity' => 'rusak_berat'],
             ],

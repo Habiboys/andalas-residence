@@ -28,6 +28,7 @@ class CreateDamageReportFromFinding
             Kamar::whereKey($room->id)->lockForUpdate()->firstOrFail();
 
             $existing = LaporanKerusakan::where('kamar_id', $room->id)
+                ->where('source', 'checkout')
                 ->whereNull('fasilitas_umum_id')
                 ->whereIn('status', [
                     LaporanKerusakanStatus::MenungguTriage,

@@ -5,20 +5,22 @@ namespace App\Actions\Checkout;
 use App\Enums\CheckoutRequestStatus;
 use App\Enums\ResidenceEvent;
 use App\Enums\RoomInspectionStatus;
-use App\Models\Aset;
 use App\Models\CheckoutRequest;
+use App\Models\Gedung;
 use App\Models\Kamar;
 use App\Models\PenempatanKamar;
-use App\Services\ResidenceLifecycle;
 use App\Services\RoomReservations;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CompleteCheckout
 {
-    public function handle(CheckoutRequest $checkoutRequest, ?string $officerId = null): CheckoutRequest
+    /**
+     * @param  array{keys_returned?: bool, room_empty?: bool, admin_complete?: bool, room_status?: string|null}  $options
+     */
+    public function handle(CheckoutRequest $checkoutRequest, ?string $officerId = null, array $options = []): CheckoutRequest
     {
-        return DB::transaction(function () use ($checkoutRequest, $officerId): CheckoutRequest {
+        return DB::transaction(function () use ($checkoutRequest, $officerId, $options): CheckoutRequest {
             $request = CheckoutRequest::query()
                 ->with(['inspection.findings', 'mahasiswa'])
                 ->lockForUpdate()
@@ -32,58 +34,109 @@ class CompleteCheckout
                 throw ValidationException::withMessages(['checkout' => 'Pengajuan yang ditolak tidak dapat diselesaikan.']);
             }
 
-            if ($request->inspection?->status !== RoomInspectionStatus::Selesai) {
-                throw ValidationException::withMessages(['checkout' => 'GO harus menyelesaikan pemeriksaan kondisi kamar sebelum fasilitator menyelesaikan checkout.']);
-            }
-
             $placement = PenempatanKamar::query()->with('registration')->lockForUpdate()->findOrFail($request->penempatan_kamar_id);
-            $room = Kamar::query()->lockForUpdate()->findOrFail($placement->kamar_id);
-            $expectedAssetIds = Aset::query()->where('kamar_id', $room->id)->pluck('id')->sort()->values()->all();
-            $checkedAssetIds = collect($request->inspection->asset_checks ?? [])->pluck('aset_id')->sort()->values()->all();
-            if ($expectedAssetIds !== $checkedAssetIds) {
-                throw ValidationException::withMessages(['checkout' => 'Hasil hitung seluruh aset kamar belum lengkap.']);
+            $room = Kamar::query()->with('lantai.gedung')->lockForUpdate()->findOrFail($placement->kamar_id);
+            $building = $room->lantai?->gedung;
+            $requiresGo = $building instanceof Gedung && $building->requiresGoInspection();
+            $isRoomScope = $request->scope === CheckoutRequest::SCOPE_ROOM;
+
+            $targetRequests = ($isRoomScope && filled($request->room_checkout_group_id))
+                ? CheckoutRequest::query()
+                    ->with(['inspection.findings', 'mahasiswa'])
+                    ->where('room_checkout_group_id', $request->room_checkout_group_id)
+                    ->whereNotIn('status', [CheckoutRequestStatus::Selesai, CheckoutRequestStatus::Ditolak])
+                    ->lockForUpdate()
+                    ->get()
+                : collect([$request]);
+
+            if ($targetRequests->isEmpty()) {
+                return $request->fresh(['placement.kamar', 'mahasiswa']);
             }
 
-            if ($placement->status !== 'aktif') {
+            $keysReturned = array_key_exists('keys_returned', $options) ? (bool) $options['keys_returned'] : true;
+            $roomEmpty = array_key_exists('room_empty', $options) ? (bool) $options['room_empty'] : $isRoomScope;
+            $adminComplete = array_key_exists('admin_complete', $options) ? (bool) $options['admin_complete'] : true;
+            $roomStatusChoice = $isRoomScope
+                ? (in_array($options['room_status'] ?? null, ['ready', 'maintenance'], true) ? (string) $options['room_status'] : 'ready')
+                : null;
+
+            $inspectionDone = $targetRequests->contains(
+                fn (CheckoutRequest $item): bool => $item->inspection?->status === RoomInspectionStatus::Selesai
+            );
+            $hasFindings = $targetRequests->contains(
+                fn (CheckoutRequest $item): bool => $item->inspection !== null && $item->inspection->findings->isNotEmpty()
+            );
+
+            $finalizationChecklist = [
+                'keys_returned' => $keysReturned,
+                'room_empty' => $roomEmpty,
+                'admin_complete' => $adminComplete,
+                'room_status_choice' => $roomStatusChoice,
+                'requires_go_inspection' => $requiresGo,
+                'bypassed_go_inspection' => $requiresGo && ! $inspectionDone,
+            ];
+
+            $finalizedAny = false;
+            foreach ($targetRequests as $target) {
+                $targetPlacement = $target->id === $request->id
+                    ? $placement
+                    : PenempatanKamar::query()->with('registration')->lockForUpdate()->find($target->penempatan_kamar_id);
+
+                if ($targetPlacement === null || $targetPlacement->status !== 'aktif') {
+                    if ($target->id === $request->id && $targetRequests->count() === 1) {
+                        throw ValidationException::withMessages(['placement' => 'Penempatan kamar sudah tidak aktif.']);
+                    }
+
+                    continue;
+                }
+
+                $targetPlacement->update(['status' => 'berakhir', 'tanggal_selesai' => now()->toDateString()]);
+                $target->mahasiswa()->update(['status_huni' => 'keluar']);
+                $target->mahasiswa->residenceHistories()->create([
+                    'event' => ResidenceEvent::CheckedOut,
+                    'occurred_at' => now(),
+                ]);
+
+                if ($targetPlacement->registration !== null) {
+                    $targetPlacement->registration->update([
+                        'keys_returned_at' => $keysReturned ? now() : $targetPlacement->registration->keys_returned_at,
+                        'keys_returned_by' => $keysReturned ? $officerId : $targetPlacement->registration->keys_returned_by,
+                        'return_condition' => ($roomStatusChoice === 'maintenance' || $hasFindings) ? 'damaged' : 'ready',
+                        'ended_at' => now(),
+                        'allocation_status' => 'released',
+                    ]);
+                }
+
+                $target->update([
+                    'status' => CheckoutRequestStatus::Selesai,
+                    'disetujui_at' => $target->disetujui_at ?? now(),
+                    'selesai_at' => now(),
+                    'diproses_oleh' => $officerId,
+                    'finalization_checklist' => $finalizationChecklist,
+                ]);
+                $finalizedAny = true;
+            }
+
+            if (! $finalizedAny) {
                 throw ValidationException::withMessages(['placement' => 'Penempatan kamar sudah tidak aktif.']);
             }
 
-            if (app(ResidenceLifecycle::class)->hasDebt($request->mahasiswa)) {
-                throw ValidationException::withMessages(['checkout' => 'Seluruh tagihan pribadi harus lunas sebelum checkout.']);
+            if ($isRoomScope) {
+                if ($roomStatusChoice === 'maintenance') {
+                    $room->update(['status' => 'maintenance']);
+                } else {
+                    $activeOccupants = PenempatanKamar::query()
+                        ->whereBelongsTo($room, 'kamar')
+                        ->where('status', 'aktif')
+                        ->count();
+                    $occupied = $activeOccupants + app(RoomReservations::class)->count($room);
+                    $room->update(['status' => match (true) {
+                        $occupied === 0 => 'kosong',
+                        $occupied >= $room->kapasitas => 'penuh',
+                        default => 'terisi_sebagian',
+                    }]);
+                }
             }
-
-            $hasFindings = $request->inspection->findings->isNotEmpty();
-            $placement->update(['status' => 'berakhir', 'tanggal_selesai' => now()->toDateString()]);
-            $request->mahasiswa()->update(['status_huni' => 'keluar']);
-            $request->mahasiswa->residenceHistories()->create(['event' => ResidenceEvent::CheckedOut, 'occurred_at' => now()]);
-
-            if ($placement->registration !== null) {
-                $placement->registration->update([
-                    'keys_returned_at' => now(),
-                    'keys_returned_by' => $officerId,
-                    'return_condition' => $hasFindings ? 'damaged' : 'ready',
-                    'ended_at' => now(),
-                    'allocation_status' => 'released',
-                ]);
-            }
-
-            $activeOccupants = PenempatanKamar::query()
-                ->whereBelongsTo($room, 'kamar')
-                ->where('status', 'aktif')
-                ->count();
-            $occupied = $activeOccupants + app(RoomReservations::class)->count($room);
-
-            if ($hasFindings) {
-                $room->update(['status' => 'maintenance']);
-            } elseif ($room->status !== 'maintenance') {
-                $room->update(['status' => match (true) {
-                    $occupied === 0 => 'kosong',
-                    $occupied >= $room->kapasitas => 'penuh',
-                    default => 'terisi_sebagian',
-                }]);
-            }
-
-            $request->update(['status' => CheckoutRequestStatus::Selesai, 'selesai_at' => now(), 'diproses_oleh' => $officerId]);
 
             return $request->fresh(['placement.kamar', 'mahasiswa']);
         });

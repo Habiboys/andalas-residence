@@ -100,6 +100,7 @@ type Props = {
     reports: Pagination<Report>;
     daily: Pagination<Progress>;
     summary: Record<string, number>;
+    source_counts?: { all: number; resident: number; checkout: number };
     blocked_count: number;
     technicians: Option[];
     buildings: { id: string; nama_gedung: string }[];
@@ -749,6 +750,9 @@ function ReportSummaryCard({
                         <h2 className="text-sm font-bold break-all">
                             {r.nomor_tiket}
                         </h2>
+                        {r.source === 'checkout' && (
+                            <Badge color="blue">Laporan GO</Badge>
+                        )}
                         {newItems.length > 0 && (
                             <Badge color="orange">
                                 BARU (+{newItems.length})
@@ -866,6 +870,7 @@ export default function Pelaporan(p: Props) {
     const [filtersOpen, setFiltersOpen] = useState(false);
     const filter = useForm({
         status: p.filters.status ?? '',
+        source: p.filters.source ?? '',
         gedung_id: p.filters.gedung_id ?? '',
         technician_id: p.filters.technician_id ?? '',
         date: p.filters.date,
@@ -876,12 +881,20 @@ export default function Pelaporan(p: Props) {
         (p.technicians.length > 0 && p.filters.technician_id ? 1 : 0) +
         (p.filters.date && p.filters.date !== p.today ? 1 : 0);
 
-    const applyStatusFilter = (nextStatus: string) => {
-        filter.setData('status', nextStatus);
+    const applyQuickFilter = (next: { status?: string; source?: string }) => {
+        const nextStatus = next.status ?? filter.data.status;
+        const nextSource = next.source ?? filter.data.source;
+        if (next.status !== undefined) {
+            filter.setData('status', nextStatus);
+        }
+        if (next.source !== undefined) {
+            filter.setData('source', nextSource);
+        }
         router.get(
             '/pelaporan',
             {
                 status: nextStatus || undefined,
+                source: nextSource || undefined,
                 gedung_id: filter.data.gedung_id || undefined,
                 technician_id:
                     p.technicians.length > 0
@@ -969,6 +982,57 @@ export default function Pelaporan(p: Props) {
                     )}
 
                     <div className="space-y-2">
+                        {!p.can_report && (
+                            <div
+                                className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+                                role="group"
+                                aria-label="Filter sumber laporan"
+                            >
+                                {[
+                                    {
+                                        value: '',
+                                        label: 'Semua Laporan',
+                                        count: p.source_counts?.all,
+                                    },
+                                    {
+                                        value: 'resident',
+                                        label: 'Laporan Penghuni',
+                                        count: p.source_counts?.resident,
+                                    },
+                                    {
+                                        value: 'checkout',
+                                        label: 'Laporan GO',
+                                        count: p.source_counts?.checkout,
+                                    },
+                                ].map((src) => {
+                                    const active =
+                                        filter.data.source === src.value;
+                                    return (
+                                        <button
+                                            key={src.value || 'all-src'}
+                                            type="button"
+                                            onClick={() =>
+                                                applyQuickFilter({
+                                                    source: src.value,
+                                                })
+                                            }
+                                            className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                                                active
+                                                    ? 'border-neutral bg-neutral text-neutral-content'
+                                                    : 'border-base-300 bg-base-100 text-base-content/75 hover:bg-base-200'
+                                            }`}
+                                        >
+                                            <span>{src.label}</span>
+                                            {src.count !== undefined && (
+                                                <span className="opacity-75">
+                                                    ({src.count})
+                                                </span>
+                                            )}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
                         <div className="flex items-center gap-2">
                             <div
                                 className="flex flex-1 items-center gap-1.5 overflow-x-auto pb-0.5"
@@ -994,7 +1058,9 @@ export default function Pelaporan(p: Props) {
                                             key={chip.value || 'all'}
                                             type="button"
                                             onClick={() =>
-                                                applyStatusFilter(chip.value)
+                                                applyQuickFilter({
+                                                    status: chip.value,
+                                                })
                                             }
                                             className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
                                                 active

@@ -69,7 +69,7 @@ function checkoutFreeResidenceStudent(array $fixture): void
         'status' => 'aktif',
     ]);
     $checkout = (new CreateCheckoutRequest)->handle($fixture['student']->fresh());
-    $checkout->inspection->update(['status' => RoomInspectionStatus::Selesai]);
+    $checkout->inspection?->update(['status' => RoomInspectionStatus::Selesai]);
     (new CompleteCheckout)->handle($checkout);
 }
 

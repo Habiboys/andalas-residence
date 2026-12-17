@@ -22,6 +22,7 @@ use App\Models\Prodi;
 use App\Models\ResidenceRegistration;
 use App\Models\User;
 use App\Notifications\DocumentReadyNotification;
+use App\Support\GoInspectionChecklist;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
@@ -39,7 +40,7 @@ it('connects account registration payment damage reporting checkout and the mode
     $facilitator = User::factory()->create()->assignRole('fasilitator');
     $technician = User::factory()->create()->assignRole('teknisi');
     $period = Periode::create(['nama_periode' => '2026/2027', 'tanggal_mulai' => '2026-08-01', 'tanggal_selesai' => '2027-07-31', 'status' => 'aktif']);
-    $building = Gedung::create(['kode_gedung' => 'JOURNEY', 'nama_gedung' => 'Gedung Perjalanan']);
+    $building = Gedung::create(['kode_gedung' => 'A', 'nama_gedung' => 'Gedung Perjalanan']);
     FasilitatorWilayah::create(['user_id' => $facilitator->id, 'gedung_id' => $building->id]);
     $floor = Lantai::create(['gedung_id' => $building->id, 'nomor_lantai' => 1, 'nama_lantai' => 'Lantai 1']);
     $room = Kamar::create(['lantai_id' => $floor->id, 'nomor_kamar' => '101', 'kapasitas' => 1, 'status' => 'kosong', 'tipe_kamar' => 'standar', 'tarif_per_periode' => 1500000]);
@@ -56,6 +57,7 @@ it('connects account registration payment damage reporting checkout and the mode
         'faculty_id' => $faculty->id, 'departemen_id' => $department->id, 'prodi_id' => $program->id,
     ])->assertSessionHasNoErrors();
     $resident = User::where('email', 'journey@unand.ac.id')->sole();
+    $resident->forceFill(['email_verified_at' => now()])->save();
     $student = withHousingIdentity($resident->mahasiswaProfil);
     $this->actingAs($resident)->post(route('andalas.registrations.store'), [
         'periode_id' => $period->id, 'is_kipk' => false, 'preferences' => [['kamar_id' => $room->id]],
@@ -100,16 +102,15 @@ it('connects account registration payment damage reporting checkout and the mode
 
     $this->actingAs($resident)->post(route('andalas.checkout.store'), ['alasan' => 'Selesai masa huni'])->assertSessionHasNoErrors();
     $checkout = CheckoutRequest::where('mahasiswa_id', $student->id)->sole();
-    $this->actingAs($facilitator)->post(route('andalas.checkout.complete', $checkout))->assertSessionHasErrors('checkout');
+    $templateA = GoInspectionChecklist::forBuilding('A');
     $this->actingAs($inspector)->put(route('andalas.checkout.inspection.update', $checkout), [
         'status' => 'selesai',
+        'ready_for_checkin' => true,
         'catatan' => 'Kamar diperiksa dan baik',
-        'asset_checks' => [[
-            'aset_id' => $asset->id,
-            'actual_quantity' => 1,
-            'condition' => 'baik',
-            'note' => null,
-        ]],
+        'checklist_data' => [
+            'items' => array_map(fn (array $e): array => ['key' => $e['key'], 'condition' => 'lengkap'], $templateA['items']),
+            'cleanliness' => array_map(fn (array $e): array => ['key' => $e['key'], 'status' => 'bersih'], $templateA['cleanliness']),
+        ],
     ])->assertSessionHasNoErrors();
     $outsideFacilitator = User::factory()->create()->assignRole('fasilitator');
     $this->actingAs($outsideFacilitator)->post(route('residence.keys', $registration), ['keys_received' => 1, 'room_vacated' => 1, 'condition' => 'ready', 'notes' => 'Kunci kembali'])->assertForbidden();

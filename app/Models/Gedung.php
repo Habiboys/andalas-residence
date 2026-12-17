@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\RoomEligibility;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -12,6 +13,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Gedung extends BaseModel
 {
+    /** @var list<string> */
+    public const GO_INSPECTION_CODES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+
     protected static function booted(): void
     {
         static::saving(function (Gedung $building): void {
@@ -26,6 +30,22 @@ class Gedung extends BaseModel
     protected function casts(): array
     {
         return ['photos' => 'array', 'allowed_categories' => 'array', 'room_types' => 'array'];
+    }
+
+    public function requiresGoInspection(): bool
+    {
+        return in_array(strtoupper(trim((string) $this->kode_gedung)), self::GO_INSPECTION_CODES, true);
+    }
+
+    /**
+     * @param  Builder<Gedung>  $query
+     * @return Builder<Gedung>
+     */
+    public function scopeRequiresGoInspection(Builder $query): Builder
+    {
+        $codes = array_merge(self::GO_INSPECTION_CODES, array_map('strtolower', self::GO_INSPECTION_CODES));
+
+        return $query->whereIn('kode_gedung', $codes);
     }
 
     /** @return HasMany<Lantai, $this> */

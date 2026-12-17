@@ -5,6 +5,9 @@ import {
     type RoomGridItem,
 } from '../../components/organisms/RoomGridMap';
 import { Card, PageHeader, StatCard, inputClass } from '../../components/ui';
+import GoRoomMonitoring, {
+    type GoBuildingTree,
+} from '../go/GoRoomMonitoring';
 
 type GedungRow = {
     id?: string;
@@ -20,12 +23,17 @@ type GedungRow = {
 type Props = {
     gedung: GedungRow[];
     can_update_room_status?: boolean;
+    role?: string;
 };
 
 export default function MonitoringKamar({
     gedung = [],
     can_update_room_status = true,
+    role,
 }: Props) {
+    if (role === 'go') {
+        return <GoRoomMonitoring gedung={gedung as GoBuildingTree[]} />;
+    }
     const [selectedGedung, setSelectedGedung] = useState(gedung[0]?.id ?? '');
     const [selectedLantai, setSelectedLantai] = useState('');
     const [selectedStatus, setSelectedStatus] = useState('');
