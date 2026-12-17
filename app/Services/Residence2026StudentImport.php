@@ -102,6 +102,7 @@ class Residence2026StudentImport
                             'status' => $email ? 'aktif' : 'nonaktif',
                             'client_profile_category' => $category,
                         ]);
+                        $user->forceFill(['email_verified_at' => now()])->save();
                         $user->assignRole($role);
                         $result['created']++;
                     } else {

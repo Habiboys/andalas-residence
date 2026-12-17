@@ -63,6 +63,10 @@ Route::middleware('role:superadmin')->group(function () {
         ->name('admin.dev-tools.command');
     Route::post('admin/dev-tools/test-mail', [DevToolsController::class, 'sendTestMail'])
         ->name('admin.dev-tools.test-mail');
+    Route::post('admin/dev-tools/reset-preview', [DevToolsController::class, 'previewReset'])
+        ->name('admin.dev-tools.reset-preview');
+    Route::post('admin/dev-tools/reset-accounts', [DevToolsController::class, 'resetAccounts'])
+        ->name('admin.dev-tools.reset-accounts');
 });
 
 Route::get('admin/master-data', MasterDataPageController::class)

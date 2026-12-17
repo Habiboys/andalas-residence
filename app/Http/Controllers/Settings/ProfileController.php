@@ -193,12 +193,17 @@ class ProfileController extends Controller
             }
 
             $user->fill($userUpdates);
+            $emailChanged = $user->isDirty('email');
 
-            if ($user->isDirty('email')) {
+            if ($emailChanged) {
                 $user->email_verified_at = null;
             }
 
             $user->save();
+
+            if ($emailChanged) {
+                $user->sendEmailVerificationNotification();
+            }
 
             AuditLogService::log($user, 'profile_updated', $student ?? $user, null, Arr::except($validated, ['nik', 'alamat', 'no_hp', 'email_pribadi']));
         });

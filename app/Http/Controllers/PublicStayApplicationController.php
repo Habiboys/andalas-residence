@@ -277,6 +277,7 @@ class PublicStayApplicationController extends Controller
                     'status' => 'aktif',
                     'client_profile_category' => 'non_student',
                 ]);
+                $user->forceFill(['email_verified_at' => now()])->save();
                 $user->assignRole(CreateTemporaryStay::OCCUPANT_ROLE);
                 $student = MahasiswaProfil::create([
                     'user_id' => $user->id,

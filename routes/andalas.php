@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\PricingSettingsController;
 use App\Http\Controllers\AdminUserController;
 use App\Http\Controllers\AsetController;
 use App\Http\Controllers\AttendanceRecapController;
+use App\Http\Controllers\Auth\EmailVerificationCodeController;
 use App\Http\Controllers\CheckoutController;
 use App\Http\Controllers\DamageReportController;
 use App\Http\Controllers\DepartemenController;
@@ -67,6 +68,13 @@ Route::post('/pengajuan-hunian/{token}/bukti-bayar', [PublicStayApplicationContr
 
 // Halaman publik untuk memindai QR pada surat resmi.
 Route::get('/dokumen/verifikasi/{token}', [DocumentVerificationController::class, 'show'])->name('dokumen.verifikasi');
+
+Route::middleware(['auth', 'throttle:15,1'])->group(function (): void {
+    Route::post('/email/verify-code', [EmailVerificationCodeController::class, 'verify'])
+        ->name('verification.verify-code');
+    Route::post('/email/verification-code/resend', [EmailVerificationCodeController::class, 'resend'])
+        ->name('verification.code.resend');
+});
 
 Route::middleware(['auth', 'verified', EnsureResidenceAccountAccess::class])->group(function () {
     Route::get('/pelaporan', [DamageReportController::class, 'index'])->name('damage-reports.index');

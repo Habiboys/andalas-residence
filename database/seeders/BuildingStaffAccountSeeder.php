@@ -71,6 +71,10 @@ class BuildingStaffAccountSeeder extends Seeder
                     ]);
                 }
 
+                if ($user->email_verified_at === null) {
+                    $user->forceFill(['email_verified_at' => now()])->save();
+                }
+
                 if (! $user->hasRole($role)) {
                     $user->assignRole($role);
                 }

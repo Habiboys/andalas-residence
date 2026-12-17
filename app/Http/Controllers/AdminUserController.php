@@ -45,6 +45,7 @@ class AdminUserController extends Controller
                 'no_hp' => $validated['no_hp'] ?? null,
                 'status' => 'aktif',
             ]);
+            $user->forceFill(['email_verified_at' => now()])->save();
             $user->syncRoles([$validated['role']]);
 
             if (in_array($validated['role'], ['fasilitator', 'go'], true) && ! empty($validated['gedung_id'])) {

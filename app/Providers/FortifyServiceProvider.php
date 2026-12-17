@@ -12,6 +12,7 @@ use App\Models\Departemen;
 use App\Models\Faculty;
 use App\Models\Prodi;
 use App\Models\User;
+use App\Services\EmailVerificationCodeService;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -163,9 +164,20 @@ class FortifyServiceProvider extends ServiceProvider
             ]);
         });
 
-        Fortify::verifyEmailView(fn (Request $request) => Inertia::render('auth/verify-email', [
-            'status' => $request->session()->get('status'),
-        ]));
+        Fortify::verifyEmailView(function (Request $request) {
+            $user = $request->user();
+            $service = app(EmailVerificationCodeService::class);
+            $retryAfter = $user !== null ? $service->cooldownRemainingSeconds($user) : 0;
+
+            return Inertia::render('auth/verify-email', [
+                'status' => $request->session()->get('status'),
+                'email' => $user?->email ?? '',
+                'codeTtlMinutes' => $service->ttlMinutes(),
+                'resendCooldownSeconds' => $service->cooldownSeconds(),
+                'resendRetryAfter' => $retryAfter,
+                'maxAttempts' => $service->maxAttempts(),
+            ]);
+        });
 
     }
 

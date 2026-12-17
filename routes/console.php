@@ -21,3 +21,11 @@ Artisan::command('damage-reports:retry-notifications', function (): void {
     DB::table('damage_report_notifications')->where('status', 'pending')->orderBy('created_at')->limit(100)->pluck('id')->each(fn ($id) => SendDamageReportNotification::dispatch($id));
 })->purpose('Retry durable damage report completion notifications');
 Schedule::command('damage-reports:retry-notifications')->everyMinute()->withoutOverlapping();
+
+Schedule::command('billing:send-payment-reminders')
+    ->hourly()
+    ->between('07:00', '21:00')
+    ->timezone((string) config('residence.timezone', 'Asia/Jakarta'))
+    ->withoutOverlapping(30)
+    ->onOneServer()
+    ->runInBackground();

@@ -121,6 +121,9 @@ class ResidenceScenarioSeeder extends Seeder
                 'password' => 'password', 'email_verified_at' => now(), 'no_hp' => '080000000000', 'gender' => 'laki_laki', 'status' => 'aktif',
                 'client_profile_category' => $role === 'orang_tua' ? 'parent' : null,
             ]);
+            if ($user->email_verified_at === null) {
+                $user->forceFill(['email_verified_at' => now()])->save();
+            }
             if ($user->wasRecentlyCreated) {
                 $user->assignRole($role);
             }
@@ -193,6 +196,9 @@ class ResidenceScenarioSeeder extends Seeder
                 'password' => 'password', 'email_verified_at' => now(), 'no_hp' => '080000000000', 'gender' => $building->gender_peruntukan === 'perempuan' ? 'perempuan' : 'laki_laki',
                 'status' => 'aktif',
             ]);
+            if ($user->email_verified_at === null) {
+                $user->forceFill(['email_verified_at' => now()])->save();
+            }
             if ($user->wasRecentlyCreated) {
                 $user->assignRole('fasilitator');
             }
@@ -260,6 +266,7 @@ class ResidenceScenarioSeeder extends Seeder
             'password' => 'password', 'email_verified_at' => now(), 'no_hp' => '080000'.sprintf('%06d', $index),
             'gender' => $buildingCode === 'W' ? 'perempuan' : 'laki_laki', 'status' => 'aktif', 'client_profile_category' => $category,
         ]);
+        $user->forceFill(['email_verified_at' => now()])->save();
         $user->assignRole('mahasiswa');
         $student = Models\MahasiswaProfil::create([
             'user_id' => $user->id, 'prodi_id' => $category === 'non_student' ? null : Models\Prodi::orderBy('name')->get()->get($index % 3)->id,

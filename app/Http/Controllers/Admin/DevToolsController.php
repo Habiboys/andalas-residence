@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Dev\ResetResidentAccounts;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\RolePageController;
+use App\Http\Requests\Admin\ResetAccountsRequest;
+use App\Models\User;
 use App\Services\AuditLogService;
 use Database\Seeders\BuildingStaffAccountSeeder;
 use Database\Seeders\DocumentSystemSeeder;
@@ -244,16 +247,55 @@ class DevToolsController extends Controller
                 'group' => 'Dokumen',
                 'description' => 'Render ulang berkas PDF tagihan/kwitansi dengan template terbaru.',
             ],
+            'billing_send_reminders' => [
+                'command' => 'billing:send-payment-reminders',
+                'parameters' => [],
+                'label' => 'php artisan billing:send-payment-reminders',
+                'group' => 'Tagihan & Notifikasi',
+                'description' => 'Kirim pengingat email pembayaran/pelunasan asrama bagi penghuni yang mencapai tenggat (H-3, H-1, H-0, H+1, H+3, H+7) dan belum membayar.',
+            ],
         ];
     }
 
-    public function index(Request $request): Response
+    public function index(Request $request, ResetResidentAccounts $resetAction): Response
     {
         abort_unless($request->user()->hasRole('superadmin'), 403);
 
         $migrations = $this->migrationSummary();
         $defaultMailer = (string) config('mail.default', 'log');
         $smtpConfig = config('mail.mailers.smtp', []);
+        $resetAllowed = ! app()->isProduction();
+        $resetCandidates = [];
+        $resetSummary = ['total_residents' => 0, 'uat_residents' => 0];
+
+        if ($resetAllowed) {
+            $baseQuery = $resetAction->eligibleUsersQuery();
+            $resetSummary = [
+                'total_residents' => (clone $baseQuery)->count(),
+                'uat_residents' => (clone $baseQuery)->whereRaw('LOWER(email) LIKE ?', ['uat.%'])->count(),
+            ];
+            $resetCandidates = (clone $baseQuery)
+                ->with(['mahasiswaProfil' => static function ($query): void {
+                    $query->select(['id', 'user_id', 'status_huni'])
+                        ->withCount(['residenceRegistrations', 'tagihan', 'pembayaran']);
+                }])
+                ->orderByRaw('CASE WHEN LOWER(email) LIKE ? THEN 0 ELSE 1 END', ['uat.%'])
+                ->orderBy('email')
+                ->limit(500)
+                ->get(['id', 'nama', 'email', 'nim_nip', 'status', 'email_verified_at'])
+                ->map(static fn (User $candidate): array => [
+                    'id' => (string) $candidate->id,
+                    'nama' => (string) $candidate->nama,
+                    'email' => (string) $candidate->email,
+                    'nim_nip' => $candidate->nim_nip,
+                    'is_uat' => ResetResidentAccounts::isUatEmail((string) $candidate->email),
+                    'status_huni' => $candidate->mahasiswaProfil?->status_huni ?? 'calon',
+                    'registrations_count' => (int) ($candidate->mahasiswaProfil?->residence_registrations_count ?? 0),
+                    'invoices_count' => (int) ($candidate->mahasiswaProfil?->tagihan_count ?? 0),
+                    'payments_count' => (int) ($candidate->mahasiswaProfil?->pembayaran_count ?? 0),
+                ])
+                ->all();
+        }
 
         return Inertia::render('admin/dev-tools', [
             'role' => 'superadmin',
@@ -302,6 +344,10 @@ class DevToolsController extends Controller
                 ->values()
                 ->all(),
             'lastResult' => $request->session()->get('dev_tools_result'),
+            'resetAllowed' => $resetAllowed,
+            'resetSummary' => $resetSummary,
+            'resetCandidates' => $resetCandidates,
+            'resetPreview' => $resetAllowed ? $request->session()->get('dev_tools_reset_preview') : null,
         ]);
     }
 
@@ -485,6 +531,104 @@ class DevToolsController extends Controller
                 'message' => $success
                     ? 'Permintaan kirim email uji coba selesai diproses.'
                     : 'Gagal mengirim email uji coba. Lihat detail error pada konsol.',
+            ]);
+    }
+
+    public function previewReset(Request $request, ResetResidentAccounts $resetAction): RedirectResponse
+    {
+        abort_unless($request->user()->hasRole('superadmin') && ! app()->isProduction(), 403);
+
+        $validated = $request->validate([
+            'scope' => ['required', Rule::in(['selected', 'uat', 'all_residents'])],
+            'user_ids' => ['nullable', 'array'],
+            'user_ids.*' => ['required', 'uuid'],
+            'delete_accounts' => ['sometimes', 'boolean'],
+            'clear_attendance_sessions' => ['sometimes', 'boolean'],
+        ]);
+
+        $preview = $resetAction->preview(
+            scope: (string) $validated['scope'],
+            userIds: array_values(array_map('strval', $validated['user_ids'] ?? [])),
+            deleteAccounts: (bool) ($validated['delete_accounts'] ?? false),
+            clearAttendanceSessions: (bool) ($validated['clear_attendance_sessions'] ?? false),
+        );
+
+        return redirect()
+            ->route('admin.dev-tools')
+            ->with('dev_tools_reset_preview', $preview);
+    }
+
+    public function resetAccounts(ResetAccountsRequest $request, ResetResidentAccounts $resetAction): RedirectResponse
+    {
+        $validated = $request->validated();
+        $scope = (string) $validated['scope'];
+        $userIds = array_values(array_map('strval', $validated['user_ids'] ?? []));
+        $deleteAccounts = (bool) ($validated['delete_accounts'] ?? false);
+        $clearSessions = (bool) ($validated['clear_attendance_sessions'] ?? false);
+        $reseed = (string) ($validated['reseed'] ?? 'none');
+
+        $startedAt = microtime(true);
+        $success = true;
+        $outputLines = [];
+
+        try {
+            $result = $resetAction->handle($scope, $userIds, $deleteAccounts, $clearSessions);
+            $outputLines[] = "Scope: {$scope}";
+            $outputLines[] = "Akun diproses: {$result['users_reset']}".($result['users_deleted'] > 0 ? " ({$result['users_deleted']} akun dihapus permanen)" : ' (akun & profil dipertahankan)');
+            $outputLines[] = "Status kamar diperbarui: {$result['rooms_recalculated']} kamar (status maintenance tetap aman)";
+            $outputLines[] = "Berkas upload dibersihkan: {$result['files_deleted']} berkas";
+
+            if ($result['deleted_counts'] !== []) {
+                $outputLines[] = '';
+                $outputLines[] = 'Rincian baris dihapus:';
+                foreach ($result['deleted_counts'] as $table => $count) {
+                    $outputLines[] = "  - {$table}: {$count}";
+                }
+            } else {
+                $outputLines[] = 'Tidak ada record transaksi yang perlu dihapus.';
+            }
+
+            if ($reseed === 'registration') {
+                Artisan::call('db:seed', ['--class' => ResidenceRegistrationUatSeeder::class, '--force' => true]);
+                $outputLines[] = '';
+                $outputLines[] = 'Seeder ulang: ResidenceRegistrationUatSeeder selesai dijalankan.';
+            } elseif ($reseed === 'full') {
+                Artisan::call('db:seed', ['--class' => FullBusinessUatSeeder::class, '--force' => true]);
+                $outputLines[] = '';
+                $outputLines[] = 'Seeder ulang: FullBusinessUatSeeder selesai dijalankan.';
+            }
+
+            AuditLogService::log($request->user(), 'dev_tools_accounts_reset', $request->user(), null, [
+                'scope' => $scope,
+                'users_reset' => $result['users_reset'],
+                'users_deleted' => $result['users_deleted'],
+                'rooms_recalculated' => $result['rooms_recalculated'],
+                'files_deleted' => $result['files_deleted'],
+                'reseed' => $reseed,
+                'deleted_counts' => $result['deleted_counts'],
+            ], $request);
+        } catch (Throwable $exception) {
+            $success = false;
+            $outputLines[] = 'Gagal mereset akun: '.$exception->getMessage();
+        }
+
+        $totalMs = (int) round((microtime(true) - $startedAt) * 1000);
+        $summary = [
+            'title' => 'Reset Data Akun UAT / Penghuni ('.$scope.')',
+            'success' => $success,
+            'duration_ms' => $totalMs,
+            'executed_at' => now()->timezone(config('residence.timezone', 'Asia/Jakarta'))->format('d M Y H:i:s').' WIB',
+            'output' => implode("\n", $outputLines),
+        ];
+
+        return redirect()
+            ->route('admin.dev-tools')
+            ->with('dev_tools_result', $summary)
+            ->with('toast', [
+                'type' => $success ? 'success' : 'error',
+                'message' => $success
+                    ? 'Reset data akun selesai. Master gedung, tarif, dan konten web tetap aman.'
+                    : 'Reset data akun gagal. Lihat detail error pada konsol.',
             ]);
     }
 

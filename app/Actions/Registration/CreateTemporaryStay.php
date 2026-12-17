@@ -129,6 +129,7 @@ class CreateTemporaryStay
                     'password' => Str::password(32), 'gender' => $data['gender'],
                     'status' => 'aktif', 'client_profile_category' => $data['client_profile_category'],
                 ]);
+                $user->forceFill(['email_verified_at' => now()])->save();
                 $user->assignRole(($data['stay_kind'] ?? '') === 'regular' ? 'mahasiswa' : self::OCCUPANT_ROLE);
                 $student = MahasiswaProfil::create([
                     'user_id' => $user->id, 'barcode_code' => 'BC-'.Str::uuid(), 'status_huni' => 'calon',

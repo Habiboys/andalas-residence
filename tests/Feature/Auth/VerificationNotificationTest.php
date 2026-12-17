@@ -1,7 +1,8 @@
 <?php
 
 use App\Models\User;
-use Illuminate\Auth\Notifications\VerifyEmail;
+use App\Notifications\EmailVerificationCodeNotification;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Fortify\Features;
 
@@ -18,7 +19,10 @@ test('sends verification notification', function () {
         ->post(route('verification.send'))
         ->assertRedirect('/');
 
-    Notification::assertSentTo($user, VerifyEmail::class);
+    Notification::assertSentOnDemand(
+        EmailVerificationCodeNotification::class,
+        fn (EmailVerificationCodeNotification $notification, array $channels, AnonymousNotifiable $notifiable): bool => $notifiable->routes['mail'] === $user->email,
+    );
 });
 
 test('does not send verification notification if email is verified', function () {

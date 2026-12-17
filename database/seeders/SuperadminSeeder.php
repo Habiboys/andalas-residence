@@ -18,6 +18,9 @@ class SuperadminSeeder extends Seeder
             'nim_nip' => 'SA-LEGACY', 'nama' => 'Super Admin', 'password' => 'password',
             'status' => 'aktif', 'email_verified_at' => now(),
         ]);
+        if ($user->email_verified_at === null) {
+            $user->forceFill(['email_verified_at' => now()])->save();
+        }
         if ($user->wasRecentlyCreated) {
             $user->assignRole('superadmin');
         }

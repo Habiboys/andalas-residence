@@ -15,6 +15,11 @@ import {
 import { useMemo, useState } from 'react';
 import DevToolsController from '@/actions/App/Http/Controllers/Admin/DevToolsController';
 import { Button, ConfirmDialog, inputClass } from '@/andalas/components/ui';
+import ResetAccountsSection, {
+    type ResetCandidate,
+    type ResetPreview,
+    type ResetSummary,
+} from './dev-tools/ResetAccountsSection';
 
 type SystemInfo = {
     app_env: string;
@@ -74,6 +79,10 @@ type Props = {
     seeders: SeederItem[];
     commands: CommandItem[];
     lastResult?: ExecutionResult | null;
+    resetAllowed?: boolean;
+    resetSummary?: ResetSummary;
+    resetCandidates?: ResetCandidate[];
+    resetPreview?: ResetPreview | null;
 };
 
 export default function DevTools({
@@ -83,6 +92,10 @@ export default function DevTools({
     seeders,
     commands,
     lastResult,
+    resetAllowed = false,
+    resetSummary = { total_residents: 0, uat_residents: 0 },
+    resetCandidates = [],
+    resetPreview = null,
 }: Props) {
     const [selectedSeeders, setSelectedSeeders] = useState<string[]>(() =>
         seeders.filter((s) => s.updated_recently).map((s) => s.key),
@@ -575,6 +588,15 @@ export default function DevTools({
                     ))}
                 </div>
             </section>
+
+            <ResetAccountsSection
+                appEnv={system.app_env}
+                resetAllowed={resetAllowed}
+                summary={resetSummary}
+                candidates={resetCandidates}
+                preview={resetPreview}
+                disabled={isBusy}
+            />
 
             <ConfirmDialog
                 open={pendingConfirm !== null}

@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Enums\ClientProfileCategory;
+use App\Services\EmailVerificationCodeService;
 use Database\Factories\UserFactory;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -33,7 +35,7 @@ use Spatie\Permission\Traits\HasRoles;
  */
 #[Fillable(['nim_nip', 'nama', 'email', 'password', 'no_hp', 'gender', 'status', 'client_profile_category', 'foto_profil', 'inactive_reason'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
-class User extends Authenticatable
+class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, HasRoles, Notifiable;
@@ -45,6 +47,11 @@ class User extends Authenticatable
     protected $keyType = 'string';
 
     public $incrementing = false;
+
+    public function sendEmailVerificationNotification(): void
+    {
+        app(EmailVerificationCodeService::class)->issueAndSend($this, enforceCooldown: true);
+    }
 
     public function hasPendingNim(): bool
     {
