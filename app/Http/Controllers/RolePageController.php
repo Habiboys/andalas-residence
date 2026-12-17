@@ -346,6 +346,7 @@ class RolePageController extends Controller
                     'mahasiswa.user',
                     'mahasiswa.prodi',
                     'jadwalCicilan',
+                    'pembayaran:id,tagihan_id,status,nominal,termin_ke',
                     'dokumen',
                     'registration.reservedRoom.lantai.gedung',
                     'registration.placement.kamar.lantai.gedung',
@@ -1197,6 +1198,7 @@ class RolePageController extends Controller
         $heldIds = app(RoomReservations::class)->held()->where('student_profile_id', $student?->id)->pluck('id')->all();
         $canInvite = $student && ! app(ResidenceLifecycle::class)->isKipk($student);
         $workflow = app(ResidenceWorkflow::class);
+        $whatsappGroupUrls = ResidencePolicyService::whatsappGroupUrlsByCategory();
         foreach ($registrations as $registration) {
             $registration->setAttribute('can_invite', $canInvite && ! $registration->is_kipk && $registration->billing_basis === 'group' && $registration->rate_unit !== 'day' && ! $registration->ended_at && $registration->periode?->status === 'aktif'
                 && ($rooms->contains('id', $registration->reserved_room_id ?? $registration->placement?->kamar_id) || $registration->reserved_room_id !== null)
@@ -1206,6 +1208,7 @@ class RolePageController extends Controller
             $registration->setAttribute('can_submit', true);
             $registration->setAttribute('can_cancel', $workflow->canStudentCancel($registration, $request->user()));
             $registration->setAttribute('payment_unlocked', $workflow->paymentUnlocked($registration));
+            $registration->setAttribute('whatsapp_group_url', ResidencePolicyService::resolveWhatsappGroupUrl($registration->policy, $whatsappGroupUrls));
             $registration->setAttribute('amendments', DB::table('residence_amendments')->where(function ($q) use ($registration): void {
                 $q->where('subject_id', $registration->id)->orWhereJsonContains('after->registration_ids', $registration->id);
                 if ($registration->room_contract_id) {

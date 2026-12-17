@@ -276,6 +276,24 @@ export default function Profile({
                     <form
                         onSubmit={(event) => {
                             event.preventDefault();
+                            form.transform((data) => {
+                                const payload: Record<string, unknown> = {
+                                    ...data,
+                                };
+                                if (!canEditNim) {
+                                    delete payload.nim_nip;
+                                }
+                                if (academicLocked) {
+                                    delete payload.gender;
+                                    delete payload.prodi_id;
+                                    delete payload.is_external_campus;
+                                    delete payload.is_international;
+                                    delete payload.external_campus_name;
+                                    delete payload.external_program_name;
+                                    delete payload.angkatan;
+                                }
+                                return payload as typeof data;
+                            });
                             form.patch(ProfileController.update.url(), {
                                 preserveScroll: true,
                                 onSuccess: () => setEditing(false),
@@ -283,6 +301,25 @@ export default function Profile({
                         }}
                         className="space-y-6"
                     >
+                        {Object.values(form.errors).filter(Boolean).length >
+                            0 && (
+                            <div
+                                role="alert"
+                                className="alert alert-error block space-y-1 py-2.5 text-xs"
+                            >
+                                <p className="font-semibold">
+                                    Gagal menyimpan perubahan profil. Periksa
+                                    kembali data berikut:
+                                </p>
+                                <ul className="list-disc space-y-0.5 pl-4">
+                                    {Object.entries(form.errors).map(
+                                        ([field, message]) => (
+                                            <li key={field}>{message}</li>
+                                        ),
+                                    )}
+                                </ul>
+                            </div>
+                        )}
                         {hasStudentProfile && academicLocked && (
                             <p
                                 role="status"
@@ -352,11 +389,23 @@ export default function Profile({
                                     </ProfileFieldRow>
                                 ) : (
                                     <ReadonlyRow
-                                        label="NIM / NIP / Nomor identitas"
+                                        label={
+                                            editableProfile?.is_asn
+                                                ? 'NIP / Nomor identitas'
+                                                : 'NIM / Nomor identitas'
+                                        }
                                         value={
                                             identityFields[
+                                                'NIM / Nomor identitas'
+                                            ] ??
+                                            identityFields[
+                                                'NIP / Nomor identitas'
+                                            ] ??
+                                            identityFields[
                                                 'NIM / NIP / Nomor identitas'
-                                            ]
+                                            ] ??
+                                            (editableProfile?.nim_nip ||
+                                                undefined)
                                         }
                                     />
                                 )}

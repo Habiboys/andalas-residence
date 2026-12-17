@@ -13,6 +13,27 @@ class ProfileUpdateRequest extends FormRequest
 {
     use ProfileValidationRules;
 
+    protected function prepareForValidation(): void
+    {
+        $user = $this->user();
+        if (! $user) {
+            return;
+        }
+
+        if (! $user->hasPendingNim() && $this->has('nim_nip')) {
+            $submittedNim = trim((string) ($this->input('nim_nip') ?? ''));
+            $currentNim = trim((string) ($user->nim_nip ?? ''));
+            if ($submittedNim === $currentNim || $submittedNim === '') {
+                $this->request->remove('nim_nip');
+                $this->query->remove('nim_nip');
+                if ($this->isJson()) {
+                    $this->json()->remove('nim_nip');
+                }
+                $this->offsetUnset('nim_nip');
+            }
+        }
+    }
+
     /**
      * Get the validation rules that apply to the request.
      *

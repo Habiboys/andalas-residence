@@ -104,24 +104,38 @@ class PembayaranController extends Controller
         DB::transaction(function () use ($request, $validated, $mhs): void {
             $invoice = Tagihan::query()->lockForUpdate()->whereKey($validated['tagihan_id'])->firstOrFail();
             $remaining = (float) $invoice->total - (float) $invoice->total_dibayar;
-            if (Pembayaran::where('tagihan_id', $invoice->id)->where('status', 'menunggu_verifikasi')->exists() || in_array($invoice->status, [TagihanStatus::Batal, TagihanStatus::Lunas], true)
-                || (float) $validated['nominal'] > $remaining || (float) $validated['nominal'] <= 0) {
-                throw ValidationException::withMessages(['nominal' => 'Nominal harus sesuai sisa tagihan yang belum lunas.']);
+            $pendingTotal = (float) Pembayaran::where('tagihan_id', $invoice->id)
+                ->where('status', 'menunggu_verifikasi')
+                ->sum('nominal');
+            $unsubmittedRemaining = max(0.0, $remaining - $pendingTotal);
+            if (in_array($invoice->status, [TagihanStatus::Batal, TagihanStatus::Lunas], true)
+                || $unsubmittedRemaining <= 0.005
+                || (float) $validated['nominal'] > $unsubmittedRemaining + 0.005
+                || (float) $validated['nominal'] <= 0) {
+                throw ValidationException::withMessages(['nominal' => 'Nominal harus sesuai sisa tagihan yang belum lunas atau belum diajukan.']);
             }
             $scheduled = $invoice->jadwalCicilan()->where('status', '!=', 'diganti')->orderBy('termin_ke')->get();
-            $nextDue = $remaining;
+            $covered = (float) $invoice->total_dibayar + $pendingTotal;
+            $nextDue = $unsubmittedRemaining;
+            $nextTermNumber = null;
             $cumulative = 0.0;
             foreach ($scheduled as $term) {
                 $cumulative += (float) $term->jumlah;
-                if ($cumulative > (float) $invoice->total_dibayar + 0.005) {
-                    $nextDue = $cumulative - (float) $invoice->total_dibayar;
+                if ($cumulative > $covered + 0.005) {
+                    $nextDue = min($unsubmittedRemaining, $cumulative - $covered);
+                    $nextTermNumber = (int) $term->termin_ke;
                     break;
                 }
             }
-            $nextDue = $invoice->amount_due_now !== null && (float) $invoice->amount_due_now > 0
-                ? min($remaining, (float) $invoice->amount_due_now)
-                : $nextDue;
-            if (abs((float) $validated['nominal'] - $nextDue) > 0.005) {
+            if ($covered <= 0.005 && $invoice->amount_due_now !== null && (float) $invoice->amount_due_now > 0) {
+                $nextDue = min($unsubmittedRemaining, (float) $invoice->amount_due_now);
+            }
+            $submittedNominal = (float) $validated['nominal'];
+            if ($scheduled->isNotEmpty()) {
+                if ($submittedNominal < $nextDue - 0.005) {
+                    throw ValidationException::withMessages(['nominal' => 'Nominal pembayaran minimal sesuai tagihan termin saat ini.']);
+                }
+            } elseif (abs($submittedNominal - $nextDue) > 0.005) {
                 throw ValidationException::withMessages(['nominal' => 'Bayar sesuai tagihan atau ajukan jadwal cicilan kepada admin layanan.']);
             }
 
@@ -133,7 +147,7 @@ class PembayaranController extends Controller
                 if ($registration->workflow_version === 2 && ! app(ResidenceWorkflow::class)->paymentUnlocked($registration)) {
                     throw ValidationException::withMessages(['tagihan_id' => 'Unggah seluruh berkas wajib pendaftaran dan tetapkan skema pembiayaan terlebih dahulu sebelum melakukan pembayaran.']);
                 }
-                if (! $registration->completed_at && $registration->reservation_expires_at?->isPast()) {
+                if (! $registration->completed_at && $covered <= 0.005 && $registration->reservation_expires_at?->isPast()) {
                     throw ValidationException::withMessages(['tagihan_id' => 'Reservasi sudah kedaluwarsa. Silakan mendaftar kembali.']);
                 }
             }
@@ -165,7 +179,7 @@ class PembayaranController extends Controller
                 'tagihan_id' => $invoice->id,
                 'jenis_pembayaran' => $validated['jenis_pembayaran'],
                 'nominal' => $validated['nominal'],
-                'termin_ke' => $validated['termin_ke'] ?? 1,
+                'termin_ke' => $validated['termin_ke'] ?? $nextTermNumber ?? 1,
                 'metode_pembayaran' => $validated['metode_pembayaran'] ?? 'transfer_bank',
                 'payment_bank_account_id' => $targetAccount?->id,
                 'rekening_tujuan' => $rekeningTujuan,

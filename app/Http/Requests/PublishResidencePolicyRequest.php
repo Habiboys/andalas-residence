@@ -33,6 +33,7 @@ class PublishResidencePolicyRequest extends FormRequest
                     'day_basis' => 'nights',
                     'monthly_allowed' => true,
                     'registration_deadline' => null,
+                    'whatsapp_group_url' => null,
                 ],
             ]);
 
@@ -41,6 +42,12 @@ class PublishResidencePolicyRequest extends FormRequest
 
         if (is_array($this->input('settings'))) {
             $settings = $this->input('settings');
+            if (array_key_exists('whatsapp_group_url', $settings)) {
+                $rawUrl = is_string($settings['whatsapp_group_url'])
+                    ? trim($settings['whatsapp_group_url'])
+                    : '';
+                $settings['whatsapp_group_url'] = $rawUrl !== '' ? $rawUrl : null;
+            }
             $effectiveAlwaysOpen = ResidencePolicyService::isAlwaysOpenCategory($category)
                 || filter_var($settings['always_open'] ?? false, FILTER_VALIDATE_BOOLEAN);
             if ($effectiveAlwaysOpen) {
@@ -73,7 +80,7 @@ class PublishResidencePolicyRequest extends FormRequest
     {
         return [
             'category' => ['required', Rule::in(ResidencePolicyService::CATEGORIES)],
-            'settings' => ['required', 'array:open,always_open,documents,agreement_clauses,building_ids,month_days,day_basis,monthly_allowed,registration_deadline'],
+            'settings' => ['required', 'array:open,always_open,documents,agreement_clauses,building_ids,month_days,day_basis,monthly_allowed,registration_deadline,whatsapp_group_url'],
             'settings.open' => ['required', 'boolean'],
             'settings.always_open' => ['sometimes', 'boolean'],
             'settings.documents' => ['present', 'array'],
@@ -86,6 +93,7 @@ class PublishResidencePolicyRequest extends FormRequest
             'settings.day_basis' => ['required', 'in:nights,inclusive_days'],
             'settings.monthly_allowed' => ['required', 'boolean'],
             'settings.registration_deadline' => ['nullable', 'date'],
+            'settings.whatsapp_group_url' => ['nullable', 'url', 'max:500'],
         ];
     }
 

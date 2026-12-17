@@ -120,7 +120,8 @@ class ResidenceWorkflowController extends Controller
             })
             ->when($categoryFilter !== '', fn ($q) => $q->whereHas('policy', fn ($p) => $p->where('category', $categoryFilter)));
         $page = $filteredRegistrations->latest()->paginate(30)->withQueryString();
-        $page->getCollection()->transform(fn (ResidenceRegistration $r): ResidenceRegistration => $this->decorateRegistration($r, $user));
+        $whatsappGroupUrls = ResidencePolicyService::whatsappGroupUrlsByCategory();
+        $page->getCollection()->transform(fn (ResidenceRegistration $r): ResidenceRegistration => $this->decorateRegistration($r, $user, $whatsappGroupUrls));
 
         return Inertia::render($studentView ? 'mahasiswa/registration-status' : 'admin/residence-workflow', [
             'role' => $user->getRoleNames()->first(), 'page' => $studentView ? 'registration' : ($section === 'registrations' ? 'residence-workflow' : 'residence-workflow/'.$section), 'initialUser' => app(RolePageController::class)->userPayload($request),
@@ -240,7 +241,8 @@ class ResidenceWorkflowController extends Controller
         ]);
     }
 
-    public function decorateRegistration(ResidenceRegistration $r, User $user): ResidenceRegistration
+    /** @param array<string, string|null>|null $whatsappGroupUrls */
+    public function decorateRegistration(ResidenceRegistration $r, User $user, ?array $whatsappGroupUrls = null): ResidenceRegistration
     {
         $workflow = app(ResidenceWorkflow::class);
         $r->loadMissing('cashRefunds.officer:id,nama');
@@ -249,6 +251,7 @@ class ResidenceWorkflowController extends Controller
         $r->setAttribute('can_submit', ResidenceWorkflowAccess::manager($user) || $r->studentProfile->user_id === $user->id);
         $r->setAttribute('can_cancel', $workflow->canStudentCancel($r, $user));
         $r->setAttribute('payment_unlocked', $workflow->paymentUnlocked($r));
+        $r->setAttribute('whatsapp_group_url', ResidencePolicyService::resolveWhatsappGroupUrl($r->policy, $whatsappGroupUrls));
         $r->setAttribute('has_pending_group_invitations', $workflow->hasPendingGroupInvitations($r));
         $r->setAttribute('checkout_request', $r->penempatan_kamar_id ? CheckoutRequest::with('inspection')->where('penempatan_kamar_id', $r->penempatan_kamar_id)->where('status', '!=', 'ditolak')->latest()->first() : null);
         if (ResidenceWorkflowAccess::manager($user) && $r->room_contract_id) {
@@ -520,6 +523,11 @@ class ResidenceWorkflowController extends Controller
                 && isset($settings['registration_deadline'])
                 && is_string($settings['registration_deadline'])
                 ? $service->parseDeadline($settings['registration_deadline'])?->timezone(config('residence.timezone', 'Asia/Jakarta'))->toIso8601String()
+                : null;
+            $settings['whatsapp_group_url'] = isset($settings['whatsapp_group_url'])
+                && is_string($settings['whatsapp_group_url'])
+                && trim($settings['whatsapp_group_url']) !== ''
+                ? trim($settings['whatsapp_group_url'])
                 : null;
             $settings['rates'] = $settings['open'] ? $service->snapshotRates($category, $settings['building_ids']) : [];
             $policy = ResidencePolicy::create(['category' => $request->validated('category'), 'version' => $version, 'settings' => $settings, 'published_at' => now(), 'created_by' => $request->user()->id]);
@@ -1192,12 +1200,21 @@ class ResidenceWorkflowController extends Controller
             $newTotal = max(0.0, $periodTotal - (float) $invoice->sponsor_total);
             $alreadyPaid = (float) $invoice->total_dibayar;
             $storedInitialAmount = $periodAmount;
+            $firstPeriodDue = $schedule[0]['jatuh_tempo'] ?? null;
             $invoice->update([
                 'subtotal' => $periodTotal,
                 'total' => $newTotal,
                 'amount_due_now' => max(0.0, $periodAmount - $alreadyPaid),
+                'jatuh_tempo' => $firstPeriodDue ?? $invoice->jatuh_tempo,
                 'status' => $alreadyPaid >= $newTotal ? 'lunas' : ($alreadyPaid > 0 ? 'sebagian' : 'terbit'),
             ]);
+            if (! $r->completed_at && $firstPeriodDue !== null && $r->allocation_status === 'held') {
+                $tz = config('residence.timezone', 'Asia/Jakarta');
+                $appTz = config('app.timezone', 'UTC');
+                $r->update([
+                    'reservation_expires_at' => Carbon::parse($firstPeriodDue.' 23:59:59', $tz)->timezone($appTz),
+                ]);
+            }
             $r->decisions()->where('id', '!=', $decision->id)->whereIn('status', ['pending', 'approved'])->update(['status' => 'superseded']);
         } elseif ($data['status'] === 'approved' && $decision->kind !== 'transfer_permission') {
             $usesRemainingBalance = $offlineApproval || ! empty($decision->terms['amendment_id']);
@@ -1324,15 +1341,21 @@ class ResidenceWorkflowController extends Controller
             }
 
             $storedInitialAmount = (float) $data['initial_amount'] + $alreadyPaid;
+            $firstScheduledDue = $schedule[0]['jatuh_tempo'] ?? null;
             $invoice->update([
                 'amount_due_now' => (float) $data['initial_amount'],
-                'jatuh_tempo' => ($decision->kind === 'defer' || (float) $data['initial_amount'] <= 0) && isset($schedule[0]['jatuh_tempo'])
-                    ? $schedule[0]['jatuh_tempo']
-                    : $invoice->jatuh_tempo,
+                'jatuh_tempo' => $firstScheduledDue ?? $invoice->jatuh_tempo,
                 'status' => (float) $invoice->total_dibayar >= (float) $invoice->total
                     ? 'lunas'
                     : ((float) $invoice->total_dibayar > 0 ? 'sebagian' : 'terbit'),
             ]);
+            if (! $r->completed_at && $firstScheduledDue !== null && $r->allocation_status === 'held') {
+                $tz = config('residence.timezone', 'Asia/Jakarta');
+                $appTz = config('app.timezone', 'UTC');
+                $r->update([
+                    'reservation_expires_at' => Carbon::parse($firstScheduledDue.' 23:59:59', $tz)->timezone($appTz),
+                ]);
+            }
             if ($offlineApproval) {
                 $r->decisions()->where('id', '!=', $decision->id)->whereIn('status', ['pending', 'approved'])->update(['status' => 'superseded']);
             } else {

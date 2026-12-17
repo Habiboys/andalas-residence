@@ -118,7 +118,7 @@ function computeNextInstallment(
     let cumulative = 0;
     for (const term of active) {
         cumulative += Number(term.jumlah);
-        if (cumulative > totalPaid) {
+        if (cumulative > totalPaid + 0.005) {
             return {
                 term,
                 amountDue: Math.max(cumulative - totalPaid, 0),
@@ -149,19 +149,33 @@ export default function TagihanDetail({
     const totalPaid = Number(invoice.total_dibayar);
     const remaining = Math.max(total - totalPaid, 0);
 
+    const pendingPayments = payments.filter(
+        (payment) => payment.status === 'menunggu_verifikasi',
+    );
+    const pendingPayment = pendingPayments[0];
+    const totalPending = pendingPayments.reduce(
+        (sum, payment) => sum + Number(payment.nominal),
+        0,
+    );
+    const effectiveCovered = totalPaid + totalPending;
+    const unsubmittedRemaining = Math.max(total - effectiveCovered, 0);
+
     const installments = invoice.jadwal_cicilan ?? [];
     const { term: nextTerm, amountDue: nextTermDue } = computeNextInstallment(
         installments,
         totalPaid,
     );
+    const { term: nextUnsubmittedTerm, amountDue: nextUnsubmittedDue } =
+        computeNextInstallment(installments, effectiveCovered);
     const dueNow = nextTerm ? Math.min(remaining, nextTermDue) : remaining;
+    const dueForUpload = nextUnsubmittedTerm
+        ? Math.min(unsubmittedRemaining, nextUnsubmittedDue)
+        : unsubmittedRemaining;
 
-    const pendingPayment = payments.find(
-        (payment) => payment.status === 'menunggu_verifikasi',
-    );
-    const latestRejected = !pendingPayment
-        ? payments.find((payment) => payment.status === 'ditolak')
-        : undefined;
+    const latestRejected =
+        pendingPayments.length === 0
+            ? payments.find((payment) => payment.status === 'ditolak')
+            : undefined;
 
     const isSettled = invoice.status === 'lunas' || remaining <= 0;
     const isCancelled =
@@ -170,15 +184,74 @@ export default function TagihanDetail({
         ? Boolean(registration.payment_unlocked)
         : true;
     const canUploadProof =
-        paymentUnlocked && !pendingPayment && !isSettled && !isCancelled;
+        paymentUnlocked &&
+        !isSettled &&
+        !isCancelled &&
+        unsubmittedRemaining > 0.005;
+    const headerStatus =
+        !isSettled && !isCancelled && pendingPayments.length > 0
+            ? 'menunggu_verifikasi'
+            : invoice.status;
+
+    const pendingTerminNumbers = new Set(
+        pendingPayments
+            .map((payment) => payment.termin_ke)
+            .filter(
+                (value): value is number =>
+                    typeof value === 'number' && value > 0,
+            ),
+    );
+    const installmentEffectiveStatus = new Map<string, string>();
+    let paidCursor = totalPaid;
+    let pendingCursor = totalPending;
+    for (const term of [...installments].sort(
+        (a, b) => a.termin_ke - b.termin_ke,
+    )) {
+        if (term.status === 'diganti') {
+            installmentEffectiveStatus.set(term.id, term.status);
+            continue;
+        }
+        const termAmount = Number(term.jumlah);
+        if (term.status === 'lunas') {
+            paidCursor = Math.max(0, paidCursor - termAmount);
+            installmentEffectiveStatus.set(term.id, 'lunas');
+            continue;
+        }
+        if (paidCursor >= termAmount - 0.005 && termAmount > 0) {
+            paidCursor = Math.max(0, paidCursor - termAmount);
+            installmentEffectiveStatus.set(term.id, 'lunas');
+        } else if (
+            paidCursor + pendingCursor >= termAmount - 0.005 &&
+            termAmount > 0
+        ) {
+            const neededFromPending = Math.max(0, termAmount - paidCursor);
+            paidCursor = 0;
+            pendingCursor = Math.max(0, pendingCursor - neededFromPending);
+            installmentEffectiveStatus.set(term.id, 'menunggu_verifikasi');
+        } else {
+            paidCursor = 0;
+            if (
+                pendingCursor > 0.005 ||
+                pendingTerminNumbers.has(term.termin_ke)
+            ) {
+                pendingCursor = 0;
+                installmentEffectiveStatus.set(term.id, 'menunggu_verifikasi');
+            } else {
+                installmentEffectiveStatus.set(term.id, term.status);
+            }
+        }
+    }
 
     const resolvedRegUrl = registrationUrl ?? registrationRoute.url();
     const resolvedInvoicesUrl = invoicesUrl ?? tagihanListRoute.url();
 
     const room =
         registration?.placement?.kamar ?? registration?.reserved_room ?? null;
-    const deadlineTarget =
-        registration?.reservation_expires_at ?? invoice.jatuh_tempo ?? null;
+    const deadlineTarget = nextUnsubmittedTerm
+        ? nextUnsubmittedTerm.jatuh_tempo.slice(0, 10)
+        : (registration?.reservation_expires_at ??
+          invoice.jatuh_tempo?.slice(0, 10) ??
+          null);
 
     return (
         <div className="space-y-6">
@@ -204,7 +277,7 @@ export default function TagihanDetail({
             <PageHeader
                 title={`Detail Pembayaran · ${invoice.nomor}`}
                 subtitle="Periksa rincian tagihan, rekening tujuan transfer resmi asrama, dan status verifikasi pembayaran."
-                actions={<StatusBadge status={invoice.status} />}
+                actions={<StatusBadge status={headerStatus} />}
             />
 
             {isCancelled ? (
@@ -244,7 +317,7 @@ export default function TagihanDetail({
                     </div>
                 </div>
             ) : pendingPayment ? (
-                <div className="border-base-300 border-l-warning bg-base-100 rounded-2xl border border-l-4 p-5">
+                <div className="border-base-300 border-l-warning bg-base-100 space-y-3 rounded-2xl border border-l-4 p-5">
                     <div className="flex flex-wrap items-start justify-between gap-4">
                         <div className="flex items-start gap-3">
                             <Clock className="text-warning mt-0.5 size-6 shrink-0" />
@@ -254,57 +327,140 @@ export default function TagihanDetail({
                                         Menunggu Verifikasi Pengelola
                                     </h2>
                                     <StatusBadge status="menunggu_verifikasi" />
+                                    {pendingPayments.length > 1 && (
+                                        <span className="badge badge-ghost badge-xs">
+                                            {pendingPayments.length} bukti
+                                            menunggu
+                                        </span>
+                                    )}
                                 </div>
-                                <p className="text-base-content/75 text-sm">
-                                    Bukti transfer sebesar{' '}
-                                    <strong className="tabular-nums">
-                                        {formatRupiah(
-                                            Number(pendingPayment.nominal),
+                                {pendingPayments.length === 1 ? (
+                                    <>
+                                        <p className="text-base-content/75 text-sm">
+                                            Bukti transfer sebesar{' '}
+                                            <strong className="tabular-nums">
+                                                {formatRupiah(
+                                                    Number(
+                                                        pendingPayment.nominal,
+                                                    ),
+                                                )}
+                                            </strong>{' '}
+                                            ({pendingPayment.kode_transaksi})
+                                            telah diterima sistem. Pengelola
+                                            asrama sedang mencocokkan mutasi
+                                            rekening.
+                                        </p>
+                                        {pendingPayment.rekening_tujuan && (
+                                            <p className="text-base-content/70 text-xs">
+                                                Rekening tujuan:{' '}
+                                                {pendingPayment.rekening_tujuan}
+                                            </p>
                                         )}
-                                    </strong>{' '}
-                                    ({pendingPayment.kode_transaksi}) telah
-                                    diterima sistem. Pengelola asrama sedang
-                                    mencocokkan mutasi rekening.
-                                </p>
-                                {pendingPayment.rekening_tujuan && (
-                                    <p className="text-base-content/70 text-xs">
-                                        Rekening tujuan:{' '}
-                                        {pendingPayment.rekening_tujuan}
-                                    </p>
-                                )}
-                                {(pendingPayment.nama_bank ||
-                                    pendingPayment.nomor_rekening_pengirim ||
-                                    pendingPayment.atas_nama_pengirim) && (
-                                    <p className="text-base-content/70 text-xs">
-                                        Pengirim:{' '}
-                                        {pendingPayment.nama_bank || '-'}{' '}
-                                        {pendingPayment.nomor_rekening_pengirim
-                                            ? `· ${pendingPayment.nomor_rekening_pengirim}`
-                                            : ''}
-                                        {pendingPayment.atas_nama_pengirim
-                                            ? ` a.n. ${pendingPayment.atas_nama_pengirim}`
-                                            : ''}
-                                    </p>
-                                )}
-                                {(pendingPayment.tanggal_bayar ||
-                                    pendingPayment.created_at) && (
-                                    <p className="text-base-content/70 text-xs">
-                                        Waktu transfer:{' '}
-                                        {formatDateTime(
-                                            pendingPayment.tanggal_bayar ??
-                                                pendingPayment.created_at,
+                                        {(pendingPayment.nama_bank ||
+                                            pendingPayment.nomor_rekening_pengirim ||
+                                            pendingPayment.atas_nama_pengirim) && (
+                                            <p className="text-base-content/70 text-xs">
+                                                Pengirim:{' '}
+                                                {pendingPayment.nama_bank ||
+                                                    '-'}{' '}
+                                                {pendingPayment.nomor_rekening_pengirim
+                                                    ? `· ${pendingPayment.nomor_rekening_pengirim}`
+                                                    : ''}
+                                                {pendingPayment.atas_nama_pengirim
+                                                    ? ` a.n. ${pendingPayment.atas_nama_pengirim}`
+                                                    : ''}
+                                            </p>
                                         )}
+                                        {(pendingPayment.tanggal_bayar ||
+                                            pendingPayment.created_at) && (
+                                            <p className="text-base-content/70 text-xs">
+                                                Waktu transfer:{' '}
+                                                {formatDateTime(
+                                                    pendingPayment.tanggal_bayar ??
+                                                        pendingPayment.created_at,
+                                                )}
+                                            </p>
+                                        )}
+                                    </>
+                                ) : (
+                                    <div className="space-y-1.5">
+                                        <p className="text-base-content/75 text-sm">
+                                            Sebanyak{' '}
+                                            <strong>
+                                                {pendingPayments.length} bukti
+                                                transfer
+                                            </strong>{' '}
+                                            dengan total{' '}
+                                            <strong className="tabular-nums">
+                                                {formatRupiah(totalPending)}
+                                            </strong>{' '}
+                                            telah diterima sistem dan sedang
+                                            diverifikasi oleh pengelola asrama.
+                                        </p>
+                                        <ul className="space-y-1 text-xs">
+                                            {pendingPayments.map((item) => (
+                                                <li
+                                                    key={item.id}
+                                                    className="bg-base-200/50 border-base-300 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5"
+                                                >
+                                                    <span>
+                                                        <span className="font-mono">
+                                                            {
+                                                                item.kode_transaksi
+                                                            }
+                                                        </span>
+                                                        {item.termin_ke
+                                                            ? ` · Termin ${item.termin_ke}`
+                                                            : ''}{' '}
+                                                        ·{' '}
+                                                        <strong className="tabular-nums">
+                                                            {formatRupiah(
+                                                                Number(
+                                                                    item.nominal,
+                                                                ),
+                                                            )}
+                                                        </strong>
+                                                    </span>
+                                                    <a
+                                                        href={pembayaranBukti.url(
+                                                            item.id,
+                                                        )}
+                                                        className="link link-primary inline-flex items-center gap-1 font-medium"
+                                                    >
+                                                        <Download className="size-3" />
+                                                        Unduh
+                                                    </a>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                )}
+                                {canUploadProof && (
+                                    <p className="text-base-content/80 pt-1 text-xs">
+                                        Masih terdapat sisa tagihan yang belum
+                                        diajukan sebesar{' '}
+                                        <strong className="tabular-nums">
+                                            {formatRupiah(unsubmittedRemaining)}
+                                        </strong>
+                                        {nextUnsubmittedTerm
+                                            ? ` (berikutnya Termin ${nextUnsubmittedTerm.termin_ke} sebesar ${formatRupiah(dueForUpload)} · jatuh tempo ${formatDate(nextUnsubmittedTerm.jatuh_tempo)})`
+                                            : ''}
+                                        . Anda dapat langsung mengunggah bukti
+                                        pembayaran lanjutan pada formulir di
+                                        bawah.
                                     </p>
                                 )}
                             </div>
                         </div>
-                        <a
-                            href={pembayaranBukti.url(pendingPayment.id)}
-                            className="btn btn-outline btn-sm shrink-0 gap-1.5"
-                        >
-                            <Download className="size-4" />
-                            Unduh Bukti Transfer
-                        </a>
+                        {pendingPayments.length === 1 && (
+                            <a
+                                href={pembayaranBukti.url(pendingPayment.id)}
+                                className="btn btn-outline btn-sm shrink-0 gap-1.5"
+                            >
+                                <Download className="size-4" />
+                                Unduh Bukti Transfer
+                            </a>
+                        )}
                     </div>
                 </div>
             ) : !paymentUnlocked && registration ? (
@@ -383,7 +539,11 @@ export default function TagihanDetail({
                             </div>
                             <ReservationCountdown
                                 targetIso={deadlineTarget}
-                                label="Batas waktu pembayaran"
+                                label={
+                                    nextUnsubmittedTerm
+                                        ? `Batas waktu pembayaran Termin ${nextUnsubmittedTerm.termin_ke}`
+                                        : 'Batas waktu pembayaran'
+                                }
                             />
                         </div>
                     </div>
@@ -411,17 +571,33 @@ export default function TagihanDetail({
 
                     {canUploadProof && (
                         <Card className="space-y-4 p-5">
-                            <h2 className="text-base font-semibold">
-                                Unggah Bukti Pembayaran
-                            </h2>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h2 className="text-base font-semibold">
+                                    {nextUnsubmittedTerm
+                                        ? `Unggah Bukti Pembayaran · Termin ${nextUnsubmittedTerm.termin_ke}`
+                                        : pendingPayments.length > 0
+                                          ? 'Unggah Bukti Pelunasan Sisa Tagihan'
+                                          : 'Unggah Bukti Pembayaran'}
+                                </h2>
+                                {pendingPayments.length > 0 && (
+                                    <span className="badge badge-primary badge-outline badge-sm">
+                                        Sisa belum diajukan:{' '}
+                                        {formatRupiah(unsubmittedRemaining)}
+                                    </span>
+                                )}
+                            </div>
                             <PaymentProofForm
-                                key={invoice.id}
+                                key={`${invoice.id}-${nextUnsubmittedTerm?.termin_ke ?? 'full'}-${unsubmittedRemaining}`}
                                 tagihanId={invoice.id}
-                                totalRemaining={remaining}
-                                dueAmount={dueNow || remaining}
-                                terminKe={nextTerm?.termin_ke ?? null}
+                                totalRemaining={unsubmittedRemaining}
+                                dueAmount={dueForUpload || unsubmittedRemaining}
+                                terminKe={
+                                    nextUnsubmittedTerm?.termin_ke ?? null
+                                }
                                 jenisPembayaran={
-                                    nextTerm ? 'cicilan' : 'sewa_asrama'
+                                    nextUnsubmittedTerm
+                                        ? 'cicilan'
+                                        : 'sewa_asrama'
                                 }
                                 paymentAccounts={payment_accounts}
                             />
@@ -514,7 +690,11 @@ export default function TagihanDetail({
                                                     </td>
                                                     <td>
                                                         <StatusBadge
-                                                            status={term.status}
+                                                            status={
+                                                                installmentEffectiveStatus.get(
+                                                                    term.id,
+                                                                ) ?? term.status
+                                                            }
                                                         />
                                                     </td>
                                                 </tr>
@@ -572,18 +752,46 @@ export default function TagihanDetail({
                                     {formatRupiah(totalPaid)}
                                 </dd>
                             </div>
+                            {totalPending > 0.005 && (
+                                <div className="flex items-center justify-between py-2.5">
+                                    <dt className="text-base-content/70">
+                                        Menunggu Verifikasi
+                                    </dt>
+                                    <dd className="text-warning font-semibold tabular-nums">
+                                        {formatRupiah(totalPending)}
+                                    </dd>
+                                </div>
+                            )}
                             <div className="flex items-center justify-between py-2.5">
                                 <dt className="font-semibold">Sisa Tagihan</dt>
                                 <dd className="text-primary text-base font-bold tabular-nums">
                                     {formatRupiah(remaining)}
                                 </dd>
                             </div>
-                            {invoice.jatuh_tempo && (
+                            {totalPending > 0.005 && (
                                 <div className="flex items-center justify-between py-2.5">
                                     <dt className="text-base-content/70">
-                                        Jatuh Tempo
+                                        Sisa Belum Diajukan
                                     </dt>
-                                    <dd>{formatDate(invoice.jatuh_tempo)}</dd>
+                                    <dd className="font-semibold tabular-nums">
+                                        {formatRupiah(unsubmittedRemaining)}
+                                    </dd>
+                                </div>
+                            )}
+                            {(nextUnsubmittedTerm?.jatuh_tempo ??
+                                invoice.jatuh_tempo) && (
+                                <div className="flex items-center justify-between py-2.5">
+                                    <dt className="text-base-content/70">
+                                        {nextUnsubmittedTerm
+                                            ? `Jatuh Tempo Termin ${nextUnsubmittedTerm.termin_ke}`
+                                            : 'Jatuh Tempo'}
+                                    </dt>
+                                    <dd>
+                                        {formatDate(
+                                            nextUnsubmittedTerm?.jatuh_tempo ??
+                                                invoice.jatuh_tempo,
+                                        )}
+                                    </dd>
                                 </div>
                             )}
                         </dl>
@@ -645,9 +853,14 @@ export default function TagihanDetail({
                                                 </div>
                                             </div>
                                             <StatusBadge
-                                                status={mapPaymentStatus(
-                                                    payment.status,
-                                                )}
+                                                status={
+                                                    payment.status ===
+                                                    'menunggu_verifikasi'
+                                                        ? 'menunggu_verifikasi'
+                                                        : mapPaymentStatus(
+                                                              payment.status,
+                                                          )
+                                                }
                                             />
                                         </div>
                                         <div className="text-base-content/70 mt-1.5 space-y-0.5 text-xs">

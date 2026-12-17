@@ -173,3 +173,57 @@ it('shows pending verification status and hides duplicate upload when proof is a
     expect(html).toContain('0987654321');
     expect(html).not.toContain('Kirim Bukti Pembayaran');
 });
+
+it('shows Menunggu verifikasi status on partial pending installment and still renders upload form for Termin 2', () => {
+    const html = renderToStaticMarkup(
+        <TagihanDetail
+            invoice={{
+                ...baseInvoice,
+                total: 7500000,
+                total_dibayar: 0,
+                status: 'terbit',
+                jatuh_tempo: '2026-12-16',
+                jadwal_cicilan: [
+                    {
+                        id: 'term-1',
+                        termin_ke: 1,
+                        jatuh_tempo: '2026-12-16T00:00:00.000000Z',
+                        jumlah: 1000000,
+                        status: 'belum_bayar',
+                    },
+                    {
+                        id: 'term-2',
+                        termin_ke: 2,
+                        jatuh_tempo: '2026-12-31T00:00:00.000000Z',
+                        jumlah: 6500000,
+                        status: 'belum_bayar',
+                    },
+                ],
+            }}
+            payment_accounts={sampleAccounts}
+            payments={[
+                {
+                    id: 'pay-t1',
+                    kode_transaksi: 'PAY-TERM-1',
+                    nominal: 1000000,
+                    termin_ke: 1,
+                    status: 'menunggu_verifikasi',
+                },
+            ]}
+            registration={{
+                id: 'reg-1',
+                status: 'submitted',
+                payment_unlocked: true,
+            }}
+        />,
+    );
+
+    expect(html).toContain('Menunggu verifikasi');
+    expect(html).not.toContain('Menunggu pembayaran');
+    expect(html).toContain('Menunggu Verifikasi');
+    expect(html).toContain('Sisa Belum Diajukan');
+    expect(html).toContain('Unggah Bukti Pembayaran · Termin 2');
+    expect(html).toContain('value="6500000"');
+    expect(html).toContain('Kirim Bukti Pembayaran');
+    expect(html).not.toContain('>Menunggu<');
+});

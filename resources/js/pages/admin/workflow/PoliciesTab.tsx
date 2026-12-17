@@ -12,7 +12,9 @@ import {
     Calendar,
     Check,
     CheckCircle2,
+    ExternalLink,
     FileText,
+    MessageCircle,
     Plus,
     RotateCcw,
     ShieldCheck,
@@ -168,6 +170,7 @@ export default function PoliciesTab({
             registration_deadline: effectiveAlwaysOpen
                 ? ''
                 : (existing?.registration_deadline ?? ''),
+            whatsapp_group_url: existing?.whatsapp_group_url ?? '',
         };
     }
 
@@ -271,6 +274,11 @@ export default function PoliciesTab({
     );
     const templateKinds = docExempt ? [] : Array.from(new Set(selectedDocs));
 
+    const trimmedWhatsappUrl = (
+        form.data.settings.whatsapp_group_url ?? ''
+    ).trim();
+    const hasValidWhatsappUrl = /^https?:\/\/.+/i.test(trimmedWhatsappUrl);
+
     const wizardSteps = [
         {
             number: 1,
@@ -292,6 +300,12 @@ export default function PoliciesTab({
         },
         {
             number: 4,
+            title: 'Grup Pendaftaran',
+            subtitle: trimmedWhatsappUrl ? 'Tautan WA diatur' : 'Opsional · belum diisi',
+            icon: MessageCircle,
+        },
+        {
+            number: 5,
             title: 'Konfirmasi & Buka',
             subtitle: 'Review & publikasikan',
             icon: ShieldCheck,
@@ -472,6 +486,8 @@ export default function PoliciesTab({
                     registration_deadline: catAlwaysOpen
                         ? null
                         : settings.registration_deadline?.trim() || null,
+                    whatsapp_group_url:
+                        settings.whatsapp_group_url?.trim() || null,
                 },
             };
         });
@@ -507,7 +523,7 @@ export default function PoliciesTab({
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <p className="text-primary text-xs font-bold tracking-wider uppercase">
-                            Alur Pengaturan Pendaftaran (4 Tahap Berurutan)
+                            Alur Pengaturan Pendaftaran (5 Tahap Berurutan)
                         </p>
                         <p className="text-base-content/70 text-xs">
                             Kategori aktif:{' '}
@@ -543,7 +559,7 @@ export default function PoliciesTab({
                 </div>
 
                 <ol
-                    className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4"
+                    className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5"
                     aria-label="Tahapan pengaturan pendaftaran"
                 >
                     {wizardSteps.map((s) => {
@@ -1498,6 +1514,131 @@ export default function PoliciesTab({
                             className="btn btn-primary gap-1.5"
                             onClick={() => setWizardStep(4)}
                         >
+                            <span>Lanjut: Grup Pendaftaran</span>
+                            <ArrowRight className="size-4" />
+                        </button>
+                    </div>
+                </WorkflowPanel>
+            )}
+
+            {/* STEP 4: Grup Pendaftaran (WhatsApp) */}
+            {wizardStep === 4 && (
+                <WorkflowPanel
+                    title={`Tahap 4 — Grup Pendaftaran (${CATEGORY_LABELS[category] ?? category})`}
+                    subtitle="Masukkan tautan grup WhatsApp pendaftaran khusus untuk kategori ini. Tautan akan ditampilkan kepada pendaftar pada tahap check-in (Tahap 5)."
+                >
+                    <div className="border-base-300 bg-base-200/30 space-y-4 rounded-xl border p-4">
+                        <div className="flex items-start gap-3">
+                            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600/15 text-emerald-700 dark:text-emerald-300">
+                                <MessageCircle className="size-5" />
+                            </span>
+                            <div className="min-w-0 flex-1 space-y-1">
+                                <label
+                                    htmlFor="policy-whatsapp-group-url"
+                                    className="block text-sm font-semibold"
+                                >
+                                    Link Grup WhatsApp Pendaftaran (opsional)
+                                </label>
+                                <p className="text-base-content/70 text-xs">
+                                    Setiap kategori pendaftaran dapat memiliki
+                                    grup WhatsApp masing-masing agar koordinasi
+                                    jadwal check-in, pengambilan kunci, dan
+                                    pengumuman resmi lebih terarah. Kosongkan
+                                    jika kategori ini belum memiliki grup.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                            <input
+                                id="policy-whatsapp-group-url"
+                                type="url"
+                                className={`${fieldInputClass} flex-1`}
+                                placeholder="https://chat.whatsapp.com/..."
+                                maxLength={500}
+                                value={
+                                    form.data.settings.whatsapp_group_url ?? ''
+                                }
+                                onChange={(e) =>
+                                    form.setData('settings', {
+                                        ...form.data.settings,
+                                        whatsapp_group_url: e.target.value,
+                                    })
+                                }
+                            />
+                            {hasValidWhatsappUrl && (
+                                <a
+                                    href={trimmedWhatsappUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="btn btn-outline btn-sm shrink-0 gap-1.5"
+                                >
+                                    <ExternalLink className="size-3.5" />
+                                    <span>Coba Buka Tautan</span>
+                                </a>
+                            )}
+                        </div>
+
+                        {trimmedWhatsappUrl !== '' && !hasValidWhatsappUrl && (
+                            <p
+                                role="alert"
+                                className="text-warning text-xs font-medium"
+                            >
+                                Pastikan tautan diawali dengan{' '}
+                                <code>https://</code> atau <code>http://</code>{' '}
+                                (contoh:{' '}
+                                <code>https://chat.whatsapp.com/...</code>).
+                            </p>
+                        )}
+                        {(
+                            form.errors as Record<string, string | undefined>
+                        )['settings.whatsapp_group_url'] && (
+                            <p
+                                role="alert"
+                                className="text-error text-xs font-medium"
+                            >
+                                {
+                                    (
+                                        form.errors as Record<
+                                            string,
+                                            string | undefined
+                                        >
+                                    )['settings.whatsapp_group_url']
+                                }
+                            </p>
+                        )}
+
+                        {hasValidWhatsappUrl && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 text-xs text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
+                                <span className="flex min-w-0 items-center gap-2">
+                                    <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+                                    <span className="truncate">
+                                        Pratinjau: tombol{' '}
+                                        <strong>Gabung Grup WA</strong> akan
+                                        muncul di Tahap 5 (Check-in) pendaftar.
+                                    </span>
+                                </span>
+                                <span className="truncate font-mono opacity-80">
+                                    {trimmedWhatsappUrl}
+                                </span>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="border-base-300 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+                        <button
+                            type="button"
+                            className="btn btn-outline gap-1.5"
+                            onClick={() => setWizardStep(3)}
+                        >
+                            <ArrowLeft className="size-4" />
+                            <span>Sebelumnya</span>
+                        </button>
+                        <button
+                            type="button"
+                            className="btn btn-primary gap-1.5"
+                            onClick={() => setWizardStep(5)}
+                        >
                             <span>Lanjut: Ringkasan &amp; Publikasi</span>
                             <ArrowRight className="size-4" />
                         </button>
@@ -1505,10 +1646,10 @@ export default function PoliciesTab({
                 </WorkflowPanel>
             )}
 
-            {/* STEP 4: Ringkasan & Konfirmasi Publikasi */}
-            {wizardStep === 4 && (
+            {/* STEP 5: Ringkasan & Konfirmasi Publikasi */}
+            {wizardStep === 5 && (
                 <WorkflowPanel
-                    title="Tahap 4 — Ringkasan & Konfirmasi Pembukaan"
+                    title="Tahap 5 — Ringkasan & Konfirmasi Pembukaan"
                     subtitle="Periksa kembali konfigurasi di bawah sebelum mempublikasikan pembukaan pendaftaran."
                 >
                     <dl className="divide-base-200 border-base-300 divide-y rounded-xl border text-sm">
@@ -1565,13 +1706,35 @@ export default function PoliciesTab({
                                           .join(', ')}
                             </dd>
                         </div>
+                        <div className="grid gap-1 px-4 py-3 sm:grid-cols-3">
+                            <dt className="text-base-content/70">
+                                Grup WhatsApp Pendaftaran
+                            </dt>
+                            <dd className="min-w-0 sm:col-span-2">
+                                {hasValidWhatsappUrl ? (
+                                    <a
+                                        href={trimmedWhatsappUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="link link-primary inline-flex max-w-full items-center gap-1 break-all"
+                                    >
+                                        <span>{trimmedWhatsappUrl}</span>
+                                        <ExternalLink className="size-3.5 shrink-0" />
+                                    </a>
+                                ) : (
+                                    <span className="text-base-content/60">
+                                        Tidak diatur (opsional)
+                                    </span>
+                                )}
+                            </dd>
+                        </div>
                     </dl>
 
                     <div className="border-base-300 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
                         <button
                             type="button"
                             className="btn btn-outline gap-1.5"
-                            onClick={() => setWizardStep(3)}
+                            onClick={() => setWizardStep(4)}
                         >
                             <ArrowLeft className="size-4" />
                             <span>Sebelumnya</span>

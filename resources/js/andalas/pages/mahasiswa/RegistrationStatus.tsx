@@ -7,10 +7,12 @@ import {
     CheckCircle2,
     Clock,
     Download,
+    ExternalLink,
     FileCheck2,
     FileText,
     Home,
     Lock,
+    MessageCircle,
     RotateCcw,
     Send,
     ShieldCheck,
@@ -188,8 +190,10 @@ export type Registration = {
         settings?: {
             documents?: string[];
             monthly_allowed?: boolean;
+            whatsapp_group_url?: string | null;
         };
     } | null;
+    whatsapp_group_url?: string | null;
     documents?: DocumentItem[];
     decisions?: DecisionItem[];
     amendments?: AmendmentItem[];
@@ -1074,104 +1078,172 @@ export function StudentRegistrationCard({
                 !canChooseFinancing &&
                 !r.keys_returned_at &&
                 r.status !== 'cancelled' &&
-                r.status !== 'rejected' && (
-                    <div className="border-primary/25 bg-primary/5 space-y-4 rounded-xl border p-4 md:p-5">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <p className="text-primary text-xs font-bold tracking-wider uppercase">
-                                        Panduan Singkat Mahasiswa
-                                    </p>
-                                    <StatusChip
-                                        label={
-                                            isRegistrationCheckedIn(r)
-                                                ? 'Sudah Check-in · Penghuni Aktif'
-                                                : 'Belum Check-in'
-                                        }
-                                        tone={
-                                            isRegistrationCheckedIn(r)
-                                                ? 'success'
-                                                : 'info'
-                                        }
-                                    />
+                r.status !== 'rejected' &&
+                (() => {
+                    const rawWhatsappUrl =
+                        r.whatsapp_group_url ??
+                        r.policy?.settings?.whatsapp_group_url ??
+                        '';
+                    const whatsappGroupUrl = /^https?:\/\/.+/i.test(
+                        rawWhatsappUrl.trim(),
+                    )
+                        ? rawWhatsappUrl.trim()
+                        : null;
+                    return (
+                        <div className="border-primary/25 bg-primary/5 space-y-4 rounded-xl border p-4 md:p-5">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <p className="text-primary text-xs font-bold tracking-wider uppercase">
+                                            Panduan Singkat Mahasiswa
+                                        </p>
+                                        <StatusChip
+                                            label={
+                                                isRegistrationCheckedIn(r)
+                                                    ? 'Sudah Check-in · Penghuni Aktif'
+                                                    : 'Belum Check-in'
+                                            }
+                                            tone={
+                                                isRegistrationCheckedIn(r)
+                                                    ? 'success'
+                                                    : 'info'
+                                            }
+                                        />
+                                    </div>
+                                    <h3 className="text-base-content mt-1 text-base font-semibold">
+                                        {isRegistrationCheckedIn(r)
+                                            ? 'Langkah selama tinggal di asrama'
+                                            : 'Apa yang perlu Anda lakukan saat check-in?'}
+                                    </h3>
                                 </div>
-                                <h3 className="text-base-content mt-1 text-base font-semibold">
-                                    {isRegistrationCheckedIn(r)
-                                        ? 'Langkah selama tinggal di asrama'
-                                        : 'Apa yang perlu Anda lakukan saat check-in?'}
-                                </h3>
-                            </div>
-                            <div className="flex flex-wrap gap-2">
-                                <Link
-                                    href={detailKamarRoute.url()}
-                                    className="btn btn-primary btn-sm gap-1.5"
-                                >
-                                    <Home className="size-4" />
-                                    Buka Kamar Saya
-                                </Link>
-                                {!r.is_kipk && (
+                                <div className="flex flex-wrap gap-2">
                                     <Link
-                                        href={tagihanRoute.url()}
-                                        className="btn btn-outline btn-sm gap-1.5"
+                                        href={detailKamarRoute.url()}
+                                        className="btn btn-primary btn-sm gap-1.5"
                                     >
-                                        <Wallet className="size-4" />
-                                        Lihat Tagihan
+                                        <Home className="size-4" />
+                                        Buka Kamar Saya
                                     </Link>
-                                )}
+                                    {!r.is_kipk && (
+                                        <Link
+                                            href={tagihanRoute.url()}
+                                            className="btn btn-outline btn-sm gap-1.5"
+                                        >
+                                            <Wallet className="size-4" />
+                                            Lihat Tagihan
+                                        </Link>
+                                    )}
+                                </div>
                             </div>
-                        </div>
 
-                        {isRegistrationCheckedIn(r) ? (
-                            <ol className="text-base-content/85 list-inside list-decimal space-y-1.5 text-sm">
-                                <li>
-                                    Kamar aktif Anda:{' '}
-                                    <strong>
+                            {whatsappGroupUrl && (
+                                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50/90 p-3.5 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100">
+                                    <div className="flex min-w-0 items-start gap-3">
+                                        <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white">
+                                            <MessageCircle className="size-5" />
+                                        </span>
+                                        <div className="min-w-0 space-y-0.5">
+                                            <p className="text-sm font-semibold">
+                                                Bergabung ke Grup WhatsApp
+                                                Pendaftaran
+                                            </p>
+                                            <p className="text-xs opacity-85">
+                                                Wajib bergabung agar Anda
+                                                menerima informasi jadwal
+                                                check-in, pengambilan kunci, dan
+                                                pengumuman resmi asrama untuk
+                                                kategori pendaftaran Anda.
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <a
+                                        href={whatsappGroupUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="btn btn-sm shrink-0 gap-1.5 border-0 bg-emerald-600 text-white hover:bg-emerald-700"
+                                    >
+                                        <MessageCircle className="size-4" />
+                                        <span>Gabung Grup WA</span>
+                                        <ExternalLink className="size-3.5" />
+                                    </a>
+                                </div>
+                            )}
+
+                            {isRegistrationCheckedIn(r) ? (
+                                <ol className="text-base-content/85 list-inside list-decimal space-y-1.5 text-sm">
+                                    <li>
+                                        Kamar aktif Anda:{' '}
+                                        <strong>
+                                            {room
+                                                ? `${roomBuilding ?? 'Asrama'} · Kamar ${room.nomor_kamar}`
+                                                : 'Sesuai penetapan pengelola'}
+                                        </strong>
+                                        .
+                                    </li>
+                                    <li>
+                                        Gunakan menu{' '}
+                                        <strong>Laporkan Kerusakan</strong> bila
+                                        ada fasilitas kamar yang perlu
+                                        diperbaiki teknisi.
+                                    </li>
+                                    <li>
+                                        Saat masa huni berakhir, ajukan
+                                        pengembalian kamar dengan mudah melalui
+                                        menu <strong>Check-out</strong>.
+                                    </li>
+                                </ol>
+                            ) : (
+                                <ol className="text-base-content/85 list-inside list-decimal space-y-1.5 text-sm">
+                                    {whatsappGroupUrl && (
+                                        <li>
+                                            <strong>
+                                                Gabung grup WhatsApp pendaftaran
+                                            </strong>{' '}
+                                            melalui tombol{' '}
+                                            <a
+                                                href={whatsappGroupUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="link font-semibold text-emerald-700 dark:text-emerald-300"
+                                            >
+                                                Gabung Grup WA
+                                            </a>{' '}
+                                            di atas untuk mendapatkan informasi
+                                            terbaru dari pengelola dan
+                                            fasilitator.
+                                        </li>
+                                    )}
+                                    <li>
+                                        <strong>
+                                            Datang ke gedung hunian Anda:
+                                        </strong>{' '}
                                         {room
                                             ? `${roomBuilding ?? 'Asrama'} · Kamar ${room.nomor_kamar}`
-                                            : 'Sesuai penetapan pengelola'}
-                                    </strong>
-                                    .
-                                </li>
-                                <li>
-                                    Gunakan menu{' '}
-                                    <strong>Laporkan Kerusakan</strong> bila ada
-                                    fasilitas kamar yang perlu diperbaiki
-                                    teknisi.
-                                </li>
-                                <li>
-                                    Saat masa huni berakhir, ajukan pengembalian
-                                    kamar dengan mudah melalui menu{' '}
-                                    <strong>Check-out</strong>.
-                                </li>
-                            </ol>
-                        ) : (
-                            <ol className="text-base-content/85 list-inside list-decimal space-y-1.5 text-sm">
-                                <li>
-                                    <strong>
-                                        Datang ke gedung hunian Anda:
-                                    </strong>{' '}
-                                    {room
-                                        ? `${roomBuilding ?? 'Asrama'} · Kamar ${room.nomor_kamar}`
-                                        : 'sesuai pemberitahuan penempatan'}
-                                    .
-                                </li>
-                                <li>
-                                    <strong>Temui Fasilitator Gedung</strong>{' '}
-                                    dengan menunjukkan identitas (KTM/KTP) dan
-                                    halaman bukti pendaftaran ini untuk
-                                    pengambilan kunci kamar.
-                                </li>
-                                <li>
-                                    <strong>Langsung menempati kamar</strong> —
-                                    berkas Anda sudah disetujui otomatis
-                                    {!r.is_kipk
-                                        ? ' dan bukti pembayaran Anda sedang/telah dicatat bagian keuangan.'
-                                        : ' sebagai penerima KIP-K.'}
-                                </li>
-                            </ol>
-                        )}
-                    </div>
-                )}
+                                            : 'sesuai pemberitahuan penempatan'}
+                                        .
+                                    </li>
+                                    <li>
+                                        <strong>
+                                            Temui Fasilitator Gedung
+                                        </strong>{' '}
+                                        dengan menunjukkan identitas (KTM/KTP)
+                                        dan halaman bukti pendaftaran ini untuk
+                                        pengambilan kunci kamar.
+                                    </li>
+                                    <li>
+                                        <strong>
+                                            Langsung menempati kamar
+                                        </strong>{' '}
+                                        — berkas Anda sudah disetujui otomatis
+                                        {!r.is_kipk
+                                            ? ' dan bukti pembayaran Anda sedang/telah dicatat bagian keuangan.'
+                                            : ' sebagai penerima KIP-K.'}
+                                    </li>
+                                </ol>
+                            )}
+                        </div>
+                    );
+                })()}
 
             {/* Main Content Grid: Documents & Financing (collapsed into clean archive on Stage 5 Check-In) */}
             {(() => {
@@ -1593,9 +1665,24 @@ export function StudentRegistrationCard({
                                     </div>
                                     {r.tagihan &&
                                         (() => {
-                                            const chip = tagihanStatusChip(
-                                                r.tagihan.status,
+                                            const hasPendingPayment = (
+                                                r.tagihan.pembayaran ?? []
+                                            ).some(
+                                                (payment) =>
+                                                    payment.status ===
+                                                    'menunggu_verifikasi',
                                             );
+                                            const chip =
+                                                r.tagihan.status !== 'lunas' &&
+                                                r.tagihan.status !== 'batal' &&
+                                                hasPendingPayment
+                                                    ? {
+                                                          label: 'Menunggu verifikasi',
+                                                          tone: 'warning' as const,
+                                                      }
+                                                    : tagihanStatusChip(
+                                                          r.tagihan.status,
+                                                      );
                                             return (
                                                 <StatusChip
                                                     label={chip.label}
@@ -1790,7 +1877,7 @@ export function StudentRegistrationCard({
                                                     );
                                                     if (
                                                         cumulative >
-                                                        totalDibayar
+                                                        totalDibayar + 0.005
                                                     ) {
                                                         nextTerm = term;
                                                         nextDue = Math.min(
@@ -1804,6 +1891,19 @@ export function StudentRegistrationCard({
                                                         break;
                                                     }
                                                 }
+                                                const countdownTarget = nextTerm
+                                                    ? nextTerm.jatuh_tempo.slice(
+                                                          0,
+                                                          10,
+                                                      )
+                                                    : (r.reservation_expires_at ??
+                                                      r.tagihan?.jatuh_tempo?.slice(
+                                                          0,
+                                                          10,
+                                                      ));
+                                                const countdownLabel = nextTerm
+                                                    ? `Batas waktu pembayaran Termin ${nextTerm.termin_ke}`
+                                                    : 'Batas waktu penyelesaian pembayaran';
 
                                                 return (
                                                     <div className="border-base-200 space-y-4 border-t pt-4 sm:border-base-300 sm:bg-base-100 sm:rounded-xl sm:border sm:p-4">
@@ -1811,12 +1911,11 @@ export function StudentRegistrationCard({
                                                             !r.completed_at && (
                                                                 <ReservationCountdown
                                                                     targetIso={
-                                                                        r.reservation_expires_at ??
-                                                                        r
-                                                                            .tagihan
-                                                                            ?.jatuh_tempo
+                                                                        countdownTarget
                                                                     }
-                                                                    label="Batas waktu penyelesaian pembayaran"
+                                                                    label={
+                                                                        countdownLabel
+                                                                    }
                                                                 />
                                                             )}
 

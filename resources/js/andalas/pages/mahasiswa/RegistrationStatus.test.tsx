@@ -393,3 +393,51 @@ it('hides Pembiayaan & Tagihan card and cancel button for KIP-K at check-in stag
     expect(html).not.toContain('Unggah Bukti Pembayaran');
     expect(html).not.toContain('Batalkan &amp; Ganti Pilihan Kamar/Gedung');
 });
+
+it('shows Gabung Grup WA CTA at Stage 5 check-in when whatsapp_group_url is configured', () => {
+    const checkInReg = {
+        ...sampleRegistration,
+        ready_at: '2026-11-19T10:00:00Z',
+        allocation_status: 'admin_occupied',
+        blockers: [],
+        documents: [],
+        policy: {
+            category: 'international',
+            settings: {
+                documents: [],
+                whatsapp_group_url: 'https://chat.whatsapp.com/INTER2026',
+            },
+        },
+        tagihan: {
+            ...sampleRegistration.tagihan,
+            id: 'inv-wa',
+            nomor: 'REG-WA-1',
+            total: 7500000,
+            total_dibayar: 0,
+            status: 'terbit',
+            pembayaran: [
+                {
+                    id: 'pay-wa',
+                    kode_transaksi: 'PAY-WA-1',
+                    nominal: 1000000,
+                    status: 'menunggu_verifikasi',
+                },
+            ],
+        },
+    };
+
+    const html = renderToStaticMarkup(
+        <RegistrationStatus
+            registrations={{
+                data: [checkInReg],
+                last_page: 1,
+                links: [],
+            }}
+        />,
+    );
+
+    expect(html).toContain('Bergabung ke Grup WhatsApp Pendaftaran');
+    expect(html).toContain('Gabung Grup WA');
+    expect(html).toContain('https://chat.whatsapp.com/INTER2026');
+    expect(html).toContain('Menunggu verifikasi');
+});

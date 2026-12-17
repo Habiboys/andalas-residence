@@ -54,6 +54,45 @@ class ResidencePolicyService
     }
 
     /**
+     * Resolve the latest configured WhatsApp registration group URL per category.
+     *
+     * @return array<string, string|null>
+     */
+    public static function whatsappGroupUrlsByCategory(): array
+    {
+        $urls = [];
+        ResidencePolicy::query()
+            ->whereNotNull('published_at')
+            ->orderByDesc('version')
+            ->get(['category', 'settings'])
+            ->each(function (ResidencePolicy $policy) use (&$urls): void {
+                if (array_key_exists($policy->category, $urls)) {
+                    return;
+                }
+                $raw = $policy->settings['whatsapp_group_url'] ?? null;
+                $urls[$policy->category] = is_string($raw) && trim($raw) !== '' ? trim($raw) : null;
+            });
+
+        return $urls;
+    }
+
+    /** @param array<string, string|null>|null $latestByCategory */
+    public static function resolveWhatsappGroupUrl(?ResidencePolicy $policy, ?array $latestByCategory = null): ?string
+    {
+        $category = $policy?->category;
+        $normalized = $category === 'postgraduate' ? 'international' : $category;
+        if ($normalized !== null) {
+            $map = $latestByCategory ?? self::whatsappGroupUrlsByCategory();
+            if (array_key_exists($normalized, $map)) {
+                return $map[$normalized];
+            }
+        }
+        $raw = $policy?->settings['whatsapp_group_url'] ?? null;
+
+        return is_string($raw) && trim($raw) !== '' ? trim($raw) : null;
+    }
+
+    /**
      * Default digital agreement clauses per registration category (shown in the interactive consent popup).
      *
      * @return list<string>
@@ -521,6 +560,9 @@ class ResidencePolicyService
             'day_basis' => (string) ($latest?->settings['day_basis'] ?? 'nights'),
             'monthly_allowed' => (bool) ($latest?->settings['monthly_allowed'] ?? ($category !== 'summer_course')),
             'registration_deadline' => null,
+            'whatsapp_group_url' => is_string($latest?->settings['whatsapp_group_url'] ?? null) && trim($latest->settings['whatsapp_group_url']) !== ''
+                ? trim($latest->settings['whatsapp_group_url'])
+                : null,
         ];
 
         $version = (int) ResidencePolicy::where('category', $category)->max('version') + 1;

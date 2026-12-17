@@ -179,3 +179,87 @@ it('allows adding custom document checkboxes in Step 3 and omits the monthly sch
         'Izinkan pengajuan skema pembayaran bulanan sesuai syarat',
     );
 });
+
+it('renders Step 4 Grup Pendaftaran with WhatsApp group URL input and Step 5 summary row', () => {
+    const step4Html = renderToStaticMarkup(
+        <PoliciesTab
+            initialStep={4}
+            buildings={[]}
+            policyCatalog={{
+                local_non_kipk: [],
+                local_kipk: [],
+                international: [],
+                summer_course: [],
+                non_student: [],
+                asn: [],
+            }}
+            policies={[
+                {
+                    id: 'pol-wa',
+                    category: 'local_non_kipk',
+                    version: 1,
+                    published_at: '2026-11-17T00:29:00Z',
+                    settings: {
+                        open: true,
+                        documents: [],
+                        building_ids: [],
+                        rates: [],
+                        month_days: 30,
+                        day_basis: 'nights',
+                        monthly_allowed: true,
+                        registration_deadline: null,
+                        whatsapp_group_url:
+                            'https://chat.whatsapp.com/ABC123DEF',
+                    },
+                },
+            ]}
+            masterHousingUrl={null}
+        />,
+    );
+
+    expect(step4Html).toContain('5 Tahap Berurutan');
+    expect(step4Html).toContain('Tahap 4 — Grup Pendaftaran');
+    expect(step4Html).toContain('Link Grup WhatsApp Pendaftaran (opsional)');
+    expect(step4Html).toContain('https://chat.whatsapp.com/ABC123DEF');
+    expect(step4Html).toContain('Coba Buka Tautan');
+
+    const step5Html = renderToStaticMarkup(
+        <PoliciesTab
+            initialStep={5}
+            buildings={[]}
+            policyCatalog={{
+                local_non_kipk: [],
+                local_kipk: [],
+                international: [],
+                summer_course: [],
+                non_student: [],
+                asn: [],
+            }}
+            policies={[
+                {
+                    id: 'pol-wa',
+                    category: 'local_non_kipk',
+                    version: 1,
+                    published_at: '2026-11-17T00:29:00Z',
+                    settings: {
+                        open: true,
+                        documents: [],
+                        building_ids: [],
+                        rates: [],
+                        month_days: 30,
+                        day_basis: 'nights',
+                        monthly_allowed: true,
+                        registration_deadline: null,
+                        whatsapp_group_url:
+                            'https://chat.whatsapp.com/ABC123DEF',
+                    },
+                },
+            ]}
+            masterHousingUrl={null}
+        />,
+    );
+
+    expect(step5Html).toContain('Tahap 5 — Ringkasan');
+    expect(step5Html).toContain('Grup WhatsApp Pendaftaran');
+    expect(step5Html).toContain('https://chat.whatsapp.com/ABC123DEF');
+});

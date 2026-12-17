@@ -37,6 +37,13 @@ type Invoice = {
         termin_ke: number;
         jumlah: string;
         jatuh_tempo: string;
+        status?: string;
+    }>;
+    pembayaran?: Array<{
+        id: string;
+        status: string;
+        nominal: string | number;
+        termin_ke?: number | null;
     }>;
     dokumen: Array<{ id: string; jenis: string }>;
 };
@@ -49,30 +56,47 @@ type Payment = {
     created_at?: string;
 };
 
+function pendingAmount(invoice: Invoice): number {
+    return (invoice.pembayaran ?? [])
+        .filter((payment) => payment.status === 'menunggu_verifikasi')
+        .reduce((sum, payment) => sum + Number(payment.nominal ?? 0), 0);
+}
+
 function amountDue(invoice: Invoice): number {
-    if (invoice.amount_due_now !== null && invoice.amount_due_now !== undefined)
-        return Math.min(
-            Number(invoice.amount_due_now),
-            Number(invoice.total) - Number(invoice.total_dibayar),
-        );
+    const total = Number(invoice.total);
+    const paid = Number(invoice.total_dibayar);
+    const pending = pendingAmount(invoice);
+    const covered = paid + pending;
+    const unsubmittedRemaining = Math.max(0, total - covered);
+    if (
+        pending <= 0.005 &&
+        invoice.amount_due_now !== null &&
+        invoice.amount_due_now !== undefined
+    ) {
+        return Math.min(Number(invoice.amount_due_now), unsubmittedRemaining);
+    }
     let cumulative = 0;
     for (const term of invoice.jadwal_cicilan
+        .filter((row) => row.status !== 'diganti')
         .slice()
         .sort((a, b) => a.termin_ke - b.termin_ke)) {
         cumulative += Number(term.jumlah);
-        if (cumulative > Number(invoice.total_dibayar))
-            return cumulative - Number(invoice.total_dibayar);
+        if (cumulative > covered + 0.005) {
+            return Math.min(unsubmittedRemaining, cumulative - covered);
+        }
     }
-    return Math.max(0, Number(invoice.total) - Number(invoice.total_dibayar));
+    return unsubmittedRemaining;
 }
 
 function nextInstallmentDue(invoice: Invoice): string | null {
+    const covered = Number(invoice.total_dibayar) + pendingAmount(invoice);
     let cumulative = 0;
     for (const term of invoice.jadwal_cicilan
+        .filter((row) => row.status !== 'diganti')
         .slice()
         .sort((a, b) => a.termin_ke - b.termin_ke)) {
         cumulative += Number(term.jumlah);
-        if (cumulative > Number(invoice.total_dibayar)) {
+        if (cumulative > covered + 0.005) {
             return term.jatuh_tempo;
         }
     }
@@ -108,20 +132,38 @@ export default function Tagihan({
     function pay(invoice: Invoice) {
         setSelected(invoice);
     }
-    const invoiceRows = billing.map((invoice) => ({
-        id: invoice.id,
-        invoice,
-        nomor: invoice.nomor,
-        status: invoice.status,
-        total: Number(invoice.total),
-        paid: Number(invoice.total_dibayar),
-        remaining: Math.max(
-            0,
-            Number(invoice.total) - Number(invoice.total_dibayar),
-        ),
-        installments: invoice.jadwal_cicilan.length,
-        next_due: nextInstallmentDue(invoice),
-    }));
+    const invoiceRows = billing.map((invoice) => {
+        const invoiceTotal = Number(invoice.total);
+        const invoicePaid = Number(invoice.total_dibayar);
+        const invoicePending = pendingAmount(invoice);
+        const hasPending = (invoice.pembayaran ?? []).some(
+            (payment) => payment.status === 'menunggu_verifikasi',
+        );
+        const displayStatus =
+            invoice.status !== 'lunas' &&
+            invoice.status !== 'batal' &&
+            hasPending
+                ? 'menunggu_verifikasi'
+                : invoice.status;
+        return {
+            id: invoice.id,
+            invoice,
+            nomor: invoice.nomor,
+            status: displayStatus,
+            total: invoiceTotal,
+            paid: invoicePaid,
+            pending: invoicePending,
+            remaining: Math.max(0, invoiceTotal - invoicePaid),
+            unsubmittedRemaining: Math.max(
+                0,
+                invoiceTotal - invoicePaid - invoicePending,
+            ),
+            installments: invoice.jadwal_cicilan.filter(
+                (row) => row.status !== 'diganti',
+            ).length,
+            next_due: nextInstallmentDue(invoice),
+        };
+    });
     const invoiceColumns: DataColumn<(typeof invoiceRows)[number]>[] = [
         { key: 'nomor', label: 'Nomor invoice' },
         {
@@ -131,6 +173,10 @@ export default function Tagihan({
                 type: 'select',
                 options: [
                     { value: 'belum_lunas', label: 'Belum lunas' },
+                    {
+                        value: 'menunggu_verifikasi',
+                        label: 'Menunggu verifikasi',
+                    },
                     { value: 'lunas', label: 'Lunas' },
                     { value: 'batal', label: 'Batal' },
                 ],
@@ -164,7 +210,7 @@ export default function Tagihan({
             key: 'aksi',
             label: 'Aksi',
             action: true,
-            render: ({ invoice, remaining: balance }) => (
+            render: ({ invoice, unsubmittedRemaining }) => (
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
                     {invoice.dokumen.map((document) => (
                         <a
@@ -188,7 +234,7 @@ export default function Tagihan({
                     <Link
                         href={tagihanShow.url(invoice.id)}
                         className={`btn btn-xs gap-1 ${
-                            balance > 0 &&
+                            unsubmittedRemaining > 0.005 &&
                             invoice.status !== 'batal' &&
                             invoice.payment_unlocked !== false
                                 ? 'btn-primary'
@@ -196,7 +242,7 @@ export default function Tagihan({
                         }`}
                     >
                         <span>
-                            {balance > 0 &&
+                            {unsubmittedRemaining > 0.005 &&
                             invoice.status !== 'batal' &&
                             invoice.payment_unlocked !== false
                                 ? 'Detail & Bayar'
@@ -204,7 +250,7 @@ export default function Tagihan({
                         </span>
                         <ArrowRight className="size-3.5" aria-hidden="true" />
                     </Link>
-                    {balance > 0 &&
+                    {unsubmittedRemaining > 0.005 &&
                         invoice.status !== 'batal' &&
                         invoice.payment_unlocked !== false && (
                             <button
@@ -324,16 +370,18 @@ export default function Tagihan({
                             </div>
                         )}
                         <PaymentProofForm
-                            key={selected.id}
+                            key={`${selected.id}-${pendingAmount(selected)}`}
                             tagihanId={selected.id}
                             totalRemaining={Math.max(
                                 Number(selected.total) -
-                                    Number(selected.total_dibayar),
+                                    Number(selected.total_dibayar) -
+                                    pendingAmount(selected),
                                 0,
                             )}
                             dueAmount={amountDue(selected)}
                             terminKe={
                                 selected.jadwal_cicilan
+                                    .filter((row) => row.status !== 'diganti')
                                     .slice()
                                     .sort(
                                         (a, b) => a.termin_ke - b.termin_ke,
@@ -347,7 +395,10 @@ export default function Tagihan({
                                                 0,
                                             );
                                         return (
-                                            cum > Number(selected.total_dibayar)
+                                            cum >
+                                            Number(selected.total_dibayar) +
+                                                pendingAmount(selected) +
+                                                0.005
                                         );
                                     })?.termin_ke ?? null
                             }
@@ -382,9 +433,14 @@ export default function Tagihan({
                             render: (payment: Payment) => (
                                 <div className="space-y-1">
                                     <StatusBadge
-                                        status={mapPaymentStatus(
-                                            payment.status ?? '',
-                                        )}
+                                        status={
+                                            payment.status ===
+                                            'menunggu_verifikasi'
+                                                ? 'menunggu_verifikasi'
+                                                : mapPaymentStatus(
+                                                      payment.status ?? '',
+                                                  )
+                                        }
                                     />
                                     {payment.catatan_verifikasi && (
                                         <p className="text-muted text-xs">

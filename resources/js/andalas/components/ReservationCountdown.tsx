@@ -1,12 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Clock } from 'lucide-react';
 
+function normalizeTargetIso(raw: string): string {
+    const trimmed = raw.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        return `${trimmed}T23:59:59+07:00`;
+    }
+    return trimmed;
+}
+
 function formatRemaining(targetIso: string): {
     expired: boolean;
     label: string;
     totalSeconds: number;
 } {
-    const targetMs = new Date(targetIso).getTime();
+    const targetMs = new Date(normalizeTargetIso(targetIso)).getTime();
     if (Number.isNaN(targetMs)) {
         return { expired: false, label: '-', totalSeconds: 0 };
     }
@@ -56,9 +64,12 @@ export function ReservationCountdown({
         return null;
     }
 
-    const formattedDeadline = new Date(targetIso).toLocaleString('id-ID', {
+    const formattedDeadline = new Date(
+        normalizeTargetIso(targetIso),
+    ).toLocaleString('id-ID', {
         dateStyle: 'medium',
         timeStyle: 'short',
+        timeZone: 'Asia/Jakarta',
     });
 
     return (

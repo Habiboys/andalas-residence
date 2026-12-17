@@ -96,6 +96,7 @@ export type Settings = {
     day_basis: string;
     monthly_allowed: boolean;
     registration_deadline?: string | null;
+    whatsapp_group_url?: string | null;
 };
 
 export type KipkRecipientItem = {
