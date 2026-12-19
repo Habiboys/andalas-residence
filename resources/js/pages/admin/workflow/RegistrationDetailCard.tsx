@@ -2150,22 +2150,20 @@ export default function RegistrationDetailCard({
                 </details>
             )}
 
-            {((r.can_operate && r.stay_kind === 'non_student' && r.tagihan) ||
+            {((manager && r.stay_kind === 'non_student' && r.tagihan) ||
                 (r.can_operate && r.completed_at && !r.keys_returned_at) ||
                 (manager && r.is_kipk && !r.kipk_disbursed_at)) && (
                 <div className="flex flex-wrap gap-2">
-                    {r.can_operate &&
-                        r.stay_kind === 'non_student' &&
-                        r.tagihan && (
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                size="sm"
-                                onClick={() => setTransferProofOpen(true)}
-                            >
-                                Catat bukti transfer penyewa umum
-                            </Button>
-                        )}
+                    {manager && r.stay_kind === 'non_student' && r.tagihan && (
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setTransferProofOpen(true)}
+                        >
+                            Catat bukti transfer penyewa umum
+                        </Button>
+                    )}
                     {r.can_operate && r.completed_at && !r.keys_returned_at && (
                         <Button
                             type="button"
@@ -2189,7 +2187,7 @@ export default function RegistrationDetailCard({
                 </div>
             )}
 
-            {r.can_operate && r.stay_kind === 'non_student' && r.tagihan && (
+            {manager && r.stay_kind === 'non_student' && r.tagihan && (
                 <Modal
                     open={transferProofOpen}
                     onClose={() => setTransferProofOpen(false)}

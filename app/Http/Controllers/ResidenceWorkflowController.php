@@ -253,6 +253,7 @@ class ResidenceWorkflowController extends Controller
         $r->setAttribute('can_cancel', $workflow->canStudentCancel($r, $user));
         $r->setAttribute('payment_unlocked', $workflow->paymentUnlocked($r));
         $r->setAttribute('whatsapp_group_url', ResidencePolicyService::resolveWhatsappGroupUrl($r->policy, $whatsappGroupUrls));
+        $r->setAttribute('policy_agreement_clauses', ResidencePolicyService::agreementClausesFor($r->policy, $r->policy?->category ?? 'local_non_kipk'));
         $r->setAttribute('has_pending_group_invitations', $workflow->hasPendingGroupInvitations($r));
         $r->setAttribute('checkout_request', $r->penempatan_kamar_id ? CheckoutRequest::with('inspection')->where('penempatan_kamar_id', $r->penempatan_kamar_id)->where('status', '!=', 'ditolak')->latest()->first() : null);
         if (ResidenceWorkflowAccess::manager($user) && $r->room_contract_id) {
@@ -392,7 +393,9 @@ class ResidenceWorkflowController extends Controller
         DB::transaction(function () use ($request, $data, $isSso, $needsNim, $isAsn, $isExternalCampus, $isInternational): void {
             $user = $request->user();
             $profile = $user->mahasiswaProfil()->lockForUpdate()->firstOrFail();
-            if ($profile->residenceRegistrations()->whereNull('completed_at')->whereNotIn('status', ['draft', 'rejected', 'cancelled'])->exists() || $profile->penempatanKamar()->where('status', 'aktif')->exists()) {
+            $hasActivePlacement = $profile->penempatanKamar()->where('status', 'aktif')->exists();
+            if ($profile->residenceRegistrations()->whereNull('completed_at')->whereNotIn('status', ['draft', 'rejected', 'cancelled'])->exists()
+                || ($hasActivePlacement && $profile->hasCompleteHousingIdentity())) {
                 throw ValidationException::withMessages(['profile' => 'Data kategori penghuni berjalan hanya dapat dikoreksi pengelola.']);
             }
             $suppliedNim = filled($data['nim_nip'] ?? null) ? trim((string) $data['nim_nip']) : null;
@@ -460,6 +463,13 @@ class ResidenceWorkflowController extends Controller
             return redirect()->route('mahasiswa.detail-kamar')->with('toast', [
                 'type' => 'success',
                 'message' => "Data diri tersimpan! Akun Anda otomatis ditempatkan di {$buildingName} Kamar {$roomNumber} sesuai data fasilitator.",
+            ]);
+        }
+
+        if ($request->user()->mahasiswaProfil->penempatanKamar()->where('status', 'aktif')->exists()) {
+            return redirect()->route('mahasiswa.detail-kamar')->with('toast', [
+                'type' => 'success',
+                'message' => 'Data diri berhasil dilengkapi. Penempatan kamar Anda sudah aktif.',
             ]);
         }
 
@@ -695,6 +705,7 @@ class ResidenceWorkflowController extends Controller
             'files.*' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
             'decision_kind' => ['nullable', 'in:full,installment,defer,monthly,transfer_permission'],
             'decision_reason' => ['nullable', 'string', 'max:2000'],
+            'agreement_accepted' => ['nullable', 'boolean'],
         ]);
 
         $uploadedFiles = [];
@@ -703,7 +714,8 @@ class ResidenceWorkflowController extends Controller
                 $uploadedFiles[$kind] = $file;
             }
         }
-        if ($uploadedFiles === [] && empty($data['decision_kind'])) {
+        $agreementAccepted = $request->boolean('agreement_accepted');
+        if ($uploadedFiles === [] && empty($data['decision_kind']) && ! $agreementAccepted) {
             throw ValidationException::withMessages([
                 'package' => 'Pilih minimal satu dokumen atau pilihan pembiayaan untuk disimpan.',
             ]);
@@ -715,6 +727,7 @@ class ResidenceWorkflowController extends Controller
             $uploadedFiles,
             $data['decision_kind'] ?? null,
             $data['decision_reason'] ?? null,
+            $agreementAccepted,
         );
 
         return back()->with('toast', ['type' => 'success', 'message' => 'Dokumen kelengkapan dan pilihan pembiayaan tersimpan permanen.']);
@@ -746,6 +759,7 @@ class ResidenceWorkflowController extends Controller
                 || Pembayaran::where('tagihan_id', $invoice->id)->whereIn('status', ['menunggu_verifikasi', 'lunas'])->exists())) {
                 throw ValidationException::withMessages(['registration' => 'Pendaftaran dengan pembayaran yang sudah masuk atau menunggu verifikasi tidak dapat dibatalkan.']);
             }
+            $contractToRebalance = null;
             if ($r->room_contract_id) {
                 $contract = RoomContract::whereKey($r->room_contract_id)->lockForUpdate()->first();
                 $members = ResidenceRegistration::where('room_contract_id', $r->room_contract_id)->lockForUpdate()->get();
@@ -757,13 +771,7 @@ class ResidenceWorkflowController extends Controller
                 if ($otherPaid) {
                     throw ValidationException::withMessages(['registration' => 'Kontrak kamar bersama sudah memiliki pembayaran anggota lain. Hubungi pengelola untuk penyesuaian.']);
                 }
-                if ($contract) {
-                    $remainingMembers = $members->where('id', '!=', $r->id)->pluck('id')->values()->all();
-                    $contract->update([
-                        'members' => $remainingMembers,
-                        'occupants' => count($remainingMembers),
-                    ]);
-                }
+                $contractToRebalance = $contract;
             }
 
             $fromStatus = $r->status;
@@ -786,6 +794,10 @@ class ResidenceWorkflowController extends Controller
             RoomInvitation::where('residence_registration_id', $r->id)
                 ->where('status', 'pending')
                 ->update(['status' => 'cancelled', 'responded_at' => now()]);
+
+            if ($contractToRebalance !== null) {
+                app(ResidenceWorkflow::class)->rebalanceContractAfterMemberLeft($contractToRebalance, $r);
+            }
 
             AuditLogService::log($request->user(), 'residence_registration_cancelled_by_student', $r);
         });
@@ -830,14 +842,7 @@ class ResidenceWorkflowController extends Controller
                 if ($r->room_contract_id) {
                     $contract = RoomContract::whereKey($r->room_contract_id)->lockForUpdate()->first();
                     if ($contract) {
-                        $remainingMembers = array_values(array_filter(
-                            $contract->members,
-                            fn (string $memberId): bool => $memberId !== $r->id,
-                        ));
-                        $contract->update([
-                            'members' => $remainingMembers,
-                            'occupants' => count($remainingMembers),
-                        ]);
+                        app(ResidenceWorkflow::class)->rebalanceContractAfterMemberLeft($contract, $r);
                     }
                 }
 

@@ -51,6 +51,14 @@ type ResidentDashboardData = {
         tanggal_mulai?: string | null;
         tanggal_selesai?: string | null;
     } | null;
+    pending_room_placement?: {
+        gedung_nama: string;
+        gedung_kode?: string;
+        kamar_nomor: string;
+        catatan?: string | null;
+    } | null;
+    housing_profile_ready?: boolean;
+    housing_profile_url?: string;
     monthly_attendance?: {
         mode: 'muslim' | 'non_muslim';
         month_label: string;
@@ -89,7 +97,19 @@ export default function MahasiswaDashboard({
     const [welcomeOpen, setWelcomeOpen] = useState(true);
     const hasLeft = currentUser?.status_huni === 'keluar';
     const isActive = currentUser?.status_huni === 'aktif';
-    const showServices = currentUser?.needs_service_selection || hasLeft;
+    const pendingRoomPlacement =
+        resident_dashboard?.pending_room_placement ?? null;
+    const housingProfileReady =
+        resident_dashboard?.housing_profile_ready ?? true;
+    const housingProfileUrl =
+        resident_dashboard?.housing_profile_url ?? '/mahasiswa/data-hunian';
+    const activeRoom = resident_dashboard?.active_room;
+    const needsDataCompletionForAssignedRoom =
+        Boolean(pendingRoomPlacement) ||
+        (isActive && Boolean(activeRoom) && !housingProfileReady);
+    const showServices =
+        !needsDataCompletionForAssignedRoom &&
+        (currentUser?.needs_service_selection || hasLeft);
 
     const services = (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -136,7 +156,6 @@ export default function MahasiswaDashboard({
         RESIDENCE_STATUS_LABELS[currentUser?.status_huni ?? 'calon'] ??
         currentUser?.status_huni ??
         'Calon Penghuni';
-    const activeRoom = resident_dashboard?.active_room;
     const monthlyAttendance = resident_dashboard?.monthly_attendance;
     const activeLeave = resident_dashboard?.active_leave;
     const openDamageReports = resident_dashboard?.open_damage_reports ?? 0;
@@ -205,6 +224,54 @@ export default function MahasiswaDashboard({
                 title={`Halo, ${currentUser?.nama?.split(' ')[0] ?? 'Penghuni'}`}
                 subtitle="Ringkasan hunian, tagihan, absensi, dan layanan asrama Anda"
             />
+
+            {/* Pre-Placed / Already-Assigned Resident — Direct to Complete Data Diri */}
+            {needsDataCompletionForAssignedRoom && (
+                <Card className="border-emerald-300 bg-emerald-50/70 p-4 sm:p-5">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-start gap-3">
+                            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-emerald-600/15 text-emerald-700">
+                                <BedDouble className="size-6" />
+                            </div>
+                            <div className="min-w-0 space-y-1">
+                                <span className="inline-flex rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                    Sudah Ditempatkan oleh Fasilitator
+                                </span>
+                                <h2 className="text-base font-bold text-emerald-950 sm:text-lg">
+                                    {pendingRoomPlacement
+                                        ? `${formatBuildingLabel({
+                                              nama_gedung:
+                                                  pendingRoomPlacement.gedung_nama,
+                                              kode_gedung:
+                                                  pendingRoomPlacement.gedung_kode,
+                                          })} · Kamar ${pendingRoomPlacement.kamar_nomor}`
+                                        : activeRoom
+                                          ? `${formatBuildingLabel({
+                                                nama_gedung:
+                                                    activeRoom.gedung_nama,
+                                                kode_gedung:
+                                                    activeRoom.gedung_kode,
+                                            })} · Kamar ${activeRoom.nomor_kamar}`
+                                          : 'Kamar Asrama Anda'}
+                                </h2>
+                                <p className="text-xs leading-relaxed text-emerald-900/85 sm:text-sm">
+                                    Anda sudah terdaftar dan ditempatkan di
+                                    kamar ini. Anda tidak perlu memilih kamar
+                                    lagi — silakan lengkapi data diri Anda
+                                    sekarang agar status hunian langsung aktif.
+                                </p>
+                            </div>
+                        </div>
+                        <Link
+                            href={housingProfileUrl}
+                            className="btn btn-primary btn-sm gap-1.5 sm:shrink-0"
+                        >
+                            Lengkapi Data Diri Sekarang
+                            <ArrowRight className="size-3.5" />
+                        </Link>
+                    </div>
+                </Card>
+            )}
 
             {/* Active Resident Room Summary Banner */}
             {isActive && activeRoom && (

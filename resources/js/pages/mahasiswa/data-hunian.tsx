@@ -35,6 +35,7 @@ export default function DataHunian({
     saveUrl,
     registrationUrl,
     locked = false,
+    active_maba_year = null,
     pending_room_placement = null,
 }: {
     profile?: {
@@ -71,6 +72,7 @@ export default function DataHunian({
     saveUrl: string;
     registrationUrl: string;
     locked?: boolean;
+    active_maba_year?: number | null;
     pending_room_placement?: {
         gedung_nama: string;
         kamar_nomor: string;
@@ -217,6 +219,21 @@ export default function DataHunian({
     const displayOrigin = form.data.is_international
         ? `${form.data.origin_city}, ${form.data.origin_country}`
         : `${city?.name}, ${selectedProvince?.name}`;
+    const effectiveAngkatan = Number(
+        form.data.angkatan || profile?.angkatan || 0,
+    );
+    const effectiveMabaYear = active_maba_year ?? currentYear;
+    const isAutoYearTariffMaba =
+        !isAsn &&
+        !form.data.is_external_campus &&
+        !isInterOrPostgrad &&
+        effectiveAngkatan > 0 &&
+        effectiveAngkatan === effectiveMabaYear;
+    const autoTariffSummary = isAsn
+        ? 'Tarif Rusun ASN (1 unit keluarga — Per tahun / Per 6 bulan / Per bulan)'
+        : isAutoYearTariffMaba
+          ? 'Otomatis Per Tahun (1 tahun akademik — Mahasiswa Baru / Binaan)'
+          : 'Mahasiswa Tingkat 2 / Akhir — Dapat memilih Per tahun, Per 6 bulan, Per bulan, atau Per hari saat pendaftaran';
     const control = 'input input-bordered w-full';
     const categories: Record<string, string> = {
         local_kipk: 'Mahasiswa KIP-K',
@@ -593,6 +610,16 @@ export default function DataHunian({
                                         ? 'Aktif'
                                         : identity.status}
                                 </dd>
+                                {!pending_room_placement && (
+                                    <>
+                                        <dt className="text-base-content/60 text-xs">
+                                            Ketentuan tarif otomatis
+                                        </dt>
+                                        <dd className="font-medium">
+                                            {autoTariffSummary}
+                                        </dd>
+                                    </>
+                                )}
                             </dl>
                             <p className="text-base-content/70 text-xs break-words">
                                 {categories[identity.category ?? ''] ??
@@ -855,11 +882,44 @@ export default function DataHunian({
                                             </select>
                                         </label>
 
-                                        <p className="bg-base-200/60 border-base-300 rounded-lg border p-3 text-sm font-medium">
-                                            Angkatan{' '}
-                                            {profile?.angkatan ||
-                                                'ditentukan dari NIM'}
-                                        </p>
+                                        {identity.nim_pending ? (
+                                            <label className="block space-y-1.5 text-sm font-medium">
+                                                <span>
+                                                    Tahun Angkatan (menentukan
+                                                    tarif otomatis)
+                                                </span>
+                                                <input
+                                                    type="number"
+                                                    min={2000}
+                                                    max={currentYear}
+                                                    className={control}
+                                                    placeholder={`Contoh: ${effectiveMabaYear}`}
+                                                    value={form.data.angkatan}
+                                                    onChange={(e) =>
+                                                        form.setData(
+                                                            'angkatan',
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                />
+                                                <span className="text-base-content/65 block text-xs font-normal">
+                                                    {autoTariffSummary}
+                                                </span>
+                                            </label>
+                                        ) : (
+                                            <div className="bg-base-200/60 border-base-300 space-y-1 rounded-lg border p-3 text-sm">
+                                                <p className="font-medium">
+                                                    Angkatan{' '}
+                                                    {profile?.angkatan ||
+                                                        'ditentukan dari NIM'}
+                                                </p>
+                                                {!pending_room_placement && (
+                                                    <p className="text-base-content/70 text-xs">
+                                                        {autoTariffSummary}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        )}
                                     </>
                                 )}
 

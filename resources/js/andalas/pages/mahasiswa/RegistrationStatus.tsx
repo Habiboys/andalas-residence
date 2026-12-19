@@ -172,6 +172,7 @@ export type Registration = {
     submitted_at?: string | null;
     agreement_accepted_at?: string | null;
     agreement_clauses?: string[] | null;
+    policy_agreement_clauses?: string[] | null;
     periode?: { nama_periode?: string } | null;
     reserved_room?: RoomSummary;
     reservedRoom?: RoomSummary;
@@ -606,6 +607,7 @@ export function StudentRegistrationCard({
     templates,
     paymentAccounts = [],
     virtualAccounts = [],
+    agreementClauses = [],
     embedded = false,
     onStepPreviewChange,
 }: {
@@ -613,6 +615,7 @@ export function StudentRegistrationCard({
     templates: TemplateItem[];
     paymentAccounts?: PaymentBankAccountItem[];
     virtualAccounts?: VirtualAccountItem[];
+    agreementClauses?: string[];
     embedded?: boolean;
     onStepPreviewChange?: (step: number | null) => void;
 }) {
@@ -623,6 +626,8 @@ export function StudentRegistrationCard({
     const [decisionKind, setDecisionKind] = useState<string>('full');
     const [decisionReason, setDecisionReason] = useState<string>('');
     const [confirmOpen, setConfirmOpen] = useState(false);
+    const [agreementOpen, setAgreementOpen] = useState(false);
+    const [clauseConsent, setClauseConsent] = useState<boolean[]>([]);
     const [cancelModalOpen, setCancelModalOpen] = useState(false);
     const [cancelling, setCancelling] = useState(false);
     const [submitting, setSubmitting] = useState(false);
@@ -718,7 +723,19 @@ export function StudentRegistrationCard({
         r.rate_unit === 'month' && Boolean(r.policy?.settings?.monthly_allowed);
     const hasTransferOption = r.stay_kind === 'non_student';
 
-    const submitPackage = () => {
+    const effectiveAgreementClauses =
+        r.policy_agreement_clauses && r.policy_agreement_clauses.length > 0
+            ? r.policy_agreement_clauses
+            : agreementClauses;
+    const needsAgreementConsent =
+        !r.agreement_accepted_at && effectiveAgreementClauses.length > 0;
+    const agreedClauseCount = clauseConsent.filter(Boolean).length;
+    const allClausesAgreed =
+        effectiveAgreementClauses.length === 0 ||
+        (clauseConsent.length === effectiveAgreementClauses.length &&
+            clauseConsent.every(Boolean));
+
+    const submitPackage = (withAgreement = false) => {
         if (submitting) {
             return;
         }
@@ -731,6 +748,9 @@ export function StudentRegistrationCard({
             if (decisionKind !== 'full' && decisionReason.trim() !== '') {
                 formData.append('decision_reason', decisionReason.trim());
             }
+        }
+        if (withAgreement) {
+            formData.append('agreement_accepted', '1');
         }
 
         const hasFilesToUpload = Object.keys(selectedFiles).length > 0;
@@ -759,6 +779,7 @@ export function StudentRegistrationCard({
             onError: (errs) => {
                 setErrors(errs as Record<string, string>);
                 setConfirmOpen(false);
+                setAgreementOpen(false);
             },
             onHttpException: (response) => {
                 const status = response?.status;
@@ -775,6 +796,7 @@ export function StudentRegistrationCard({
                 }
                 setErrors({ package: message });
                 setConfirmOpen(false);
+                setAgreementOpen(false);
                 return false;
             },
             onNetworkError: () => {
@@ -783,6 +805,7 @@ export function StudentRegistrationCard({
                         'Koneksi terputus atau tidak dapat menjangkau server. Periksa jaringan Anda lalu coba lagi.',
                 });
                 setConfirmOpen(false);
+                setAgreementOpen(false);
                 return false;
             },
             onCancel: () => {
@@ -791,11 +814,13 @@ export function StudentRegistrationCard({
                         'Pengunggahan dibatalkan. Anda dapat memeriksa ulang berkas atau mengunggah satu per satu.',
                 });
                 setConfirmOpen(false);
+                setAgreementOpen(false);
             },
             onSuccess: () => {
                 setSelectedFiles({});
                 setDecisionReason('');
                 setConfirmOpen(false);
+                setAgreementOpen(false);
             },
             onFinish: () => {
                 if (slowTimerRef.current) {
@@ -813,7 +838,8 @@ export function StudentRegistrationCard({
     const handleOpenConfirm = () => {
         if (
             Object.keys(selectedFiles).length === 0 &&
-            (!canChooseFinancing || !decisionKind)
+            (!canChooseFinancing || !decisionKind) &&
+            !needsAgreementConsent
         ) {
             setErrors({
                 package:
@@ -833,6 +859,11 @@ export function StudentRegistrationCard({
             return;
         }
         setErrors({});
+        if (needsAgreementConsent) {
+            setClauseConsent(effectiveAgreementClauses.map(() => false));
+            setAgreementOpen(true);
+            return;
+        }
         setConfirmOpen(true);
     };
 
@@ -2416,7 +2447,9 @@ export function StudentRegistrationCard({
             )}
 
             {/* Single Unified Submit Action */}
-            {(editableKinds.length > 0 || canChooseFinancing) && (
+            {(editableKinds.length > 0 ||
+                canChooseFinancing ||
+                (isEditableReg && needsAgreementConsent)) && (
                 <div className="border-base-300 bg-base-200/40 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
                     <div className="text-sm">
                         <p className="font-semibold">
@@ -2442,6 +2475,147 @@ export function StudentRegistrationCard({
                     </Button>
                 </div>
             )}
+
+            <Modal
+                open={agreementOpen}
+                onClose={() => !submitting && setAgreementOpen(false)}
+                title="Pernyataan Persetujuan"
+                width="max-w-2xl"
+            >
+                <div className="space-y-4">
+                    <div className="flex items-center gap-2 text-sm text-base-content/80">
+                        <ShieldCheck className="text-primary size-4 shrink-0" />
+                        <span>
+                            Dengan ini Anda menyatakan hal-hal sebagai berikut:
+                        </span>
+                    </div>
+
+                    <div className="bg-base-200/50 border-base-300 rounded-xl border px-3.5 py-2.5 text-xs text-base-content/80">
+                        {periodName ? (
+                            <>
+                                Periode <strong>{periodName}</strong>
+                            </>
+                        ) : (
+                            'Pendaftaran Hunian'
+                        )}
+                        {room ? ` · Kamar ${room.nomor_kamar}` : ''}
+                        {Object.keys(selectedFiles).length > 0
+                            ? ` · ${Object.keys(selectedFiles).length} berkas unggahan`
+                            : ''}
+                    </div>
+
+                    <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
+                        {effectiveAgreementClauses.map((clause, idx) => {
+                            const checked = Boolean(clauseConsent[idx]);
+                            return (
+                                <div
+                                    key={idx}
+                                    className="border-base-300 flex items-center justify-between gap-4 rounded-xl border p-3.5 text-sm"
+                                >
+                                    <div className="flex items-start gap-2.5">
+                                        <span className="text-base-content/60 font-medium">
+                                            {idx + 1}.
+                                        </span>
+                                        <p className="leading-relaxed">
+                                            {clause}
+                                        </p>
+                                    </div>
+                                    <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs">
+                                        <span
+                                            className={
+                                                !checked
+                                                    ? 'font-semibold text-base-content'
+                                                    : 'text-base-content/50'
+                                            }
+                                        >
+                                            Tidak
+                                        </span>
+                                        <input
+                                            type="checkbox"
+                                            className="toggle toggle-primary toggle-sm"
+                                            checked={checked}
+                                            onChange={(e) => {
+                                                const next = [...clauseConsent];
+                                                next[idx] = e.target.checked;
+                                                setClauseConsent(next);
+                                            }}
+                                        />
+                                        <span
+                                            className={
+                                                checked
+                                                    ? 'text-primary font-semibold'
+                                                    : 'text-base-content/50'
+                                            }
+                                        >
+                                            Setuju
+                                        </span>
+                                    </label>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950">
+                        Dengan menekan{' '}
+                        <strong>Setujui &amp; Simpan Permanen</strong>, Saya
+                        menyatakan telah membaca, memahami, dan menyetujui
+                        seluruh butir di atas, serta bersedia mematuhinya.
+                    </div>
+
+                    {submitting && (
+                        <div className="border-base-300 bg-base-200/40 space-y-2 rounded-lg border p-3 text-xs">
+                            <div className="flex items-center justify-between gap-2 font-medium">
+                                <span>
+                                    {uploadProgress !== null &&
+                                    uploadProgress < 100
+                                        ? `Mengunggah berkas (${uploadProgress}%)...`
+                                        : 'Memproses penyimpanan di server...'}
+                                </span>
+                                {uploadProgress !== null && (
+                                    <span>{uploadProgress}%</span>
+                                )}
+                            </div>
+                            {uploadProgress !== null && (
+                                <progress
+                                    className="progress progress-primary w-full"
+                                    value={uploadProgress}
+                                    max={100}
+                                />
+                            )}
+                        </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <span className="text-muted text-xs font-medium">
+                            {agreedClauseCount} /{' '}
+                            {effectiveAgreementClauses.length} butir disetujui
+                        </span>
+                        <div className="flex items-center gap-2">
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={submitting}
+                                onClick={() => setAgreementOpen(false)}
+                                className="gap-1.5"
+                            >
+                                <ArrowLeft className="size-3.5" />
+                                Kembali
+                            </Button>
+                            <Button
+                                type="button"
+                                disabled={!allClausesAgreed || submitting}
+                                onClick={() => submitPackage(true)}
+                                className="gap-1.5"
+                            >
+                                <Send className="size-3.5" />
+                                {submitting
+                                    ? 'Menyimpan...'
+                                    : 'Setujui & Simpan Permanen'}
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            </Modal>
 
             <Modal
                 open={confirmOpen}
@@ -2548,7 +2722,7 @@ export function StudentRegistrationCard({
                         )}
                         <Button
                             type="button"
-                            onClick={submitPackage}
+                            onClick={() => submitPackage(false)}
                             disabled={submitting}
                         >
                             {submitting

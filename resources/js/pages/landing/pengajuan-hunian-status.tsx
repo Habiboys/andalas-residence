@@ -432,7 +432,7 @@ export default function PengajuanHunianStatus({
                                             }
                                         />
                                     </FormField>
-                                    <FormField label="Atas Nama Pengirim">
+                                    <FormField label="Atas Nama Pengirim (Sesuai dengan Bukti Transfer)">
                                         <input
                                             required
                                             className={inputClass}
@@ -445,7 +445,7 @@ export default function PengajuanHunianStatus({
                                             }
                                         />
                                     </FormField>
-                                    <FormField label="Tanggal & Jam Transfer">
+                                    <FormField label="Tanggal & Jam Transfer (Sesuai dengan Bukti Transfer)">
                                         <input
                                             required
                                             type="datetime-local"

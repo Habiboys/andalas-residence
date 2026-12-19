@@ -6,11 +6,14 @@ import {
     Clock,
     DoorOpen,
     Info,
+    PencilLine,
     Trash2,
+    UserCheck,
     UserPlus,
 } from 'lucide-react';
 import {
     store as storePendingPlacement,
+    replaceOccupant,
     destroy as destroyPendingPlacement,
 } from '@/routes/andalas/pending-placements';
 import {
@@ -20,11 +23,22 @@ import {
     ConfirmDialog,
     DataTable,
     FormField,
+    Modal,
     PageHeader,
     inputClass,
     type DataColumn,
 } from '../../components/ui';
 import { formatDateTime } from '../../lib/format';
+
+type RoomOccupant = {
+    kind: 'active' | 'waiting';
+    id: string;
+    nama: string;
+    nim_nip?: string;
+    email?: string;
+    identifier: string;
+    catatan?: string | null;
+};
 
 type RoomOption = {
     id: string;
@@ -37,6 +51,7 @@ type RoomOption = {
     reserved_count: number;
     available_slots: number;
     status: string;
+    occupants?: RoomOccupant[];
 };
 
 type PendingPlacementRow = {
@@ -76,12 +91,49 @@ export default function PenempatanPenghuni({
     const [cancelTarget, setCancelTarget] =
         useState<PendingPlacementRow | null>(null);
     const [cancelling, setCancelling] = useState(false);
+    const [fullRoomModal, setFullRoomModal] = useState<RoomOption | null>(null);
 
     const form = useForm({
         identifier: '',
         kamar_id: '',
         catatan: '',
     });
+
+    const replaceForm = useForm({
+        kamar_id: '',
+        target_kind: 'active' as 'active' | 'waiting',
+        target_id: '',
+        identifier: '',
+        catatan: '',
+    });
+
+    const selectedRoom = useMemo(
+        () => rooms.find((r) => r.id === form.data.kamar_id) ?? null,
+        [rooms, form.data.kamar_id],
+    );
+
+    const openFullRoomCorrection = (room: RoomOption) => {
+        const firstOccupant = room.occupants?.[0] ?? null;
+        const prefilledIdentifier =
+            form.data.identifier.trim() || firstOccupant?.identifier || '';
+        replaceForm.clearErrors();
+        replaceForm.setData({
+            kamar_id: room.id,
+            target_kind: firstOccupant?.kind ?? 'active',
+            target_id: firstOccupant?.id ?? '',
+            identifier: prefilledIdentifier,
+            catatan: form.data.catatan.trim(),
+        });
+        setFullRoomModal(room);
+    };
+
+    const handleRoomChange = (roomId: string) => {
+        form.setData('kamar_id', roomId);
+        const picked = rooms.find((r) => r.id === roomId);
+        if (picked && picked.available_slots <= 0) {
+            openFullRoomCorrection(picked);
+        }
+    };
 
     const groupedRooms = useMemo(() => {
         const map = new Map<string, RoomOption[]>();
@@ -116,9 +168,25 @@ export default function PenempatanPenghuni({
 
     function handleSubmit(event: FormEvent) {
         event.preventDefault();
+        if (selectedRoom && selectedRoom.available_slots <= 0) {
+            openFullRoomCorrection(selectedRoom);
+            return;
+        }
         form.post(storePendingPlacement.url(), {
             preserveScroll: true,
             onSuccess: () => form.reset(),
+        });
+    }
+
+    function handleReplaceSubmit(event: FormEvent) {
+        event.preventDefault();
+        replaceForm.post(replaceOccupant.url(), {
+            preserveScroll: true,
+            onSuccess: () => {
+                setFullRoomModal(null);
+                replaceForm.reset();
+                form.reset();
+            },
         });
     }
 
@@ -285,7 +353,7 @@ export default function PenempatanPenghuni({
                                 className={inputClass}
                                 value={form.data.kamar_id}
                                 onChange={(e) =>
-                                    form.setData('kamar_id', e.target.value)
+                                    handleRoomChange(e.target.value)
                                 }
                             >
                                 <option value="">-- Pilih Kamar --</option>
@@ -301,7 +369,6 @@ export default function PenempatanPenghuni({
                                                 <option
                                                     key={room.id}
                                                     value={room.id}
-                                                    disabled={full}
                                                 >
                                                     Kamar {room.nomor_kamar} —
                                                     Terisi {room.active_count}/
@@ -310,7 +377,7 @@ export default function PenempatanPenghuni({
                                                         ? ` (+${room.waiting_count} antrean)`
                                                         : ''}
                                                     {full
-                                                        ? ' [Penuh]'
+                                                        ? ' [Penuh · Koreksi penghuni]'
                                                         : ` (Sisa ${room.available_slots})`}
                                                 </option>
                                             );
@@ -318,6 +385,21 @@ export default function PenempatanPenghuni({
                                     </optgroup>
                                 ))}
                             </select>
+                            {selectedRoom && selectedRoom.available_slots <= 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        openFullRoomCorrection(selectedRoom)
+                                    }
+                                    className="text-primary mt-1.5 inline-flex items-center gap-1 text-xs font-medium hover:underline"
+                                >
+                                    <PencilLine className="size-3.5" />
+                                    Kamar {selectedRoom.nomor_kamar} penuh —
+                                    buka popup koreksi penghuni (
+                                    {selectedRoom.occupants?.length ?? 0}{' '}
+                                    penghuni)
+                                </button>
+                            )}
                         </FormField>
                     </div>
 
@@ -402,6 +484,205 @@ export default function PenempatanPenghuni({
                 searchPlaceholder="Cari NIM, email, atau status..."
                 emptyMessage="Belum ada data penempatan pra-daftar di asrama ini."
             />
+
+            <Modal
+                open={fullRoomModal !== null}
+                onClose={() =>
+                    !replaceForm.processing && setFullRoomModal(null)
+                }
+                title={
+                    fullRoomModal
+                        ? `Koreksi Penghuni — Kamar ${fullRoomModal.nomor_kamar}`
+                        : 'Koreksi Penghuni Kamar'
+                }
+            >
+                {fullRoomModal && (
+                    <form onSubmit={handleReplaceSubmit} className="space-y-4">
+                        <div className="border-base-300 bg-base-200/50 rounded-xl border p-3 text-xs sm:text-sm">
+                            <p className="font-semibold">
+                                {fullRoomModal.gedung_nama} ·{' '}
+                                {fullRoomModal.lantai_nama} · Kamar{' '}
+                                {fullRoomModal.nomor_kamar}
+                            </p>
+                            <p className="text-muted mt-0.5 text-xs">
+                                Kamar sudah penuh ({fullRoomModal.active_count}/
+                                {fullRoomModal.kapasitas}
+                                {fullRoomModal.waiting_count > 0
+                                    ? ` + ${fullRoomModal.waiting_count} antrean`
+                                    : ''}
+                                ). Pilih penghuni yang datanya keliru untuk
+                                mengganti NIM / ID / email / akun SSO dan
+                                menyimpan penempatan baru.
+                            </p>
+                        </div>
+
+                        {(fullRoomModal.occupants ?? []).length === 0 ? (
+                            <div className="border-warning/40 bg-warning/10 rounded-xl border p-3 text-xs">
+                                Kamar ini sedang ditahan oleh pendaftaran online
+                                ({fullRoomModal.reserved_count} reservasi aktif)
+                                sehingga belum memiliki penghuni aktif/pra-daftar
+                                yang dapat diganti di sini.
+                            </div>
+                        ) : (
+                            <>
+                                <div className="space-y-2">
+                                    <p className="text-xs font-semibold tracking-wide uppercase opacity-70">
+                                        Pilih Penghuni yang Datanya Salah (
+                                        {fullRoomModal.occupants?.length ?? 0}{' '}
+                                        terdaftar)
+                                    </p>
+                                    <div className="space-y-2">
+                                        {(fullRoomModal.occupants ?? []).map(
+                                            (occ) => {
+                                                const isSelected =
+                                                    replaceForm.data
+                                                        .target_id === occ.id &&
+                                                    replaceForm.data
+                                                        .target_kind ===
+                                                        occ.kind;
+                                                return (
+                                                    <label
+                                                        key={`${occ.kind}-${occ.id}`}
+                                                        className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition ${
+                                                            isSelected
+                                                                ? 'border-primary bg-primary/5 ring-primary/20 ring-2'
+                                                                : 'border-base-300 hover:border-primary/40'
+                                                        }`}
+                                                    >
+                                                        <input
+                                                            type="radio"
+                                                            name="replace_occupant_target"
+                                                            className="radio radio-primary radio-sm mt-0.5"
+                                                            checked={isSelected}
+                                                            onChange={() => {
+                                                                replaceForm.setData(
+                                                                    (prev) => ({
+                                                                        ...prev,
+                                                                        target_kind:
+                                                                            occ.kind,
+                                                                        target_id:
+                                                                            occ.id,
+                                                                        identifier:
+                                                                            form.data.identifier.trim() ||
+                                                                            occ.identifier,
+                                                                    }),
+                                                                );
+                                                            }}
+                                                        />
+                                                        <div className="min-w-0 flex-1 space-y-0.5 text-xs">
+                                                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                                                <span className="flex items-center gap-1.5 text-sm font-semibold">
+                                                                    <UserCheck className="text-primary size-3.5 shrink-0" />
+                                                                    {occ.nama}
+                                                                </span>
+                                                                <Badge
+                                                                    color={
+                                                                        occ.kind ===
+                                                                        'active'
+                                                                            ? 'green'
+                                                                            : 'yellow'
+                                                                    }
+                                                                >
+                                                                    {occ.kind ===
+                                                                    'active'
+                                                                        ? 'Penghuni Aktif'
+                                                                        : 'Menunggu Data Diri'}
+                                                                </Badge>
+                                                            </div>
+                                                            <p className="text-muted break-all">
+                                                                {occ.nim_nip
+                                                                    ? `NIM/ID: ${occ.nim_nip}`
+                                                                    : `ID: ${occ.identifier}`}
+                                                                {occ.email
+                                                                    ? ` · ${occ.email}`
+                                                                    : ''}
+                                                            </p>
+                                                        </div>
+                                                    </label>
+                                                );
+                                            },
+                                        )}
+                                    </div>
+                                    {replaceForm.errors.target_id && (
+                                        <p className="text-error text-xs">
+                                            {replaceForm.errors.target_id}
+                                        </p>
+                                    )}
+                                </div>
+
+                                <FormField
+                                    label="NIM / ID / Email / Akun SSO Pengganti *"
+                                    error={replaceForm.errors.identifier}
+                                >
+                                    <input
+                                        type="text"
+                                        required
+                                        className={inputClass}
+                                        placeholder="Masukkan NIM, email, atau akun SSO yang benar"
+                                        value={replaceForm.data.identifier}
+                                        onChange={(e) =>
+                                            replaceForm.setData(
+                                                'identifier',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                </FormField>
+
+                                <FormField
+                                    label="Catatan Koreksi (opsional)"
+                                    error={replaceForm.errors.catatan}
+                                >
+                                    <input
+                                        type="text"
+                                        className={inputClass}
+                                        placeholder="Contoh: Perbaikan typo NIM penghuni lama"
+                                        value={replaceForm.data.catatan}
+                                        onChange={(e) =>
+                                            replaceForm.setData(
+                                                'catatan',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                </FormField>
+
+                                {replaceForm.errors.kamar_id && (
+                                    <p className="text-error text-xs">
+                                        {replaceForm.errors.kamar_id}
+                                    </p>
+                                )}
+
+                                <div className="flex justify-end gap-2 pt-2">
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        disabled={replaceForm.processing}
+                                        onClick={() => setFullRoomModal(null)}
+                                    >
+                                        Batal
+                                    </Button>
+                                    <Button
+                                        type="submit"
+                                        disabled={
+                                            replaceForm.processing ||
+                                            !replaceForm.data.target_id ||
+                                            replaceForm.data.identifier.trim() ===
+                                                ''
+                                        }
+                                        className="gap-1.5"
+                                    >
+                                        <DoorOpen className="size-4" />
+                                        {replaceForm.processing
+                                            ? 'Menyimpan...'
+                                            : 'Simpan Penempatan Baru'}
+                                    </Button>
+                                </div>
+                            </>
+                        )}
+                    </form>
+                )}
+            </Modal>
 
             <ConfirmDialog
                 open={cancelTarget !== null}

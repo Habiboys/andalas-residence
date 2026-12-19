@@ -47,6 +47,17 @@ type Props = {
     housingProfileReady?: boolean;
     housingProfileUrl?: string;
     housingStatusUrl?: string;
+    pending_room_placement?: {
+        gedung_nama: string;
+        gedung_kode?: string;
+        kamar_nomor: string;
+        catatan?: string | null;
+    } | null;
+    active_room_placement?: {
+        gedung_nama: string;
+        gedung_kode?: string;
+        kamar_nomor: string;
+    } | null;
     policy_open?: boolean;
     policy_category?: string;
     policy_closed_reason?: string | null;
@@ -176,6 +187,8 @@ function LinearStepper({
 export default function Registration({
     housingProfileReady = true,
     housingProfileUrl,
+    pending_room_placement = null,
+    active_room_placement = null,
     policy_open = false,
     policy_category = 'local_non_kipk',
     policy_closed_reason = null,
@@ -259,9 +272,11 @@ export default function Registration({
         !isAsn &&
         !isExternalCampus &&
         !isInternationalOrPostgrad &&
-        initialUser?.angkatan != null &&
-        selectedPeriod?.angkatan_maba != null &&
-        Number(initialUser.angkatan) === Number(selectedPeriod.angkatan_maba);
+        ((initialUser?.angkatan != null &&
+            selectedPeriod?.angkatan_maba != null &&
+            Number(initialUser.angkatan) ===
+                Number(selectedPeriod.angkatan_maba)) ||
+            initialUser?.student_stage === 'Mahasiswa binaan');
     const isSeniorMonthlyEligible =
         !isAsn &&
         initialUser?.angkatan != null &&
@@ -274,11 +289,12 @@ export default function Registration({
         isInternationalOrPostgrad ||
         isSeniorMonthlyEligible ||
         (policy_monthly_allowed && !isMaba);
+    const canSelectDaily = !isMaba;
     const allowedUnits = [
         'year',
         ...(canSelectSemester ? ['semester'] : []),
         ...(canSelectMonthly ? ['month'] : []),
-        'day',
+        ...(canSelectDaily ? ['day'] : []),
     ];
     const room = rooms.find((r) => r.id === form.data.preferences[0].kamar_id);
     const rateUnit =
@@ -442,7 +458,7 @@ export default function Registration({
                 title="Pendaftaran Asrama"
                 subtitle="Pilih kamar, unggah berkas, selesaikan pembayaran, dan lakukan verifikasi berkas saat check-in dalam satu alur."
             />
-            {!policy_open && (
+            {!pending_room_placement && !policy_open && (
                 <div className="alert alert-warning block space-y-1 text-sm">
                     <p className="font-semibold">
                         Pendaftaran belum dibuka untuk kategori{' '}
@@ -462,20 +478,22 @@ export default function Registration({
                     )}
                 </div>
             )}
-            {policy_open && periods.length === 0 && (
+            {!pending_room_placement && policy_open && periods.length === 0 && (
                 <p className="alert alert-warning">
                     Pendaftaran belum dibuka karena periode hunian aktif belum
                     tersedia. Hubungi pengelola.
                 </p>
             )}
             <Card className="space-y-4 border-0 bg-transparent p-0 shadow-none sm:border sm:border-base-300 sm:bg-base-100 sm:p-5 sm:shadow-xs">
-                {!pending && (
-                    <p>
-                        {kipk
-                            ? 'Terdaftar sebagai pendaftar KIP-K. Sistem menempatkan kamar sesuai prioritas dan kapasitas.'
-                            : `${initialUser?.student_stage ? `${initialUser.student_stage}. ` : ''}Pilih kamar yang tersedia sesuai kategori Anda.`}
-                    </p>
-                )}
+                {!pending &&
+                    !pending_room_placement &&
+                    !(initialUser?.status_huni === 'aktif' && !canContinue) && (
+                        <p>
+                            {kipk
+                                ? 'Terdaftar sebagai pendaftar KIP-K. Sistem menempatkan kamar sesuai prioritas dan kapasitas.'
+                                : `${initialUser?.student_stage ? `${initialUser.student_stage}. ` : ''}Pilih kamar yang tersedia sesuai kategori Anda.`}
+                        </p>
+                    )}
                 {initialUser?.inactive_reason === 'letter_issued' && (
                     <p>
                         Arsip surat tetap tersedia. Anda dapat mendaftar hunian
@@ -621,6 +639,7 @@ export default function Registration({
                                     templates={templates}
                                     paymentAccounts={payment_accounts}
                                     virtualAccounts={virtual_accounts}
+                                    agreementClauses={agreement_clauses}
                                     embedded
                                     onStepPreviewChange={setStepPreview}
                                 />
@@ -628,12 +647,89 @@ export default function Registration({
                         );
                     }
 
-                    if (initialUser?.status_huni === 'aktif' && !canContinue) {
+                    if (pending_room_placement) {
                         return (
-                            <p>
-                                Anda masih menghuni asrama. Selesaikan check-out
-                                sebelum mendaftar lagi.
-                            </p>
+                            <div className="space-y-3 rounded-xl border border-emerald-300 bg-emerald-50/70 p-4 sm:p-5">
+                                <div className="flex items-start gap-3">
+                                    <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600/15 text-emerald-700">
+                                        <BedDouble className="size-5" />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <p className="text-base font-bold text-emerald-950">
+                                            Anda sudah terdaftar &amp;
+                                            ditempatkan di{' '}
+                                            {pending_room_placement.gedung_nama}{' '}
+                                            · Kamar{' '}
+                                            {pending_room_placement.kamar_nomor}
+                                        </p>
+                                        <p className="text-sm text-emerald-900/85">
+                                            Fasilitator asrama telah mencatat
+                                            penempatan kamar Anda. Anda tidak
+                                            perlu memilih kamar lagi — silakan
+                                            lengkapi data diri Anda sekarang
+                                            agar penempatan kamar langsung aktif
+                                            otomatis.
+                                        </p>
+                                    </div>
+                                </div>
+                                <div>
+                                    <Link
+                                        href={
+                                            housingProfileUrl ??
+                                            '/mahasiswa/data-hunian'
+                                        }
+                                        className="btn btn-primary"
+                                    >
+                                        Lengkapi Data Diri Sekarang
+                                    </Link>
+                                </div>
+                            </div>
+                        );
+                    }
+
+                    if (initialUser?.status_huni === 'aktif' && !canContinue) {
+                        if (!housingProfileReady && housingProfileUrl) {
+                            return (
+                                <div className="space-y-3 rounded-xl border border-emerald-300 bg-emerald-50/70 p-4 sm:p-5">
+                                    <div className="space-y-1">
+                                        <p className="text-base font-bold text-emerald-950">
+                                            Anda sudah ditempatkan di{' '}
+                                            {active_room_placement
+                                                ? `${active_room_placement.gedung_nama} · Kamar ${active_room_placement.kamar_nomor}`
+                                                : 'asrama'}
+                                        </p>
+                                        <p className="text-sm text-emerald-900/85">
+                                            Penempatan kamar Anda sudah tercatat
+                                            aktif. Silakan lengkapi data diri
+                                            Anda terlebih dahulu agar data
+                                            penghuni lengkap.
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <Link
+                                            href={housingProfileUrl}
+                                            className="btn btn-primary"
+                                        >
+                                            Lengkapi Data Diri Sekarang
+                                        </Link>
+                                    </div>
+                                </div>
+                            );
+                        }
+
+                        return (
+                            <div className="space-y-2 rounded-xl border border-base-300 bg-base-200/40 p-4 text-sm">
+                                <p className="font-semibold">
+                                    Anda sudah terdaftar dan masih menghuni{' '}
+                                    {active_room_placement
+                                        ? `${active_room_placement.gedung_nama} · Kamar ${active_room_placement.kamar_nomor}`
+                                        : 'asrama'}
+                                    .
+                                </p>
+                                <p className="text-base-content/75">
+                                    Selesaikan check-out sebelum mendaftar lagi.
+                                </p>
+                            </div>
                         );
                     }
 
@@ -657,6 +753,7 @@ export default function Registration({
                     return null;
                 })()}
                 {!pending &&
+                    !pending_room_placement &&
                     (initialUser?.status_huni !== 'aktif' || canContinue) &&
                     housingProfileReady && (
                         <form
@@ -890,7 +987,8 @@ export default function Registration({
                                                             title: 'Per hari',
                                                             subtitle:
                                                                 'Pilih tanggal masuk & keluar',
-                                                            visible: true,
+                                                            visible:
+                                                                canSelectDaily,
                                                         },
                                                     ]
                                                         .filter(
@@ -945,11 +1043,20 @@ export default function Registration({
                                                             );
                                                         })}
                                                 </div>
+                                                {isMaba && (
+                                                    <p className="text-base-content/65 text-xs">
+                                                        Mahasiswa baru (binaan)
+                                                        otomatis menggunakan
+                                                        satuan tarif 1 tahun
+                                                        akademik.
+                                                    </p>
+                                                )}
                                             </fieldset>
 
                                             {['year', 'semester'].includes(
                                                 rateUnit,
-                                            ) && (
+                                            ) &&
+                                                !isAsn && (
                                                 <fieldset className="border-base-200 space-y-2.5 border-t pt-4">
                                                     <legend className="text-sm font-semibold">
                                                         Dasar tarif

@@ -379,3 +379,34 @@ it('renders registration operational and amendment forms inside modals rather th
     expect(html).toContain('Catat Pencairan KIP-K');
     expect(html).toContain('<dialog class="modal');
 });
+
+it('hides Catat bukti transfer penyewa umum button for fasilitator role', () => {
+    const registration = makeRegistration({
+        id: 'reg-pub-fas',
+        stay_kind: 'non_student',
+        can_operate: true,
+        tagihan: {
+            id: 'inv-pub-1',
+            nomor: 'REG-1231231',
+            total: '100000',
+            total_dibayar: '0',
+            sponsor_total: '0',
+            sponsor_paid: '0',
+            pembayaran: [],
+        },
+    });
+
+    const html = renderToStaticMarkup(
+        <RegistrationDetailCard
+            r={registration}
+            manager={false}
+            finance={false}
+            leader={false}
+            rooms={[]}
+            role="fasilitator"
+        />,
+    );
+
+    expect(html).not.toContain('Catat bukti transfer penyewa umum');
+    expect(html).not.toContain('Catat Bukti Transfer Penyewa Umum');
+});

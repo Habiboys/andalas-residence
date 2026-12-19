@@ -3,261 +3,186 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>[E-Receipt] {{ $receipt['organization'] }}</title>
+    <title>E-Receipt Pembayaran - Andalas Residence</title>
 </head>
-<body style="margin:0;padding:0;background-color:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111827;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f3f4f6;padding:24px 12px;">
+<body style="margin:0;padding:0;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111827;">
+    @php
+        $isPaid = (bool) ($receipt['is_paid'] ?? false);
+        $fmt = static fn (float $n): string => number_format($n, 0, ',', '.');
+        $fmtDec = static fn (float $n): string => number_format($n, 2, ',', '.');
+    @endphp
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f4f4f5;padding:28px 12px;">
         <tr>
             <td align="center">
-                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#111827;color:#f9fafb;border-radius:16px;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,0.18);">
-                    {{-- Top Order & Timestamp Bar --}}
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#ffffff;border:1px solid #e4e4e7;">
+                    {{-- Header --}}
                     <tr>
-                        <td style="padding:24px 24px 12px 24px;">
+                        <td style="padding:22px 28px 16px 28px;border-bottom:1px solid #111827;">
                             <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                                 <tr>
-                                    <td valign="top" style="font-size:12px;color:#9ca3af;">
-                                        #Transaksi
-                                        <div style="margin-top:4px;font-size:14px;font-weight:700;color:#ffffff;letter-spacing:0.3px;">
-                                            {{ $receipt['order_code'] }}
-                                        </div>
+                                    <td valign="top">
+                                        <div style="font-size:15px;font-weight:700;color:#111827;letter-spacing:0.2px;">Andalas Residence</div>
+                                        <div style="font-size:12px;color:#52525b;margin-top:2px;">Universitas Andalas</div>
                                     </td>
-                                    <td valign="top" align="right" style="font-size:12px;color:#d1d5db;white-space:nowrap;">
-                                        {{ $receipt['timestamp'] }}
-                                    </td>
-                                </tr>
-                            </table>
-                        </td>
-                    </tr>
-
-                    {{-- Organization Info Box --}}
-                    <tr>
-                        <td style="padding:8px 24px 16px 24px;">
-                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#1f2937;border:1px solid #374151;border-radius:12px;">
-                                <tr>
-                                    <td style="padding:16px 18px;">
-                                        <div style="text-align:center;font-size:15px;font-weight:700;color:#ffffff;margin-bottom:12px;">
-                                            {{ $receipt['organization'] }}
-                                        </div>
-                                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-size:12px;line-height:1.55;">
-                                            <tr>
-                                                <td width="92" valign="top" style="color:#9ca3af;padding-bottom:6px;">No. Telepon</td>
-                                                <td width="10" valign="top" style="color:#9ca3af;padding-bottom:6px;">:</td>
-                                                <td valign="top" style="color:#60a5fa;font-weight:600;padding-bottom:6px;">{{ $receipt['phone'] }}</td>
-                                            </tr>
-                                            <tr>
-                                                <td width="92" valign="top" style="color:#9ca3af;">Alamat</td>
-                                                <td width="10" valign="top" style="color:#9ca3af;">:</td>
-                                                <td valign="top" style="color:#d1d5db;">{{ $receipt['address'] }}</td>
-                                            </tr>
-                                        </table>
+                                    <td valign="top" align="right" style="font-size:11px;color:#52525b;">
+                                        <div>E-Receipt Pembayaran</div>
+                                        <div style="margin-top:2px;">{{ $receipt['timestamp'] }}</div>
                                     </td>
                                 </tr>
                             </table>
                         </td>
                     </tr>
 
-                    {{-- Hero Total Dibayar --}}
+                    {{-- Body --}}
                     <tr>
-                        <td align="center" style="padding:10px 24px 18px 24px;">
-                            <div style="font-size:12px;color:#9ca3af;margin-bottom:6px;">
-                                {{ $receipt['is_paid'] ? 'Total Dibayar' : 'Nominal Pembayaran Diajukan' }}
-                            </div>
-                            <div style="font-size:28px;font-weight:800;color:#ffffff;letter-spacing:-0.4px;">
-                                Rp {{ number_format((float) $receipt['amount_paid'], 2, ',', '.') }}
-                            </div>
-                        </td>
-                    </tr>
-
-                    {{-- Resident / Order Information Box --}}
-                    <tr>
-                        <td style="padding:0 24px 14px 24px;">
-                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#1f2937;border:1px solid #374151;border-radius:12px;">
+                        <td style="padding:24px 28px;">
+                            {{-- Amount & Status --}}
+                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:20px;border-bottom:1px solid #e4e4e7;padding-bottom:18px;">
                                 <tr>
-                                    <td style="padding:16px 18px;">
-                                        <div style="font-size:13px;font-weight:700;color:#ffffff;margin-bottom:10px;">
-                                            Informasi Penghuni &amp; Tagihan
+                                    <td valign="middle">
+                                        <div style="font-size:12px;color:#52525b;margin-bottom:4px;">
+                                            {{ $isPaid ? 'Total Pembayaran Lunas' : 'Nominal Pembayaran Diajukan' }}
                                         </div>
-                                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-size:12px;line-height:1.6;">
-                                            <tr>
-                                                <td width="110" valign="top" style="color:#9ca3af;">Nama Penghuni</td>
-                                                <td width="10" valign="top" style="color:#9ca3af;">:</td>
-                                                <td valign="top" style="color:#f9fafb;font-weight:600;">{{ $receipt['customer_name'] }}</td>
-                                            </tr>
-                                            <tr>
-                                                <td width="110" valign="top" style="color:#9ca3af;">NIM / NIP</td>
-                                                <td width="10" valign="top" style="color:#9ca3af;">:</td>
-                                                <td valign="top" style="color:#f9fafb;">{{ $receipt['identity_number'] }}</td>
-                                            </tr>
-                                            <tr>
-                                                <td width="110" valign="top" style="color:#9ca3af;">No. Telepon</td>
-                                                <td width="10" valign="top" style="color:#9ca3af;">:</td>
-                                                <td valign="top" style="color:#f9fafb;">{{ $receipt['customer_phone'] }}</td>
-                                            </tr>
-                                            <tr>
-                                                <td width="110" valign="top" style="color:#9ca3af;">Gedung / Kamar</td>
-                                                <td width="10" valign="top" style="color:#9ca3af;">:</td>
-                                                <td valign="top" style="color:#f9fafb;">{{ $receipt['room_label'] }}</td>
-                                            </tr>
-                                            <tr>
-                                                <td width="110" valign="top" style="color:#9ca3af;">No. Tagihan</td>
-                                                <td width="10" valign="top" style="color:#9ca3af;">:</td>
-                                                <td valign="top" style="color:#f9fafb;">{{ $receipt['invoice_number'] }}</td>
-                                            </tr>
-                                        </table>
-                                    </td>
-                                </tr>
-                            </table>
-                        </td>
-                    </tr>
-
-                    {{-- Itemized Details Box --}}
-                    <tr>
-                        <td style="padding:0 24px 14px 24px;">
-                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#1f2937;border:1px solid #374151;border-radius:12px;">
-                                <tr>
-                                    <td style="padding:16px 18px;">
-                                        <div style="font-size:13px;font-weight:700;color:#ffffff;margin-bottom:10px;">
-                                            Rincian Pembayaran
+                                        <div style="font-size:24px;font-weight:700;color:#111827;letter-spacing:-0.3px;">
+                                            Rp {{ $fmtDec((float) $receipt['amount_paid']) }}
                                         </div>
-                                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-size:12px;">
-                                            <tr>
-                                                <th align="left" style="color:#9ca3af;font-weight:600;padding-bottom:8px;border-bottom:1px solid #374151;">Uraian</th>
-                                                <th align="center" width="46" style="color:#9ca3af;font-weight:600;padding-bottom:8px;border-bottom:1px solid #374151;">Qty</th>
-                                                <th align="right" width="110" style="color:#9ca3af;font-weight:600;padding-bottom:8px;border-bottom:1px solid #374151;">Nominal</th>
-                                            </tr>
-                                            @foreach ($receipt['items'] as $item)
-                                                <tr>
-                                                    <td valign="top" style="padding:8px 8px 8px 0;color:#f9fafb;font-weight:600;">
-                                                        {{ $item['name'] }}
-                                                        @if (! empty($item['detail']))
-                                                            <div style="font-size:11px;font-weight:400;color:#9ca3af;margin-top:2px;">
-                                                                {{ $item['detail'] }}
-                                                            </div>
-                                                        @endif
-                                                    </td>
-                                                    <td valign="top" align="center" style="padding:8px 4px;color:#d1d5db;">
-                                                        {{ $item['qty'] }}x
-                                                    </td>
-                                                    <td valign="top" align="right" style="padding:8px 0;color:#f9fafb;white-space:nowrap;">
-                                                        {{ number_format((float) $item['price'], 0, ',', '.') }}
-                                                    </td>
-                                                </tr>
-                                            @endforeach
-                                            <tr>
-                                                <td style="padding-top:10px;border-top:1px solid #374151;color:#ffffff;font-weight:700;">Total Item</td>
-                                                <td align="center" style="padding-top:10px;border-top:1px solid #374151;color:#ffffff;font-weight:700;">{{ $receipt['items_qty_total'] }}</td>
-                                                <td align="right" style="padding-top:10px;border-top:1px solid #374151;color:#ffffff;font-weight:700;white-space:nowrap;">
-                                                    {{ number_format((float) $receipt['items_subtotal'], 0, ',', '.') }}
-                                                </td>
-                                            </tr>
-                                        </table>
-                                    </td>
-                                </tr>
-                            </table>
-                        </td>
-                    </tr>
-
-                    {{-- Total Breakdown Box --}}
-                    <tr>
-                        <td style="padding:0 24px 16px 24px;">
-                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#1f2937;border:1px solid #374151;border-radius:12px;">
-                                <tr>
-                                    <td style="padding:16px 18px;">
-                                        <div style="font-size:13px;font-weight:700;color:#ffffff;margin-bottom:10px;">
-                                            Ringkasan Total
+                                        <div style="font-size:12px;color:#52525b;margin-top:4px;">
+                                            No. Transaksi: <strong style="color:#111827;">{{ $receipt['order_code'] }}</strong>
                                         </div>
-                                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-size:12px;line-height:1.7;">
-                                            <tr>
-                                                <td style="color:#d1d5db;">Total Tagihan</td>
-                                                <td align="right" style="color:#f9fafb;white-space:nowrap;">Rp {{ number_format((float) $receipt['invoice_total'], 0, ',', '.') }}</td>
-                                            </tr>
-                                            <tr>
-                                                <td style="color:#d1d5db;">Total Terverifikasi Lunas</td>
-                                                <td align="right" style="color:#f9fafb;white-space:nowrap;">Rp {{ number_format((float) $receipt['invoice_paid'], 0, ',', '.') }}</td>
-                                            </tr>
-                                            <tr>
-                                                <td style="color:#d1d5db;">Sisa Tagihan</td>
-                                                <td align="right" style="color:#f9fafb;white-space:nowrap;">Rp {{ number_format((float) $receipt['remaining'], 0, ',', '.') }}</td>
-                                            </tr>
-                                            <tr>
-                                                <td style="padding-top:10px;border-top:1px solid #374151;color:#ffffff;font-weight:700;">Nominal Transaksi Ini</td>
-                                                <td align="right" style="padding-top:10px;border-top:1px solid #374151;color:#ffffff;font-weight:700;white-space:nowrap;">
-                                                    Rp {{ number_format((float) $receipt['amount_paid'], 0, ',', '.') }}
-                                                </td>
-                                            </tr>
-                                        </table>
                                     </td>
-                                </tr>
-                            </table>
-                        </td>
-                    </tr>
-
-                    {{-- Payment Method & Stamp --}}
-                    <tr>
-                        <td style="padding:4px 24px 16px 24px;">
-                            <div style="font-size:12px;color:#9ca3af;margin-bottom:6px;">Metode Pembayaran</div>
-                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
-                                <tr>
-                                    <td valign="top" style="font-size:13px;font-weight:700;color:#ffffff;">
-                                        {{ $receipt['payment_method'] }}
-                                        @if (! empty($receipt['target_account']))
-                                            <div style="font-size:11px;font-weight:400;color:#9ca3af;margin-top:3px;">
-                                                Tujuan: {{ $receipt['target_account'] }}
-                                            </div>
-                                        @endif
-                                        @if (! empty($receipt['sender_name']))
-                                            <div style="font-size:11px;font-weight:400;color:#9ca3af;margin-top:2px;">
-                                                Pengirim: {{ $receipt['sender_name'] }}
-                                            </div>
+                                    <td valign="top" align="right">
+                                        @if ($isPaid)
+                                            <span style="display:inline-block;padding:5px 10px;border:1px solid #15803d;background-color:#f0fdf4;color:#166534;font-size:11px;font-weight:700;letter-spacing:0.4px;text-transform:uppercase;">
+                                                LUNAS
+                                            </span>
+                                        @else
+                                            <span style="display:inline-block;padding:5px 10px;border:1px solid #b45309;background-color:#fffbeb;color:#92400e;font-size:11px;font-weight:700;letter-spacing:0.4px;text-transform:uppercase;">
+                                                MENUNGGU VERIFIKASI BANK
+                                            </span>
                                         @endif
                                     </td>
-                                    <td valign="top" align="right" style="font-size:14px;font-weight:700;color:#ffffff;white-space:nowrap;">
-                                        Rp {{ number_format((float) $receipt['amount_paid'], 0, ',', '.') }}
+                                </tr>
+                            </table>
+
+                            {{-- Customer & Billing Details --}}
+                            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:#52525b;margin-bottom:8px;">
+                                Informasi Penghuni &amp; Tagihan
+                            </div>
+                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid #e4e4e7;margin-bottom:20px;">
+                                <tr>
+                                    <td style="padding:7px 0;font-size:13px;color:#52525b;border-bottom:1px solid #f4f4f5;width:38%;">Nama</td>
+                                    <td style="padding:7px 0;font-size:13px;color:#111827;font-weight:600;border-bottom:1px solid #f4f4f5;text-align:right;">{{ $receipt['customer_name'] }}</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:7px 0;font-size:13px;color:#52525b;border-bottom:1px solid #f4f4f5;">NIM / Identitas</td>
+                                    <td style="padding:7px 0;font-size:13px;color:#111827;border-bottom:1px solid #f4f4f5;text-align:right;">{{ $receipt['identity_number'] }}</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:7px 0;font-size:13px;color:#52525b;border-bottom:1px solid #f4f4f5;">No. Telepon</td>
+                                    <td style="padding:7px 0;font-size:13px;color:#111827;border-bottom:1px solid #f4f4f5;text-align:right;">{{ $receipt['customer_phone'] }}</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:7px 0;font-size:13px;color:#52525b;border-bottom:1px solid #f4f4f5;vertical-align:top;">Gedung / Kamar</td>
+                                    <td style="padding:7px 0;font-size:13px;color:#111827;border-bottom:1px solid #f4f4f5;text-align:right;">{{ $receipt['room_label'] }}</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:7px 0;font-size:13px;color:#52525b;border-bottom:1px solid #f4f4f5;">No. Tagihan / Pengajuan</td>
+                                    <td style="padding:7px 0;font-size:13px;color:#111827;font-weight:600;border-bottom:1px solid #f4f4f5;text-align:right;">{{ $receipt['invoice_number'] }}</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:7px 0;font-size:13px;color:#52525b;border-bottom:1px solid #f4f4f5;">Metode Pembayaran</td>
+                                    <td style="padding:7px 0;font-size:13px;color:#111827;border-bottom:1px solid #f4f4f5;text-align:right;">{{ $receipt['payment_method'] }}</td>
+                                </tr>
+                                @if (! empty($receipt['target_account']))
+                                    <tr>
+                                        <td style="padding:7px 0;font-size:13px;color:#52525b;border-bottom:1px solid #f4f4f5;vertical-align:top;">Rekening Tujuan</td>
+                                        <td style="padding:7px 0;font-size:13px;color:#111827;border-bottom:1px solid #f4f4f5;text-align:right;">{{ $receipt['target_account'] }}</td>
+                                    </tr>
+                                @endif
+                                @if (! empty($receipt['sender_name']))
+                                    <tr>
+                                        <td style="padding:7px 0;font-size:13px;color:#52525b;border-bottom:1px solid #f4f4f5;">Pengirim</td>
+                                        <td style="padding:7px 0;font-size:13px;color:#111827;border-bottom:1px solid #f4f4f5;text-align:right;">{{ $receipt['sender_name'] }}</td>
+                                    </tr>
+                                @endif
+                            </table>
+
+                            {{-- Line Items --}}
+                            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:#52525b;margin-bottom:8px;">
+                                Rincian Pembayaran
+                            </div>
+                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid #111827;border-bottom:1px solid #111827;margin-bottom:16px;">
+                                <tr>
+                                    <td style="padding:8px 0;font-size:12px;font-weight:700;color:#111827;border-bottom:1px solid #e4e4e7;">Uraian</td>
+                                    <td align="center" style="padding:8px 8px;font-size:12px;font-weight:700;color:#111827;border-bottom:1px solid #e4e4e7;width:52px;">Qty</td>
+                                    <td align="right" style="padding:8px 0;font-size:12px;font-weight:700;color:#111827;border-bottom:1px solid #e4e4e7;width:120px;">Subtotal</td>
+                                </tr>
+                                @foreach ($receipt['items'] as $item)
+                                    <tr>
+                                        <td style="padding:8px 0;font-size:13px;color:#18181b;border-bottom:1px solid #f4f4f5;vertical-align:top;">
+                                            <div>{{ $item['name'] }}</div>
+                                            @if (! empty($item['detail']))
+                                                <div style="font-size:11px;color:#71717a;margin-top:2px;">{{ $item['detail'] }}</div>
+                                            @endif
+                                        </td>
+                                        <td align="center" style="padding:8px 8px;font-size:13px;color:#52525b;border-bottom:1px solid #f4f4f5;vertical-align:top;">{{ $item['qty'] }}</td>
+                                        <td align="right" style="padding:8px 0;font-size:13px;color:#111827;border-bottom:1px solid #f4f4f5;vertical-align:top;white-space:nowrap;">Rp {{ $fmt((float) $item['price']) }}</td>
+                                    </tr>
+                                @endforeach
+                            </table>
+
+                            {{-- Totals --}}
+                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:20px;">
+                                <tr>
+                                    <td style="padding:4px 0;font-size:13px;color:#52525b;">Total Tagihan</td>
+                                    <td align="right" style="padding:4px 0;font-size:13px;color:#111827;">Rp {{ $fmt((float) $receipt['invoice_total']) }}</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:4px 0;font-size:13px;color:#52525b;">Total Terverifikasi Lunas</td>
+                                    <td align="right" style="padding:4px 0;font-size:13px;color:#111827;">Rp {{ $fmt((float) $receipt['invoice_paid']) }}</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:4px 0 8px 0;font-size:13px;color:#52525b;border-bottom:1px solid #e4e4e7;">Sisa Tagihan</td>
+                                    <td align="right" style="padding:4px 0 8px 0;font-size:13px;color:#111827;border-bottom:1px solid #e4e4e7;">Rp {{ $fmt((float) $receipt['remaining']) }}</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:10px 0 0 0;font-size:14px;font-weight:700;color:#111827;">Nominal Transaksi Ini</td>
+                                    <td align="right" style="padding:10px 0 0 0;font-size:15px;font-weight:700;color:#111827;">Rp {{ $fmt((float) $receipt['amount_paid']) }}</td>
+                                </tr>
+                            </table>
+
+                            <p style="margin:0 0 18px 0;font-size:13px;line-height:1.6;color:#27272a;">
+                                @if ($isPaid)
+                                    Terima kasih. Pembayaran Anda telah diverifikasi lunas dan tercatat resmi pada sistem Andalas Residence.
+                                @else
+                                    Terima kasih. Bukti pembayaran Anda telah kami terima dan sedang dalam proses verifikasi oleh bagian keuangan Andalas Residence.
+                                @endif
+                            </p>
+
+                            <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 18px 0;">
+                                <tr>
+                                    <td style="background-color:#15803d;">
+                                        <a href="{{ $receipt['portal_url'] }}" style="display:inline-block;padding:10px 18px;font-size:13px;font-weight:600;color:#ffffff;text-decoration:none;">
+                                            Buka Detail Pembayaran di Portal
+                                        </a>
                                     </td>
                                 </tr>
                             </table>
 
-                            {{-- Visual Status Stamp --}}
-                            <div style="text-align:center;margin-top:18px;">
-                                @if ($receipt['is_paid'])
-                                    <span style="display:inline-block;padding:6px 18px;border:2px solid #ef4444;border-radius:999px;color:#fecaca;background-color:rgba(220,38,38,0.22);font-size:12px;font-weight:800;letter-spacing:2px;">
-                                        ● LUNAS ●
-                                    </span>
-                                @else
-                                    <span style="display:inline-block;padding:6px 18px;border:2px solid #f59e0b;border-radius:999px;color:#fde68a;background-color:rgba(245,158,11,0.18);font-size:11px;font-weight:800;letter-spacing:1.2px;">
-                                        MENUNGGU VERIFIKASI BANK
-                                    </span>
-                                @endif
+                            <div style="font-size:12px;color:#71717a;">
+                                Kode Referensi: <strong style="color:#18181b;">{{ $receipt['short_reference'] }}</strong>
                             </div>
                         </td>
                     </tr>
 
-                    {{-- Large Bottom Reference Callout (Mie Gacoan Style) --}}
+                    {{-- Footer --}}
                     <tr>
-                        <td align="center" style="padding:12px 24px 28px 24px;border-top:1px dashed #374151;">
-                            <div style="font-size:12px;color:#9ca3af;margin-bottom:6px;">
-                                Kode Referensi E-Receipt:
-                            </div>
-                            <div style="font-size:32px;font-weight:800;color:#ffffff;letter-spacing:2px;margin-bottom:8px;">
-                                {{ $receipt['short_reference'] }}
-                            </div>
-                            <div style="font-size:12px;color:#d1d5db;margin-bottom:16px;">
-                                @if ($receipt['is_paid'])
-                                    Terima kasih atas pembayaran Anda. Pembayaran telah terverifikasi lunas oleh pengelola Andalas Residence.
-                                @else
-                                    Terima kasih, bukti pembayaran Anda telah kami terima dan sedang dalam proses verifikasi oleh bagian keuangan Andalas Residence.
-                                @endif
-                            </div>
-                            <a href="{{ $receipt['portal_url'] }}" style="display:inline-block;padding:10px 20px;background-color:#15803d;color:#ffffff;text-decoration:none;font-size:12px;font-weight:700;border-radius:8px;">
-                                Buka Detail Pembayaran di Portal
-                            </a>
+                        <td style="padding:14px 28px;border-top:1px solid #e4e4e7;font-size:11px;color:#71717a;line-height:1.5;">
+                            <div>{{ $receipt['address'] }} &middot; Telp: {{ $receipt['phone'] }}</div>
+                            <div style="margin-top:4px;">Email ini dikirim secara otomatis oleh Sistem Informasi Andalas Residence, Universitas Andalas. Mohon tidak membalas email ini secara langsung.</div>
                         </td>
                     </tr>
                 </table>
-
-                <p style="margin-top:14px;font-size:11px;color:#6b7280;text-align:center;">
-                    Email ini dikirim otomatis oleh Sistem Informasi Andalas Residence Universitas Andalas.
-                </p>
             </td>
         </tr>
     </table>

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Kamar;
 use App\Models\Pembayaran;
 use App\Models\ResidenceRegistration;
+use App\Models\RoomContract;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -90,13 +91,20 @@ class RoomReservations
                         || ($invoice && Pembayaran::where('tagihan_id', $invoice->id)->whereIn('status', ['menunggu_verifikasi', 'lunas'])->exists())) {
                         return;
                     }
+                    $contract = $registration->room_contract_id
+                        ? RoomContract::whereKey($registration->room_contract_id)->lockForUpdate()->first()
+                        : null;
                     $registration->update([
                         'status' => 'rejected',
                         'allocation_status' => 'released',
                         'reserved_room_id' => null,
+                        'room_contract_id' => null,
                         'notes' => 'Batas pembayaran reservasi telah berakhir.',
                     ]);
                     $invoice?->update(['status' => 'batal']);
+                    if ($contract !== null) {
+                        app(ResidenceWorkflow::class)->rebalanceContractAfterMemberLeft($contract, $registration);
+                    }
                 });
             });
     }

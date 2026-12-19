@@ -218,6 +218,7 @@ Route::middleware(['auth', 'verified', EnsureResidenceAccountAccess::class])->gr
         Route::get('/mahasiswa/export', [MahasiswaController::class, 'export'])->name('mahasiswa.export');
         Route::get('/riwayat-penghuni/export', [ResidentHistoryController::class, 'export'])->name('riwayat-penghuni.export');
         Route::post('/pending-placements', [PendingRoomPlacementController::class, 'store'])->name('pending-placements.store');
+        Route::post('/pending-placements/replace-occupant', [PendingRoomPlacementController::class, 'replaceOccupant'])->name('pending-placements.replace-occupant');
         Route::delete('/pending-placements/{pendingRoomPlacement}', [PendingRoomPlacementController::class, 'destroy'])->name('pending-placements.destroy');
         Route::post('/mahasiswa', [MahasiswaController::class, 'store'])->name('mahasiswa.store');
         Route::put('/mahasiswa/{mahasiswa}', [MahasiswaController::class, 'update'])->name('mahasiswa.update');

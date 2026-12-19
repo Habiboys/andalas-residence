@@ -403,3 +403,101 @@ it('displays exact category and closed reason when registration deadline has exp
     expect(s2Html).toContain('Mahasiswa Internasional / S2 / S3');
     expect(s2Html).toContain('Program studi jenjang S2/S3');
 });
+
+it('hides Dasar tarif selector for ASN role', () => {
+    const html = renderToStaticMarkup(
+        <Registration
+            policy_open
+            policy_category="asn"
+            periode={[
+                { id: 'p-2026', nama_periode: '2026/2027', status: 'aktif' },
+            ]}
+            initialUser={{
+                is_kipk: false,
+                client_profile_category: 'asn',
+                student_stage: 'Penghuni ASN / Dosen',
+            }}
+        />,
+    );
+
+    expect(html).toContain('Satuan tarif');
+    expect(html).not.toContain('Dasar tarif');
+    expect(html).not.toContain('Per Penghuni');
+    expect(html).not.toContain('Per Grup');
+});
+
+it('locks Mahasiswa Baru (binaan) to 1-year tariff while letting upper-year students pick other tariff units', () => {
+    const mabaHtml = renderToStaticMarkup(
+        <Registration
+            policy_open
+            policy_category="local_non_kipk"
+            policy_monthly_allowed
+            periode={[
+                {
+                    id: 'p-2026',
+                    nama_periode: '2026/2027',
+                    status: 'aktif',
+                    angkatan_maba: 2026,
+                },
+            ]}
+            initialUser={{
+                is_kipk: false,
+                angkatan: 2026,
+                student_stage: 'Mahasiswa binaan',
+                client_profile_category: 'local_non_kipk',
+            }}
+        />,
+    );
+
+    expect(mabaHtml).toContain('Per tahun');
+    expect(mabaHtml).not.toContain('Per 6 bulan');
+    expect(mabaHtml).not.toContain('Per bulan');
+    expect(mabaHtml).not.toContain('Per hari');
+
+    const tingkat2Html = renderToStaticMarkup(
+        <Registration
+            policy_open
+            policy_category="local_non_kipk"
+            policy_monthly_allowed
+            periode={[
+                {
+                    id: 'p-2026',
+                    nama_periode: '2026/2027',
+                    status: 'aktif',
+                    angkatan_maba: 2026,
+                },
+            ]}
+            initialUser={{
+                is_kipk: false,
+                angkatan: 2025,
+                student_stage: 'Mahasiswa hunian',
+                client_profile_category: 'local_non_kipk',
+            }}
+        />,
+    );
+
+    expect(tingkat2Html).toContain('Per tahun');
+    expect(tingkat2Html).toContain('Per 6 bulan');
+    expect(tingkat2Html).toContain('Per bulan');
+    expect(tingkat2Html).toContain('Per hari');
+});
+
+it('shows clear pre-placement message and direct data completion CTA when facilitator already placed the student', () => {
+    const html = renderToStaticMarkup(
+        <Registration
+            housingProfileReady={false}
+            housingProfileUrl="/mahasiswa/data-hunian"
+            pending_room_placement={{
+                gedung_nama: '(A) RPX',
+                kamar_nomor: '1A.05',
+            }}
+            initialUser={{ is_kipk: false, status_huni: 'calon' }}
+        />,
+    );
+
+    expect(html).toContain('Anda sudah terdaftar');
+    expect(html).toContain('(A) RPX');
+    expect(html).toContain('1A.05');
+    expect(html).toContain('Lengkapi Data Diri Sekarang');
+    expect(html).not.toContain('Lanjut ke pilihan kamar');
+});

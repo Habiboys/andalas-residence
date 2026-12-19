@@ -197,13 +197,20 @@ class RolePageController extends Controller
             'data-hunian' => (function () use ($request): array {
                 $user = $request->user();
                 $profile = $user->mahasiswaProfil;
+                $hasCompleteIdentity = $profile?->hasCompleteHousingIdentity() ?? false;
                 $locked = $profile
                     ? ($profile->residenceRegistrations()->whereNull('completed_at')->whereNotIn('status', ['draft', 'rejected', 'cancelled'])->exists()
-                        || $profile->penempatanKamar()->where('status', 'aktif')->exists())
+                        || ($hasCompleteIdentity && $profile->penempatanKamar()->where('status', 'aktif')->exists()))
                     : false;
                 $isSso = filled($user->sso_id) || str_ends_with(strtolower((string) $user->email), 'unand.ac.id');
 
                 $pendingPlacement = app(ApplyPendingRoomPlacement::class)->findMatchingPending($user);
+                $activePlacement = $profile?->penempatanKamar()
+                    ->with('kamar.lantai.gedung')
+                    ->where('status', 'aktif')
+                    ->latest('tanggal_mulai')
+                    ->first();
+                $activeMabaYear = Periode::where('status', 'aktif')->value('angkatan_maba');
 
                 return [
                     'profile' => $profile?->only([
@@ -227,11 +234,16 @@ class RolePageController extends Controller
                     'saveUrl' => route('residence.housing-profile'),
                     'registrationUrl' => route('mahasiswa.registration'),
                     'locked' => $locked,
-                    'pending_room_placement' => $pendingPlacement === null ? null : [
+                    'active_maba_year' => $activeMabaYear !== null ? (int) $activeMabaYear : null,
+                    'pending_room_placement' => $pendingPlacement !== null ? [
                         'gedung_nama' => $pendingPlacement->gedung?->nama_gedung ?? 'Asrama',
                         'kamar_nomor' => $pendingPlacement->kamar?->nomor_kamar ?? '-',
                         'catatan' => $pendingPlacement->catatan,
-                    ],
+                    ] : ($activePlacement?->kamar !== null && ! $hasCompleteIdentity ? [
+                        'gedung_nama' => $activePlacement->kamar->lantai?->gedung?->nama_gedung ?? 'Asrama',
+                        'kamar_nomor' => $activePlacement->kamar->nomor_kamar ?? '-',
+                        'catatan' => $activePlacement->catatan,
+                    ] : null),
                 ];
             })(),
             'registration-review' => $this->registrationReviewPayload($request),
@@ -1124,8 +1136,18 @@ class RolePageController extends Controller
             ->latest()
             ->value('status');
 
+        $pendingPlacement = app(ApplyPendingRoomPlacement::class)->findMatchingPending($request->user());
+
         return [
             'active_room' => $activeRoom,
+            'pending_room_placement' => $pendingPlacement === null ? null : [
+                'gedung_nama' => $pendingPlacement->gedung?->nama_gedung ?? 'Asrama',
+                'gedung_kode' => $pendingPlacement->gedung?->kode_gedung ?? '',
+                'kamar_nomor' => $pendingPlacement->kamar?->nomor_kamar ?? '-',
+                'catatan' => $pendingPlacement->catatan,
+            ],
+            'housing_profile_ready' => $student->hasCompleteHousingIdentity(),
+            'housing_profile_url' => route('mahasiswa.data-hunian'),
             'monthly_attendance' => $monthlyAttendance,
             'active_leave' => $activeLeave,
             'open_damage_reports' => $openDamageReports,
@@ -1471,6 +1493,7 @@ class RolePageController extends Controller
             $registration->setAttribute('can_cancel', $workflow->canStudentCancel($registration, $request->user()));
             $registration->setAttribute('payment_unlocked', $workflow->paymentUnlocked($registration));
             $registration->setAttribute('whatsapp_group_url', ResidencePolicyService::resolveWhatsappGroupUrl($registration->policy, $whatsappGroupUrls));
+            $registration->setAttribute('policy_agreement_clauses', ResidencePolicyService::agreementClausesFor($registration->policy, $registration->policy?->category ?? $resolvedCategory));
             $registration->setAttribute('amendments', DB::table('residence_amendments')->where(function ($q) use ($registration): void {
                 $q->where('subject_id', $registration->id)->orWhereJsonContains('after->registration_ids', $registration->id);
                 if ($registration->room_contract_id) {
@@ -1515,6 +1538,12 @@ class RolePageController extends Controller
             $policy?->settings['documents'] ?? [],
             fn (string $kind): bool => trim($kind) !== '' && $kind !== 'perjanjian',
         ));
+        $pendingPlacement = app(ApplyPendingRoomPlacement::class)->findMatchingPending($request->user());
+        $activeRoomPlacementModel = $student?->penempatanKamar()
+            ->with('kamar.lantai.gedung')
+            ->where('status', 'aktif')
+            ->latest('tanggal_mulai')
+            ->first();
 
         return [
             'policy_open' => $policy !== null,
@@ -1536,6 +1565,17 @@ class RolePageController extends Controller
             'housingProfileUrl' => route('mahasiswa.data-hunian'),
             'housingStatusUrl' => route('mahasiswa.registration.status'),
             'housingProfileReady' => $student?->hasCompleteHousingIdentity() ?? false,
+            'pending_room_placement' => $pendingPlacement === null ? null : [
+                'gedung_nama' => $pendingPlacement->gedung?->nama_gedung ?? 'Asrama',
+                'gedung_kode' => $pendingPlacement->gedung?->kode_gedung ?? '',
+                'kamar_nomor' => $pendingPlacement->kamar?->nomor_kamar ?? '-',
+                'catatan' => $pendingPlacement->catatan,
+            ],
+            'active_room_placement' => $activeRoomPlacementModel?->kamar === null ? null : [
+                'gedung_nama' => $activeRoomPlacementModel->kamar->lantai?->gedung?->nama_gedung ?? 'Asrama',
+                'gedung_kode' => $activeRoomPlacementModel->kamar->lantai?->gedung?->kode_gedung ?? '',
+                'kamar_nomor' => $activeRoomPlacementModel->kamar->nomor_kamar ?? '-',
+            ],
         ];
     }
 
@@ -1788,33 +1828,62 @@ class RolePageController extends Controller
             ->flatMap(fn (Gedung $b) => $b->lantai->flatMap(fn ($l) => $l->kamar->pluck('id')))
             ->values();
 
-        $activeByRoom = $allRoomIds->isEmpty()
+        $activePlacementsByRoom = $allRoomIds->isEmpty()
             ? collect()
             : PenempatanKamar::query()
+                ->with(['mahasiswa.user:id,nama,nim_nip,email'])
                 ->whereIn('kamar_id', $allRoomIds)
                 ->where('status', 'aktif')
-                ->selectRaw('kamar_id, COUNT(*) as total')
-                ->groupBy('kamar_id')
-                ->pluck('total', 'kamar_id');
+                ->get()
+                ->groupBy('kamar_id');
 
-        $waitingByRoom = $allRoomIds->isEmpty()
+        $waitingPlacementsByRoom = $allRoomIds->isEmpty()
             ? collect()
             : PendingRoomPlacement::query()
+                ->with(['matchedUser:id,nama,nim_nip,email'])
                 ->whereIn('kamar_id', $allRoomIds)
                 ->where('status', PendingRoomPlacement::STATUS_WAITING)
-                ->selectRaw('kamar_id, COUNT(*) as total')
-                ->groupBy('kamar_id')
-                ->pluck('total', 'kamar_id');
+                ->get()
+                ->groupBy('kamar_id');
 
         $reservations = app(RoomReservations::class);
         $rooms = [];
         foreach ($buildings as $building) {
             foreach ($building->lantai as $floor) {
                 foreach ($floor->kamar as $room) {
-                    $active = (int) ($activeByRoom[$room->id] ?? 0);
-                    $waiting = (int) ($waitingByRoom[$room->id] ?? 0);
+                    $activeRows = $activePlacementsByRoom->get($room->id, collect());
+                    $waitingRows = $waitingPlacementsByRoom->get($room->id, collect());
+                    $active = $activeRows->count();
+                    $waiting = $waitingRows->count();
                     $reserved = $reservations->count($room);
                     $available = max(0, (int) $room->kapasitas - $active - $waiting - $reserved);
+
+                    $occupants = [];
+                    foreach ($activeRows as $placement) {
+                        $occupantUser = $placement->mahasiswa?->user;
+                        $nim = $occupantUser !== null && ! $occupantUser->hasPendingNim() ? (string) $occupantUser->nim_nip : '';
+                        $email = (string) ($occupantUser?->email ?? '');
+                        $occupants[] = [
+                            'kind' => 'active',
+                            'id' => $placement->id,
+                            'nama' => (string) ($occupantUser?->nama ?? 'Penghuni Aktif'),
+                            'nim_nip' => $nim,
+                            'email' => $email,
+                            'identifier' => $nim !== '' ? $nim : $email,
+                            'catatan' => $placement->catatan,
+                        ];
+                    }
+                    foreach ($waitingRows as $waitRow) {
+                        $occupants[] = [
+                            'kind' => 'waiting',
+                            'id' => $waitRow->id,
+                            'nama' => (string) ($waitRow->matchedUser?->nama ?? 'Antrean Pra-Daftar'),
+                            'nim_nip' => (string) ($waitRow->matchedUser?->nim_nip ?? ''),
+                            'email' => (string) ($waitRow->matchedUser?->email ?? ''),
+                            'identifier' => (string) $waitRow->identifier,
+                            'catatan' => $waitRow->catatan,
+                        ];
+                    }
 
                     $rooms[] = [
                         'id' => $room->id,
@@ -1827,6 +1896,7 @@ class RolePageController extends Controller
                         'reserved_count' => $reserved,
                         'available_slots' => $available,
                         'status' => $room->status,
+                        'occupants' => $occupants,
                     ];
                 }
             }
@@ -1853,6 +1923,10 @@ class RolePageController extends Controller
         $user = $request->user()->load('roles', 'mahasiswaProfil.prodi');
         $role = $user->roles->first()?->name ?? 'mahasiswa';
 
+        $hasPendingRoomPlacement = $role === 'mahasiswa'
+            && $user->mahasiswaProfil?->status_huni !== 'aktif'
+            && app(ApplyPendingRoomPlacement::class)->findMatchingPending($user) !== null;
+
         return [
             'id' => $user->id,
             'nim' => $user->nim_nip,
@@ -1877,7 +1951,8 @@ class RolePageController extends Controller
             'can_use_sponsor' => $user->mahasiswaProfil && ! app(ResidenceLifecycle::class)->isLocal($user->mahasiswaProfil) && $user->client_profile_category?->value !== 'non_student',
             'status' => $user->status,
             'inactive_reason' => $user->inactive_reason,
-            'needs_service_selection' => $user->status === 'aktif' && $user->mahasiswaProfil?->status_huni === 'calon',
+            'has_pending_room_placement' => $hasPendingRoomPlacement,
+            'needs_service_selection' => $user->status === 'aktif' && $user->mahasiswaProfil?->status_huni === 'calon' && ! $hasPendingRoomPlacement,
             'barcode_code' => $user->mahasiswaProfil?->barcode_code,
             'status_huni' => $user->mahasiswaProfil?->status_huni,
             'agama' => $user->mahasiswaProfil?->agama ?: 'islam',

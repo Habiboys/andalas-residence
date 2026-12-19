@@ -56,8 +56,24 @@ class PaymentReceiptMail extends Mailable
 
         $invoice = $pembayaran->tagihan;
         $registration = $invoice?->registration;
+        $application = $registration?->application;
         $student = $pembayaran->mahasiswa;
         $user = $student?->user;
+
+        $siblingRegistrations = collect();
+        if ($application !== null) {
+            $application->loadMissing([
+                'registrations.tagihan.items',
+                'registrations.tagihan.pembayaran',
+                'registrations.reservedRoom.lantai.gedung',
+                'registrations.placement.kamar.lantai.gedung',
+            ]);
+            $siblingRegistrations = $application->registrations
+                ->filter(fn ($reg): bool => ! in_array($reg->status->value, ['draft', 'rejected', 'cancelled'], true))
+                ->values();
+        }
+        $isMultiRoomApplication = $siblingRegistrations->count() > 1;
+
         $room = $registration?->placement !== null
             ? $registration->placement->kamar
             : $registration?->reservedRoom;
@@ -78,39 +94,133 @@ class PaymentReceiptMail extends Mailable
         $itemsQtyTotal = 0;
         $itemsSubtotal = 0.0;
 
-        if ($invoice && $invoice->items->isNotEmpty()) {
-            foreach ($invoice->items as $item) {
-                $qty = max(1, (int) $item->kuantitas);
-                $lineTotal = (float) $item->kuantitas * (float) $item->harga_satuan;
-                $items[] = [
-                    'name' => (string) $item->deskripsi,
-                    'detail' => $qty > 1 ? 'Rp '.number_format((float) $item->harga_satuan, 0, ',', '.').' × '.$qty : null,
-                    'qty' => $qty,
-                    'price' => $lineTotal,
-                ];
-                $itemsQtyTotal += $qty;
-                $itemsSubtotal += $lineTotal;
-            }
-        } else {
-            $jenisLabel = match ($pembayaran->jenis_pembayaran) {
-                'sewa_asrama' => 'Sewa Asrama Andalas Residence',
-                'cicilan' => 'Pembayaran Cicilan Sewa Asrama',
-                'denda_kerusakan' => 'Biaya Perbaikan / Denda Kerusakan',
-                default => 'Pembayaran Layanan Asrama',
-            };
-            $items[] = [
-                'name' => $jenisLabel,
-                'detail' => $pembayaran->termin_ke ? 'Termin ke-'.$pembayaran->termin_ke : null,
-                'qty' => 1,
-                'price' => (float) $pembayaran->nominal,
-            ];
-            $itemsQtyTotal = 1;
-            $itemsSubtotal = (float) $pembayaran->nominal;
-        }
+        if ($isMultiRoomApplication) {
+            $siblingInvoices = $siblingRegistrations
+                ->map(fn ($reg) => $reg->tagihan)
+                ->filter()
+                ->unique('id')
+                ->values();
 
-        $invoiceTotal = $invoice ? (float) $invoice->total : (float) $pembayaran->nominal;
-        $invoicePaid = $invoice ? (float) $invoice->total_dibayar : ($pembayaran->status === 'lunas' ? (float) $pembayaran->nominal : 0.0);
-        $remaining = max(0.0, $invoiceTotal - $invoicePaid);
+            foreach ($siblingRegistrations as $siblingReg) {
+                $siblingInvoice = $siblingReg->tagihan;
+                if ($siblingInvoice !== null && $siblingInvoice->items->isNotEmpty()) {
+                    foreach ($siblingInvoice->items as $item) {
+                        $qty = max(1, (int) $item->kuantitas);
+                        $lineTotal = (float) $item->kuantitas * (float) $item->harga_satuan;
+                        $items[] = [
+                            'name' => (string) $item->deskripsi,
+                            'detail' => $qty > 1 ? 'Rp '.number_format((float) $item->harga_satuan, 0, ',', '.').' × '.$qty : null,
+                            'qty' => $qty,
+                            'price' => $lineTotal,
+                        ];
+                        $itemsQtyTotal += $qty;
+                        $itemsSubtotal += $lineTotal;
+                    }
+                } elseif ($siblingInvoice !== null) {
+                    $siblingRoom = $siblingReg->placement?->kamar ?? $siblingReg->reservedRoom;
+                    $siblingBuilding = $siblingRoom?->lantai?->gedung;
+                    $label = $siblingRoom
+                        ? trim(($siblingBuilding?->nama_gedung ? $siblingBuilding->nama_gedung.' / ' : '').$siblingRoom->nomor_kamar)
+                        : 'Sewa Asrama Andalas Residence';
+                    $lineTotal = (float) $siblingInvoice->total;
+                    $items[] = [
+                        'name' => 'Hunian '.$label,
+                        'detail' => null,
+                        'qty' => 1,
+                        'price' => $lineTotal,
+                    ];
+                    $itemsQtyTotal += 1;
+                    $itemsSubtotal += $lineTotal;
+                }
+            }
+
+            $invoiceTotal = (float) $siblingInvoices->sum(fn ($inv): float => (float) $inv->total);
+            $invoicePaid = (float) $siblingInvoices->sum(fn ($inv): float => (float) $inv->total_dibayar);
+            $remaining = max(0.0, $invoiceTotal - $invoicePaid);
+
+            $batchPayments = $siblingInvoices
+                ->flatMap(fn ($inv) => $inv->pembayaran)
+                ->filter(function (Pembayaran $p) use ($pembayaran): bool {
+                    if ($p->status === 'ditolak') {
+                        return false;
+                    }
+                    if (filled($pembayaran->bukti_transfer_path)) {
+                        if ($p->bukti_transfer_path !== $pembayaran->bukti_transfer_path) {
+                            return false;
+                        }
+
+                        return $pembayaran->status === 'lunas'
+                            ? $p->status === 'lunas'
+                            : in_array($p->status, ['menunggu_verifikasi', 'lunas'], true);
+                    }
+
+                    return $p->id === $pembayaran->id;
+                });
+
+            $amountPaid = $batchPayments->isNotEmpty()
+                ? (float) $batchPayments->sum(fn (Pembayaran $p): float => (float) $p->nominal)
+                : (float) $pembayaran->nominal;
+
+            $roomSummaries = $siblingRegistrations
+                ->map(function ($siblingReg): ?string {
+                    $r = $siblingReg->placement?->kamar ?? $siblingReg->reservedRoom;
+                    if (! $r) {
+                        return null;
+                    }
+                    $b = $r->lantai?->gedung?->nama_gedung;
+
+                    return trim(($b ? $b.' / ' : '').'Kamar '.$r->nomor_kamar);
+                })
+                ->filter()
+                ->values();
+
+            $roomLabel = $roomSummaries->isNotEmpty()
+                ? $roomSummaries->count().' Kamar ('.$roomSummaries->implode(', ').')'
+                : '-';
+
+            $invoiceNumbers = $siblingInvoices->pluck('nomor')->filter()->values();
+            $receiptCode = $application->code
+                ?: ($invoiceNumbers->isNotEmpty() ? $invoiceNumbers->implode(', ') : $pembayaran->kode_transaksi);
+        } else {
+            if ($invoice && $invoice->items->isNotEmpty()) {
+                foreach ($invoice->items as $item) {
+                    $qty = max(1, (int) $item->kuantitas);
+                    $lineTotal = (float) $item->kuantitas * (float) $item->harga_satuan;
+                    $items[] = [
+                        'name' => (string) $item->deskripsi,
+                        'detail' => $qty > 1 ? 'Rp '.number_format((float) $item->harga_satuan, 0, ',', '.').' × '.$qty : null,
+                        'qty' => $qty,
+                        'price' => $lineTotal,
+                    ];
+                    $itemsQtyTotal += $qty;
+                    $itemsSubtotal += $lineTotal;
+                }
+            } else {
+                $jenisLabel = match ($pembayaran->jenis_pembayaran) {
+                    'sewa_asrama' => 'Sewa Asrama Andalas Residence',
+                    'cicilan' => 'Pembayaran Cicilan Sewa Asrama',
+                    'denda_kerusakan' => 'Biaya Perbaikan / Denda Kerusakan',
+                    default => 'Pembayaran Layanan Asrama',
+                };
+                $items[] = [
+                    'name' => $jenisLabel,
+                    'detail' => $pembayaran->termin_ke ? 'Termin ke-'.$pembayaran->termin_ke : null,
+                    'qty' => 1,
+                    'price' => (float) $pembayaran->nominal,
+                ];
+                $itemsQtyTotal = 1;
+                $itemsSubtotal = (float) $pembayaran->nominal;
+            }
+
+            $invoiceTotal = $invoice ? (float) $invoice->total : (float) $pembayaran->nominal;
+            $invoicePaid = $invoice ? (float) $invoice->total_dibayar : ($pembayaran->status === 'lunas' ? (float) $pembayaran->nominal : 0.0);
+            $remaining = max(0.0, $invoiceTotal - $invoicePaid);
+            $amountPaid = (float) $pembayaran->nominal;
+            $roomLabel = $room
+                ? trim(($building?->nama_gedung ? $building->nama_gedung.' · ' : '').'Kamar '.$room->nomor_kamar)
+                : '-';
+            $receiptCode = $invoice?->nomor ?: $pembayaran->kode_transaksi;
+        }
 
         $methodLabel = match ($pembayaran->metode_pembayaran) {
             'virtual_account' => 'VIRTUAL ACCOUNT',
@@ -122,7 +232,6 @@ class PaymentReceiptMail extends Mailable
             $methodLabel .= ' ('.strtoupper((string) $pembayaran->nama_bank).')';
         }
 
-        $receiptCode = $invoice?->nomor ?: $pembayaran->kode_transaksi;
         $shortQueueNumber = preg_replace('/[^A-Z0-9]/', '', strtoupper((string) $pembayaran->kode_transaksi)) ?: '0000';
         $shortQueueNumber = strlen($shortQueueNumber) > 8 ? substr($shortQueueNumber, -8) : $shortQueueNumber;
 
@@ -145,13 +254,11 @@ class PaymentReceiptMail extends Mailable
             'organization' => (string) ($siteSettings['name'] ?? 'Andalas Residence - Universitas Andalas'),
             'phone' => (string) ($siteSettings['phone'] ?? '0811-6699-634'),
             'address' => (string) ($siteSettings['address'] ?? 'Gedung Asrama Roesma / M. Syaff, Kampus Limau Manis, Kec. Pauh, Kota Padang, Sumatera Barat 25163'),
-            'amount_paid' => (float) $pembayaran->nominal,
+            'amount_paid' => $amountPaid,
             'customer_name' => $user !== null ? $user->nama : 'Penghuni Asrama',
             'identity_number' => $user !== null ? $user->nim_nip : '-',
             'customer_phone' => (string) ($customerPhone ?? '-'),
-            'room_label' => $room
-                ? trim(($building?->nama_gedung ? $building->nama_gedung.' · ' : '').'Kamar '.$room->nomor_kamar)
-                : '-',
+            'room_label' => $roomLabel,
             'items' => $items,
             'items_qty_total' => $itemsQtyTotal,
             'items_subtotal' => $itemsSubtotal,

@@ -3,8 +3,11 @@
 namespace App\Services;
 
 use App\Enums\ClientProfileCategory;
+use App\Enums\TagihanStatus;
+use App\Jobs\GenerateBillingDocument;
 use App\Models\Pembayaran;
 use App\Models\ResidenceRegistration;
+use App\Models\RoomContract;
 use App\Models\RoomInvitation;
 use App\Models\User;
 use App\Notifications\ResidenceWorkflowNotification;
@@ -64,13 +67,129 @@ class ResidenceWorkflow
         }
         $memberIds = $r->roomContract !== null ? $r->roomContract->members : [$r->id];
         $invitations = RoomInvitation::whereIn('residence_registration_id', $memberIds)->get(['status', 'expires_at']);
-        if ($invitations->isEmpty()) {
+        $hasPending = $invitations->contains(fn (RoomInvitation $inv): bool => $inv->status === 'pending' && $inv->expires_at->isFuture());
+        if ($hasPending) {
             return true;
         }
-        $hasPending = $invitations->contains(fn (RoomInvitation $inv): bool => $inv->status === 'pending' && $inv->expires_at->isFuture());
-        $hasAccepted = $invitations->contains(fn (RoomInvitation $inv): bool => $inv->status === 'accepted');
 
-        return $hasPending || ! $hasAccepted;
+        if (count($memberIds) >= 2) {
+            return false;
+        }
+
+        $hasAccepted = $invitations->contains(fn (RoomInvitation $inv): bool => $inv->status === 'accepted');
+        if ($hasAccepted) {
+            return false;
+        }
+
+        // Surviving invitee whose host later cancelled: already accepted an invitation for this room.
+        if ($r->reserved_room_id !== null && $r->studentProfile !== null) {
+            $acceptedAsInvitee = RoomInvitation::where('kamar_id', $r->reserved_room_id)
+                ->where('invitee_id', $r->studentProfile->user_id)
+                ->where('status', 'accepted')
+                ->exists();
+            if ($acceptedAsInvitee) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Remove a departing member from a RoomContract (Per Kamar / Per Grup) and immediately
+     * recalculate integer Rupiah shares on all surviving active members' invoices.
+     */
+    public function rebalanceContractAfterMemberLeft(RoomContract $contract, ResidenceRegistration $leavingRegistration): void
+    {
+        $remainingIds = array_values(array_filter(
+            is_array($contract->members) ? $contract->members : [],
+            fn (string $memberId): bool => $memberId !== $leavingRegistration->id,
+        ));
+
+        if ($remainingIds === []) {
+            $contract->update([
+                'members' => [],
+                'occupants' => 0,
+                'total' => 0,
+            ]);
+
+            return;
+        }
+
+        $surviving = ResidenceRegistration::with(['tagihan.items', 'tagihan.dokumen', 'studentProfile.user'])
+            ->whereIn('id', $remainingIds)
+            ->whereNotIn('status', ['draft', 'rejected', 'cancelled'])
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
+        $orderedIds = array_values(array_filter(
+            $remainingIds,
+            fn (string $id): bool => $surviving->has($id),
+        ));
+
+        if ($orderedIds === []) {
+            $contract->update([
+                'members' => [],
+                'occupants' => 0,
+                'total' => 0,
+            ]);
+
+            return;
+        }
+
+        $contract->update([
+            'members' => $orderedIds,
+            'occupants' => count($orderedIds),
+        ]);
+
+        $totalRupiah = (int) round((float) $contract->total);
+        $count = count($orderedIds);
+
+        foreach ($orderedIds as $index => $memberId) {
+            /** @var ResidenceRegistration $memberReg */
+            $memberReg = $surviving->get($memberId);
+            $invoice = $memberReg->tagihan;
+            if ($invoice === null || $invoice->status === TagihanStatus::Batal) {
+                continue;
+            }
+
+            $shareRupiah = intdiv($totalRupiah, $count) + ($index < $totalRupiah % $count ? 1 : 0);
+            $invoice->items()->update([
+                'kuantitas' => 1,
+                'harga_satuan' => $shareRupiah,
+                'jumlah' => $shareRupiah,
+            ]);
+
+            $newTotal = max(0.0, (float) $shareRupiah - (float) $invoice->sponsor_total);
+            $paid = (float) $invoice->total_dibayar;
+            $newStatus = $paid >= $newTotal
+                ? TagihanStatus::Lunas
+                : ($paid > 0 ? TagihanStatus::Sebagian : TagihanStatus::Terbit);
+
+            $snapshot = is_array($invoice->residence_snapshot) ? $invoice->residence_snapshot : [];
+            $snapshot['amount'] = $shareRupiah;
+
+            $invoice->update([
+                'subtotal' => $shareRupiah,
+                'total' => $newTotal,
+                'status' => $newStatus,
+                'residence_snapshot' => $snapshot,
+            ]);
+
+            $invoice->dokumen()->delete();
+            GenerateBillingDocument::dispatch($invoice->id, 'invoice')->afterCommit();
+
+            $freshMember = $memberReg->fresh(['tagihan', 'roomContract', 'policy', 'studentProfile.user']);
+            if ($freshMember !== null) {
+                $this->evaluate($freshMember);
+                $this->notify(
+                    $freshMember,
+                    'Tagihan kamar grup diperbarui',
+                    'Teman sekamar membatalkan pendaftaran. Pembagian tagihan kamar Anda otomatis diperbarui menjadi Rp '.number_format($newTotal, 0, ',', '.').' ('.$count.' penghuni).',
+                );
+            }
+        }
     }
 
     public function documentsUploaded(ResidenceRegistration $r): bool
@@ -428,13 +547,27 @@ class ResidenceWorkflow
         array $uploadedFiles,
         ?string $decisionKind = null,
         ?string $decisionReason = null,
+        bool $agreementAccepted = false,
     ): void {
-        if ($uploadedFiles === [] && empty($decisionKind)) {
+        if ($uploadedFiles === [] && empty($decisionKind) && ! $agreementAccepted) {
             return;
         }
 
-        DB::transaction(function () use ($registration, $actor, $uploadedFiles, $decisionKind, $decisionReason): void {
+        DB::transaction(function () use ($registration, $actor, $uploadedFiles, $decisionKind, $decisionReason, $agreementAccepted): void {
             $r = ResidenceRegistration::whereKey($registration->id)->lockForUpdate()->firstOrFail();
+            if ($agreementAccepted && $r->agreement_accepted_at === null) {
+                $clauses = ResidencePolicyService::agreementClausesFor(
+                    $r->policy,
+                    $r->policy?->category ?? 'local_non_kipk',
+                );
+                $r->update([
+                    'agreement_accepted_at' => now(),
+                    'agreement_clauses' => $clauses,
+                ]);
+                AuditLogService::log($actor, 'registration_agreement_accepted', $r, null, [
+                    'clauses_count' => count($clauses),
+                ]);
+            }
             $approvedDecisions = $r->decisions()->where('status', 'approved')->get();
             $allowedKinds = array_unique([
                 ...($r->policy?->settings['documents'] ?? []),

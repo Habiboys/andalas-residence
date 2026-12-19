@@ -90,7 +90,7 @@ class SubmitResidenceRegistration
                 $expiresAt = $deadline ?? now()->addHours($reservationHours);
             }
 
-            $billingBasis = $kipk ? 'person' : ($data['billing_basis'] ?? 'person');
+            $billingBasis = ($kipk || $isAsn) ? 'person' : ($data['billing_basis'] ?? 'person');
             $inviteeNims = array_values(array_filter(array_map(
                 fn (mixed $nim): string => trim((string) $nim),
                 is_array($data['invitee_nims'] ?? null) ? $data['invitee_nims'] : [],
