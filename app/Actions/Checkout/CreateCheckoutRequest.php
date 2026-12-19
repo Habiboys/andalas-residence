@@ -160,8 +160,22 @@ class CreateCheckoutRequest
                 'diajukan_at' => now(),
             ]);
 
-            if ($requiresGo) {
-                $request->inspection()->create([]);
+            $activePlacementsCount = PenempatanKamar::query()
+                ->where('kamar_id', $room->id)
+                ->where('status', 'aktif')
+                ->count();
+            $pendingRoomRequests = CheckoutRequest::query()
+                ->whereNotIn('status', [CheckoutRequestStatus::Selesai, CheckoutRequestStatus::Ditolak])
+                ->whereHas('placement', fn ($q) => $q->where('kamar_id', $room->id)->where('status', 'aktif'))
+                ->get();
+            $roomEmptying = $activePlacementsCount <= 1 || $pendingRoomRequests->count() >= $activePlacementsCount;
+
+            if ($requiresGo && $roomEmptying) {
+                foreach ($pendingRoomRequests as $pendingReq) {
+                    $pendingReq->inspection()->firstOrCreate([], [
+                        'status' => RoomInspectionStatus::Menunggu,
+                    ]);
+                }
             }
 
             $created = true;
@@ -185,7 +199,7 @@ class CreateCheckoutRequest
             return;
         }
 
-        $requiresGo = $building->requiresGoInspection();
+        $buildingRequiresGo = $building->requiresGoInspection();
         $isRoomScope = $checkout->scope === CheckoutRequest::SCOPE_ROOM;
         $studentName = $checkout->mahasiswa?->user->nama ?? 'Penghuni';
 
@@ -199,22 +213,26 @@ class CreateCheckoutRequest
             ->whereHas('placement', fn ($q) => $q->where('kamar_id', $room->id)->where('status', 'aktif'))
             ->count();
 
-        $allOut = $isRoomScope || ($activePlacementsCount > 0 && $pendingCheckoutsCount >= $activePlacementsCount);
+        $allOut = $isRoomScope || $activePlacementsCount <= 1 || ($activePlacementsCount > 0 && $pendingCheckoutsCount >= $activePlacementsCount);
+        $needsGo = $buildingRequiresGo && $allOut;
         $scopeLabel = $isRoomScope ? 'Check-Out Sekamar' : 'Check-Out Sendiri';
 
-        if ($requiresGo) {
-            $subject = $allOut ? 'Kamar Checkout Siap Dicek GO' : 'Pengajuan Checkout Penghuni';
-            $message = $allOut
-                ? "Seluruh penghuni {$building->nama_gedung} Kamar {$room->nomor_kamar} (diajukan oleh {$studentName}, {$scopeLabel}) telah mengajukan checkout. Mohon GO segera melakukan pengecekan kondisi kamar."
-                : "{$studentName} mengajukan {$scopeLabel} dari {$building->nama_gedung} Kamar {$room->nomor_kamar}. Mohon monitor dan lakukan pengecekan kamar.";
-        } else {
+        if ($needsGo) {
+            $subject = 'Kamar Checkout Siap Dicek GO';
+            $message = $activePlacementsCount <= 1
+                ? "{$studentName} (penghuni tunggal) mengajukan {$scopeLabel} dari {$building->nama_gedung} Kamar {$room->nomor_kamar}. Mohon GO segera melakukan pengecekan kondisi kamar."
+                : "Seluruh penghuni {$building->nama_gedung} Kamar {$room->nomor_kamar} (termasuk {$studentName}, {$scopeLabel}) telah mengajukan checkout. Mohon GO segera melakukan pengecekan kondisi kamar.";
+        } elseif (! $buildingRequiresGo) {
             $subject = 'Pengajuan Checkout Penghuni';
             $message = "{$studentName} mengajukan {$scopeLabel} dari {$building->nama_gedung} Kamar {$room->nomor_kamar}. Gedung ini tidak memerlukan inspeksi GO dan dapat langsung difinalisasi oleh fasilitator.";
+        } else {
+            $subject = 'Pengajuan Checkout Per Orang';
+            $message = "{$studentName} mengajukan {$scopeLabel} dari {$building->nama_gedung} Kamar {$room->nomor_kamar}. Masih terdapat penghuni lain di kamar ini sehingga tidak memerlukan inspeksi GO dan dapat langsung difinalisasi oleh fasilitator.";
         }
 
         /** @var Collection<int, User> $buildingGos */
         $buildingGos = collect();
-        if ($requiresGo) {
+        if ($needsGo) {
             $buildingGos = User::query()
                 ->whereHas('roles', fn ($q) => $q->where('name', 'go')->where('guard_name', 'web'))
                 ->whereHas('fasilitatorWilayah', fn ($q) => $q->where('gedung_id', $building->id))

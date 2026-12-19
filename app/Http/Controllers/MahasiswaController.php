@@ -8,6 +8,7 @@ use App\Models\Gedung;
 use App\Models\MahasiswaProfil;
 use App\Models\Tagihan;
 use App\Services\AuditLogService;
+use App\Services\ResidenceBuildingAccess;
 use App\Services\StudentCohort;
 use App\Services\UserProfileSummary;
 use Illuminate\Http\RedirectResponse;
@@ -139,8 +140,16 @@ class MahasiswaController extends Controller
     {
         $this->authorizeAnyPermission($request, ['mahasiswa.view', 'registration.review']);
 
+        $isFacilitator = $request->user()->hasRole('fasilitator') && ! $request->user()->hasRole('superadmin');
+        $scopedBuildingIds = $isFacilitator ? ResidenceBuildingAccess::ids($request->user()) : null;
+
         $search = mb_strtolower(trim((string) $request->query('search', '')));
         $gedungId = trim((string) $request->query('gedung_id', ''));
+        if ($scopedBuildingIds !== null) {
+            if ($gedungId === '__unassigned__' || ($gedungId !== '' && ! in_array($gedungId, $scopedBuildingIds, true))) {
+                $gedungId = '';
+            }
+        }
         $categoryFilter = trim((string) $request->query('category', ''));
         $residenceFilter = trim((string) $request->query('residence', ''));
         $prodiFilter = trim((string) $request->query('prodi', ''));
@@ -179,10 +188,16 @@ class MahasiswaController extends Controller
                     'kamar_nomor' => $room !== null ? $room->nomor_kamar : '',
                 ];
             })
-            ->filter(function (array $row) use ($search, $gedungId, $categoryFilter, $residenceFilter, $prodiFilter, $angkatanFilter, $statusHuniFilter): bool {
+            ->filter(function (array $row) use ($scopedBuildingIds, $search, $gedungId, $categoryFilter, $residenceFilter, $prodiFilter, $angkatanFilter, $statusHuniFilter): bool {
                 /** @var MahasiswaProfil $student */
                 $student = $row['student'];
                 $summary = $row['summary'];
+
+                if ($scopedBuildingIds !== null) {
+                    if ($row['gedung_id'] === null || ! in_array($row['gedung_id'], $scopedBuildingIds, true)) {
+                        return false;
+                    }
+                }
 
                 if ($gedungId === '__unassigned__') {
                     if ($row['gedung_id'] !== null) {
@@ -233,9 +248,14 @@ class MahasiswaController extends Controller
         $selectedGedung = ($gedungId !== '' && $gedungId !== '__unassigned__')
             ? Gedung::query()->whereKey($gedungId)->first()
             : null;
-        $buildingLabel = $gedungId === '__unassigned__'
-            ? 'Belum Ditempatkan'
-            : ($selectedGedung !== null ? $selectedGedung->nama_gedung : ($gedungId !== '' ? 'Asrama Terpilih' : 'Semua Asrama'));
+        if ($scopedBuildingIds !== null && $selectedGedung === null) {
+            $scopedNames = Gedung::query()->whereIn('id', $scopedBuildingIds)->orderBy('kode_gedung')->pluck('nama_gedung')->all();
+            $buildingLabel = $scopedNames !== [] ? implode(', ', $scopedNames) : 'Asrama Penugasan';
+        } else {
+            $buildingLabel = $gedungId === '__unassigned__'
+                ? 'Belum Ditempatkan'
+                : ($selectedGedung !== null ? $selectedGedung->nama_gedung : ($gedungId !== '' ? 'Asrama Terpilih' : 'Semua Asrama'));
+        }
 
         $sheet->setCellValue('A1', 'DATA PENGHUNI ASRAMA — ANDALAS RESIDENCE');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13);

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Actions\Checkout\CreateCheckoutRequest;
 use App\Actions\Checkout\ReturnResidenceKeys;
+use App\Actions\Placement\ApplyPendingRoomPlacement;
 use App\Actions\Registration\AllocateResidenceRoom;
 use App\Actions\Registration\ConfirmResidenceCheckIn;
 use App\Actions\Registration\CreateResidenceBilling;
@@ -447,6 +448,20 @@ class ResidenceWorkflowController extends Controller
             ]);
             AuditLogService::log($user, 'residence_profile_completed', $profile, null, Arr::except($data, ['nik', 'alamat', 'no_hp', 'no_hp_orang_tua', 'email_pribadi']));
         });
+
+        $autoPlacement = app(ApplyPendingRoomPlacement::class)
+            ->applyForUser($request->user()->fresh('mahasiswaProfil'));
+
+        if ($autoPlacement !== null) {
+            $room = $autoPlacement->kamar;
+            $buildingName = $room?->lantai?->gedung?->nama_gedung ?? 'Asrama';
+            $roomNumber = $room?->nomor_kamar ?? '-';
+
+            return redirect()->route('mahasiswa.detail-kamar')->with('toast', [
+                'type' => 'success',
+                'message' => "Data diri tersimpan! Akun Anda otomatis ditempatkan di {$buildingName} Kamar {$roomNumber} sesuai data fasilitator.",
+            ]);
+        }
 
         if ($housing) {
             return redirect()->route('mahasiswa.registration')->with('toast', ['type' => 'success', 'message' => 'Data pendaftaran hunian tersimpan.']);

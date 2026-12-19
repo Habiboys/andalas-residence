@@ -159,3 +159,21 @@ it('merges facilitator Pemetaan Kamar into a single Monitoring Kamar item and re
     expect(mhsHtml).toContain('Scan QR / Absensi');
     expect(mhsHtml).not.toContain('>Jadwal<');
 });
+
+it('exposes Data Penghuni and Penempatan Penghuni for fasilitator and Riwayat Penghuni for admin and pimpinan', () => {
+    const fasHtml = renderToStaticMarkup(
+        <Sidebar role="fasilitator" currentPage="dashboard" setPage={() => {}} />,
+    );
+    expect(fasHtml).toContain('Data Penghuni');
+    expect(fasHtml).toContain('Penempatan Penghuni');
+
+    const adminHtml = renderToStaticMarkup(
+        <Sidebar role="superadmin" currentPage="dashboard" setPage={() => {}} />,
+    );
+    expect(adminHtml).toContain('Riwayat Penghuni');
+
+    const pimpinanHtml = renderToStaticMarkup(
+        <Sidebar role="pimpinan" currentPage="dashboard" setPage={() => {}} />,
+    );
+    expect(pimpinanHtml).toContain('Riwayat Penghuni');
+});

@@ -39,6 +39,7 @@ const ADMIN_PAGES: Record<string, string> = {
     'registration-review': 'Review Pendaftaran',
     dashboard: 'Dashboard',
     'data-mahasiswa': 'Data Penghuni',
+    'riwayat-penghuni': 'Riwayat Penghuni',
     'verifikasi-pembayaran': 'Verifikasi Pembayaran',
     'penempatan-kamar': 'Penempatan Kamar',
     'kelola-bangunan': 'Kelola Gedung',
@@ -77,6 +78,8 @@ const MAHASISWA_PAGES: Record<string, string> = {
 
 const FASILITATOR_PAGES: Record<string, string> = {
     'temporary-stays': 'Sewa Umum & Summer Course',
+    'data-mahasiswa': 'Data Penghuni',
+    'penempatan-penghuni': 'Penempatan Penghuni',
     perizinan: 'Monitoring Perizinan',
     'kelola-aset': 'Aset per Kamar',
     'jadwal-kegiatan': 'Kegiatan & Absensi',
@@ -105,6 +108,7 @@ const ADMIN_LAYANAN_PAGES: Record<string, string> = {
     invoices: 'Invoice',
     dashboard: 'Dashboard Layanan',
     'data-mahasiswa': 'Data Penghuni',
+    'riwayat-penghuni': 'Riwayat Penghuni',
     'verifikasi-pembayaran': 'Verifikasi Pembayaran',
     'penempatan-kamar': 'Penempatan Kamar',
     'rekap-tagihan': 'Rekap Tagihan (Clearing UKT)',
@@ -138,6 +142,7 @@ const GO_PAGES: Record<string, string> = {
 
 const PIMPINAN_PAGES: Record<string, string> = {
     dashboard: 'Dashboard Eksekutif',
+    'riwayat-penghuni': 'Riwayat Penghuni',
     'rekap-tagihan': 'Rekap Tagihan (Clearing UKT)',
     'laporan-keuangan': 'Laporan Keuangan',
     'laporan-aset': 'Laporan Aset',

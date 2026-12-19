@@ -130,10 +130,24 @@ it('atomically completes room checkout and updates room status idempotently', fu
     $this->assertDatabaseHas('kamar', ['id' => $fixture['kamar']->id, 'status' => 'kosong']);
 });
 
-it('leaves room status unchanged for individual checkout finalization', function () {
+it('leaves room status unchanged for individual checkout finalization when another roommate stays', function () {
     $fixture = checkoutFixture(capacity: 2);
+    $roommateUser = User::factory()->create();
+    $roommate = MahasiswaProfil::create([
+        'user_id' => $roommateUser->id,
+        'barcode_code' => 'BC-'.$roommateUser->id,
+        'status_huni' => 'aktif',
+    ]);
+    PenempatanKamar::create([
+        'mahasiswa_id' => $roommate->id,
+        'kamar_id' => $fixture['kamar']->id,
+        'tanggal_mulai' => now()->toDateString(),
+        'status' => 'aktif',
+    ]);
+
     $request = (new CreateCheckoutRequest)->handle($fixture['mahasiswa'], null, CheckoutRequest::SCOPE_INDIVIDUAL);
 
+    expect($request->inspection)->toBeNull();
     (new CompleteCheckout)->handle($request);
 
     expect($fixture['mahasiswa']->fresh()->status_huni)->toBe('keluar');

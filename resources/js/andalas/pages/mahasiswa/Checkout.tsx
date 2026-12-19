@@ -155,6 +155,16 @@ export default function Checkout({
                         <li>
                             Petugas GO akan memeriksa kelengkapan barang dan
                             kebersihan kamar (khusus Asrama A–H).
+                            {roommates_count <= 1 && (
+                                <>
+                                    {' '}
+                                    Karena Anda tinggal sendiri di kamar ini,
+                                    baik <strong>Check-Out Sendiri</strong>{' '}
+                                    maupun <strong>Check-Out Sekamar</strong>{' '}
+                                    tetap melewati tahap pemeriksaan kamar oleh
+                                    GO.
+                                </>
+                            )}
                         </li>
                     ) : (
                         <li>

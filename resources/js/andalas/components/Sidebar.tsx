@@ -7,6 +7,7 @@ import {
     Database,
     Eye,
     FileText,
+    History,
     Home,
     Inbox,
     KeyRound,
@@ -23,6 +24,7 @@ import {
     Terminal,
     Ticket,
     TrendingUp,
+    UserPlus,
     Users,
     Wallet,
     Wrench,
@@ -116,6 +118,11 @@ const ADMIN_LAYANAN_NAV: NavGroup[] = [
         items: [
             { label: 'Data Penghuni', page: 'data-mahasiswa', icon: Users },
             {
+                label: 'Riwayat Penghuni',
+                page: 'riwayat-penghuni',
+                icon: History,
+            },
+            {
                 label: 'Review Pendaftaran',
                 page: 'registration-review',
                 icon: Inbox,
@@ -194,6 +201,17 @@ const GO_NAV: NavGroup[] = [
 
 const FASILITATOR_NAV: NavGroup[] = [
     { items: [{ label: 'Beranda', page: 'dashboard', icon: Home }] },
+    {
+        group: 'Penghuni',
+        items: [
+            { label: 'Data Penghuni', page: 'data-mahasiswa', icon: Users },
+            {
+                label: 'Penempatan Penghuni',
+                page: 'penempatan-penghuni',
+                icon: UserPlus,
+            },
+        ],
+    },
     {
         items: [
             {
@@ -304,6 +322,11 @@ const ADMIN_NAV: NavGroup[] = [
         group: 'Penghuni',
         items: [
             { label: 'Data Penghuni', page: 'data-mahasiswa', icon: Users },
+            {
+                label: 'Riwayat Penghuni',
+                page: 'riwayat-penghuni',
+                icon: History,
+            },
         ],
     },
     {
@@ -429,6 +452,11 @@ const PIMPINAN_NAV: NavGroup[] = [
     {
         group: 'Laporan',
         items: [
+            {
+                label: 'Riwayat Penghuni',
+                page: 'riwayat-penghuni',
+                icon: History,
+            },
             {
                 label: 'Rekap Tagihan (Clearing UKT)',
                 page: 'rekap-tagihan',

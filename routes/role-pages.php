@@ -8,14 +8,14 @@ use Illuminate\Support\Facades\Route;
 
 $pages = [
     'mahasiswa' => ['dashboard', 'registration', 'data-hunian', 'detail-kamar', 'tagihan', 'checkout', 'perizinan', 'jadwal', 'absensi', 'lapor-kerusakan'],
-    'admin' => ['residence-management', 'invoices', 'dashboard', 'registration-review', 'mahasiswa', 'verifikasi-pembayaran', 'penempatan-kamar', 'pemetaan-kamar', 'kelola-bangunan', 'kelola-kamar', 'kelola-aset', 'keuangan', 'kelola-profil', 'kelola-informasi', 'kelola-program', 'kelola-testimoni', 'jadwal-kegiatan', 'penilaian-teknisi', 'stok-aset', 'perizinan'],
-    'admin_layanan' => ['residence-management', 'invoices', 'dashboard', 'mahasiswa', 'registration-review', 'verifikasi-pembayaran', 'penempatan-kamar', 'keuangan', 'jadwal-kegiatan'],
-    'fasilitator' => ['dashboard', 'jadwal-kegiatan', 'pemetaan-kamar', 'monitoring-kamar', 'checkout-approval', 'perizinan', 'kelola-aset'],
+    'admin' => ['residence-management', 'invoices', 'dashboard', 'registration-review', 'mahasiswa', 'riwayat-penghuni', 'verifikasi-pembayaran', 'penempatan-kamar', 'pemetaan-kamar', 'kelola-bangunan', 'kelola-kamar', 'kelola-aset', 'keuangan', 'kelola-profil', 'kelola-informasi', 'kelola-program', 'kelola-testimoni', 'jadwal-kegiatan', 'penilaian-teknisi', 'stok-aset', 'perizinan'],
+    'admin_layanan' => ['residence-management', 'invoices', 'dashboard', 'mahasiswa', 'riwayat-penghuni', 'registration-review', 'verifikasi-pembayaran', 'penempatan-kamar', 'keuangan', 'jadwal-kegiatan'],
+    'fasilitator' => ['dashboard', 'mahasiswa', 'penempatan-penghuni', 'jadwal-kegiatan', 'pemetaan-kamar', 'monitoring-kamar', 'checkout-approval', 'perizinan', 'kelola-aset'],
     'go' => ['dashboard', 'pemetaan-kamar', 'monitoring-kamar', 'checkout-inspection'],
     'admin_aset' => ['dashboard', 'pemetaan-kamar', 'kelola-bangunan', 'kelola-kamar', 'kelola-aset', 'stok-aset'],
     'orang_tua' => ['dashboard'],
     'teknisi' => ['dashboard', 'tiket', 'update-tiket', 'riwayat-penilaian'],
-    'pimpinan' => ['dashboard', 'laporan-keuangan', 'laporan-aset'],
+    'pimpinan' => ['dashboard', 'riwayat-penghuni', 'laporan-keuangan', 'laporan-aset'],
 ];
 
 Route::middleware('role:superadmin|staff_admin|admin_layanan|fasilitator')->group(function () {
@@ -95,6 +95,9 @@ $componentAliases = [
     'fasilitator.jadwal-kegiatan' => 'admin/jadwal-kegiatan',
     'admin.mahasiswa' => 'admin/data-mahasiswa',
     'admin_layanan.mahasiswa' => 'admin/data-mahasiswa',
+    'fasilitator.mahasiswa' => 'admin/data-mahasiswa',
+    'admin_layanan.riwayat-penghuni' => 'admin/riwayat-penghuni',
+    'pimpinan.riwayat-penghuni' => 'admin/riwayat-penghuni',
     'admin_layanan.verifikasi-pembayaran' => 'admin/verifikasi-pembayaran',
     'admin_layanan.penempatan-kamar' => 'admin/penempatan-kamar',
     'admin_aset.pemetaan-kamar' => 'admin/pemetaan-kamar',
@@ -124,6 +127,7 @@ foreach ($pages as $role => $rolePages) {
                 'fasilitator.jadwal-kegiatan' => 'jadwal-kegiatan',
                 'admin.mahasiswa' => 'data-mahasiswa',
                 'admin_layanan.mahasiswa' => 'data-mahasiswa',
+                'fasilitator.mahasiswa' => 'data-mahasiswa',
                 'admin_layanan.verifikasi-pembayaran' => 'verifikasi-pembayaran',
                 'admin_layanan.penempatan-kamar' => 'penempatan-kamar',
                 'admin_aset.pemetaan-kamar' => 'pemetaan-kamar',

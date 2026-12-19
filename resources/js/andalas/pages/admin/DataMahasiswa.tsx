@@ -73,6 +73,8 @@ type Props = AcademicOptions & {
     mahasiswa: MhsRow[];
     periode: PeriodeRow[];
     gedung?: GedungOption[];
+    can_manage?: boolean;
+    scoped_building_only?: boolean;
 };
 
 const emptyForm = {
@@ -107,6 +109,8 @@ export default function DataMahasiswa({
     fakultas = [],
     departemen = [],
     gedung = [],
+    can_manage = true,
+    scoped_building_only = false,
 }: Props) {
     const [open, setOpen] = useState(false);
     const [viewing, setViewing] = useState<MhsRow | null>(null);
@@ -451,8 +455,8 @@ export default function DataMahasiswa({
             render: (r: MhsRow) => (
                 <RowActions
                     onDetail={() => setViewing(r)}
-                    onEdit={() => openEdit(r)}
-                    onDelete={() => setDeleting(r)}
+                    onEdit={can_manage ? () => openEdit(r) : undefined}
+                    onDelete={can_manage ? () => setDeleting(r) : undefined}
                 />
             ),
         },
@@ -466,7 +470,11 @@ export default function DataMahasiswa({
         <div className="space-y-5">
             <PageHeader
                 title="Data Penghuni"
-                subtitle="Kelola identitas seluruh penghuni asrama (mahasiswa, ASN, maupun penghuni umum), filter per gedung asrama, dan ekspor ke Excel."
+                subtitle={
+                    scoped_building_only
+                        ? 'Data detail penghuni pada asrama wilayah penugasan Anda beserta ekspor Excel.'
+                        : 'Kelola identitas seluruh penghuni asrama (mahasiswa, ASN, maupun penghuni umum), filter per gedung asrama, dan ekspor ke Excel.'
+                }
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <a
@@ -476,14 +484,16 @@ export default function DataMahasiswa({
                             <FileSpreadsheet className="size-4" />
                             Export Excel
                         </a>
-                        <Button
-                            onClick={openCreate}
-                            size="sm"
-                            className="gap-1.5"
-                        >
-                            <Plus className="size-4" />
-                            Tambah Penghuni
-                        </Button>
+                        {can_manage && (
+                            <Button
+                                onClick={openCreate}
+                                size="sm"
+                                className="gap-1.5"
+                            >
+                                <Plus className="size-4" />
+                                Tambah Penghuni
+                            </Button>
+                        )}
                     </div>
                 }
             />
@@ -556,24 +566,47 @@ export default function DataMahasiswa({
                         />
                     </div>
 
-                    <div className="md:col-span-3">
-                        <select
-                            aria-label="Filter Asrama"
-                            value={gedungFilter}
-                            onChange={(e) => setGedungFilter(e.target.value)}
-                            className="select select-bordered select-sm w-full font-medium"
-                        >
-                            <option value="">Semua Asrama / Gedung</option>
-                            {gedung.map((g) => (
-                                <option key={g.id} value={g.id}>
-                                    {g.nama_gedung}
+                    {!scoped_building_only && (
+                        <div className="md:col-span-3">
+                            <select
+                                aria-label="Filter Asrama"
+                                value={gedungFilter}
+                                onChange={(e) =>
+                                    setGedungFilter(e.target.value)
+                                }
+                                className="select select-bordered select-sm w-full font-medium"
+                            >
+                                <option value="">Semua Asrama / Gedung</option>
+                                {gedung.map((g) => (
+                                    <option key={g.id} value={g.id}>
+                                        {g.nama_gedung}
+                                    </option>
+                                ))}
+                                <option value="__unassigned__">
+                                    Belum Ditempatkan
                                 </option>
-                            ))}
-                            <option value="__unassigned__">
-                                Belum Ditempatkan
-                            </option>
-                        </select>
-                    </div>
+                            </select>
+                        </div>
+                    )}
+                    {scoped_building_only && gedung.length > 1 && (
+                        <div className="md:col-span-3">
+                            <select
+                                aria-label="Filter Asrama"
+                                value={gedungFilter}
+                                onChange={(e) =>
+                                    setGedungFilter(e.target.value)
+                                }
+                                className="select select-bordered select-sm w-full font-medium"
+                            >
+                                <option value="">Semua Asrama Tugas</option>
+                                {gedung.map((g) => (
+                                    <option key={g.id} value={g.id}>
+                                        {g.nama_gedung}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
 
                     <div className="md:col-span-2">
                         <select

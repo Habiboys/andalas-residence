@@ -1,6 +1,6 @@
 import { Form, Head, Link } from '@inertiajs/react';
 import { useState } from 'react';
-import { KeyRound } from 'lucide-react';
+import { Building2, KeyRound } from 'lucide-react';
 import { AndalasLogo } from '@/andalas/components/AndalasLogo';
 import { register } from '@/routes';
 import { store as loginStore } from '@/routes/login';
@@ -31,29 +31,28 @@ export default function Login({
 
     return (
         <>
-            <Head title="Masuk Andalas Residen" />
+            <Head title="Masuk — Andalas Residence" />
             <AndalasAuthShell status={status}>
-                <div className="mb-8 hidden justify-center md:flex">
+                <div className="mb-6 hidden justify-center md:flex">
                     <AndalasLogo size="md" />
                 </div>
 
                 <div className="mb-6 text-center">
-                    <h1 className="text-base-content mb-1 font-sans text-2xl font-bold md:text-3xl">
+                    <h1 className="text-base-content mb-1.5 font-sans text-2xl font-bold tracking-tight md:text-3xl">
                         Masuk ke Portal
                     </h1>
                     <p className="text-muted text-sm">
-                        Gunakan akun SSO UNAND atau akun Andalas Residence.
+                        Gunakan akun SSO UNAND atau akun Andalas Residence Anda.
                     </p>
                 </div>
 
-                {/*
-                 * The accent colour is spent here, on the one action this page
-                 * actually exists for.
-                 */}
                 {ssoUrl && (
                     <>
-                        <div className="mb-6 space-y-2">
-                            <a href={ssoUrl} className="btn btn-accent w-full">
+                        <div className="mb-5 space-y-2.5">
+                            <a
+                                href={ssoUrl}
+                                className="btn btn-accent h-11 w-full gap-2 text-sm font-semibold shadow-xs"
+                            >
                                 <KeyRound
                                     className="size-4"
                                     aria-hidden="true"
@@ -63,10 +62,10 @@ export default function Login({
                             {ssoAsnUrl && (
                                 <a
                                     href={ssoAsnUrl}
-                                    className="btn btn-outline btn-primary btn-sm w-full"
+                                    className="btn btn-outline btn-primary h-10 w-full gap-2 text-xs font-semibold sm:text-sm"
                                 >
-                                    <KeyRound
-                                        className="size-3.5"
+                                    <Building2
+                                        className="size-4"
                                         aria-hidden="true"
                                     />
                                     Masuk Khusus Rusun ASN (SSO Dosen / ASN)
@@ -74,7 +73,7 @@ export default function Login({
                             )}
                         </div>
 
-                        <div className="divider text-muted mb-6 text-xs">
+                        <div className="divider text-muted my-5 text-xs">
                             Atau masuk dengan akun Residence
                         </div>
                     </>
@@ -83,7 +82,7 @@ export default function Login({
                 <Form
                     {...loginStore.form()}
                     resetOnSuccess={['password']}
-                    className="flex flex-col gap-4"
+                    className="flex flex-col gap-3.5"
                 >
                     {({ processing, errors }) => (
                         <>
@@ -124,35 +123,40 @@ export default function Login({
                                 error={errors.password}
                             />
 
-                            <label className="flex items-center gap-2 text-sm">
-                                <input
-                                    type="checkbox"
-                                    name="remember"
-                                    className="checkbox checkbox-sm"
-                                />
-                                Ingat saya
-                            </label>
-
-                            <AuthSubmitButton processing={processing}>
-                                Masuk
-                            </AuthSubmitButton>
-
-                            {canResetPassword && (
-                                <p className="text-center text-xs">
+                            <div className="flex items-center justify-between gap-2 pt-0.5">
+                                <label className="flex cursor-pointer items-center gap-2 text-sm">
+                                    <input
+                                        type="checkbox"
+                                        name="remember"
+                                        className="checkbox checkbox-primary checkbox-sm"
+                                    />
+                                    <span>Ingat saya</span>
+                                </label>
+                                {canResetPassword && (
                                     <Link
                                         href={passwordRequest()}
-                                        className="link link-primary font-medium"
+                                        className="link link-primary text-xs font-medium"
                                     >
                                         Lupa password?
                                     </Link>
-                                </p>
-                            )}
+                                )}
+                            </div>
+
+                            <div className="pt-1">
+                                <AuthSubmitButton processing={processing}>
+                                    Masuk
+                                </AuthSubmitButton>
+                            </div>
                         </>
                     )}
                 </Form>
-                <p className="mt-5 text-center text-sm">
+
+                <p className="border-base-200 mt-6 border-t pt-5 text-center text-sm">
                     Belum punya akun?{' '}
-                    <Link href={register.url()} className="link link-primary">
+                    <Link
+                        href={register.url()}
+                        className="link link-primary font-semibold"
+                    >
                         Daftar akun
                     </Link>
                 </p>

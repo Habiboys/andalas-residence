@@ -419,12 +419,14 @@ export default function CheckoutApproval({
         if (!selected) {
             return;
         }
-        const isRoom = selected.scope === 'room';
+        const emptiesRoom =
+            selected.scope === 'room' ||
+            (selected.room_active_occupants ?? 0) <= 1;
         form.transform((values) => ({
             keys_returned: values.keys_returned,
             room_empty: values.room_empty,
             admin_complete: values.admin_complete,
-            room_status: isRoom ? values.room_status : null,
+            room_status: emptiesRoom ? values.room_status : null,
         }));
         form.post(complete.url({ checkoutRequest: selected.id }), {
             preserveScroll: true,
@@ -454,6 +456,8 @@ export default function CheckoutApproval({
     }
 
     const selectedIsRoom = selected?.scope === 'room';
+    const selectedEmptiesRoom =
+        selectedIsRoom || (selected?.room_active_occupants ?? 0) <= 1;
     const selectedHasUnpaidTarget = (selected?.display_occupants ?? []).some(
         (occ) => occ.is_target && occ.remaining_debt > 0,
     );
@@ -580,9 +584,11 @@ export default function CheckoutApproval({
                             <div className="border-info/40 bg-info/10 flex items-start gap-2 rounded-xl border p-3 text-xs">
                                 <Info className="text-info mt-0.5 size-4 shrink-0" />
                                 <p>
-                                    Gedung Nakes / ASN tidak memerlukan
-                                    pemeriksaan kamar oleh GO. Anda dapat
-                                    langsung menyelesaikan finalisasi check-out.
+                                    Pengajuan ini tidak memerlukan pemeriksaan
+                                    kamar oleh GO (gedung Nakes / ASN atau masih
+                                    ada penghuni lain yang menetap di kamar).
+                                    Anda dapat langsung menyelesaikan finalisasi
+                                    check-out.
                                 </p>
                             </div>
                         ) : selected.status_inspeksi === 'selesai' &&
@@ -764,12 +770,12 @@ export default function CheckoutApproval({
                             </div>
                         </section>
 
-                        {/* Room Status Update (Per Kamar only) */}
+                        {/* Room Status Update (Per Kamar or Sole Occupant emptying the room) */}
                         <section className="space-y-2">
                             <h3 className="text-xs font-bold uppercase tracking-wide">
                                 Status Kamar
                             </h3>
-                            {selectedIsRoom ? (
+                            {selectedEmptiesRoom ? (
                                 <div className="grid gap-2.5 sm:grid-cols-2">
                                     <button
                                         type="button"

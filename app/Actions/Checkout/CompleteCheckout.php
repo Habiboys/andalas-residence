@@ -53,10 +53,17 @@ class CompleteCheckout
                 return $request->fresh(['placement.kamar', 'mahasiswa']);
             }
 
+            $activeBeforeCount = PenempatanKamar::query()
+                ->whereBelongsTo($room, 'kamar')
+                ->where('status', 'aktif')
+                ->count();
+            $emptiesRoom = $isRoomScope || $activeBeforeCount <= $targetRequests->count();
+            $requiresGo = $building instanceof Gedung && $building->requiresGoInspection() && $emptiesRoom;
+
             $keysReturned = array_key_exists('keys_returned', $options) ? (bool) $options['keys_returned'] : true;
-            $roomEmpty = array_key_exists('room_empty', $options) ? (bool) $options['room_empty'] : $isRoomScope;
+            $roomEmpty = array_key_exists('room_empty', $options) ? (bool) $options['room_empty'] : $emptiesRoom;
             $adminComplete = array_key_exists('admin_complete', $options) ? (bool) $options['admin_complete'] : true;
-            $roomStatusChoice = $isRoomScope
+            $roomStatusChoice = $emptiesRoom
                 ? (in_array($options['room_status'] ?? null, ['ready', 'maintenance'], true) ? (string) $options['room_status'] : 'ready')
                 : null;
 
@@ -121,7 +128,7 @@ class CompleteCheckout
                 throw ValidationException::withMessages(['placement' => 'Penempatan kamar sudah tidak aktif.']);
             }
 
-            if ($isRoomScope) {
+            if ($emptiesRoom) {
                 if ($roomStatusChoice === 'maintenance') {
                     $room->update(['status' => 'maintenance']);
                 } else {

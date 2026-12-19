@@ -35,6 +35,7 @@ export default function DataHunian({
     saveUrl,
     registrationUrl,
     locked = false,
+    pending_room_placement = null,
 }: {
     profile?: {
         prodi_id?: string;
@@ -70,6 +71,11 @@ export default function DataHunian({
     saveUrl: string;
     registrationUrl: string;
     locked?: boolean;
+    pending_room_placement?: {
+        gedung_nama: string;
+        kamar_nomor: string;
+        catatan?: string | null;
+    } | null;
 }) {
     const [step, setStep] = useState(0);
     const [confirmOpen, setConfirmOpen] = useState(false);
@@ -260,6 +266,24 @@ export default function DataHunian({
                     ),
                 )}
             </ol>
+
+            {pending_room_placement && !locked && (
+                <div
+                    role="status"
+                    className="alert alert-success border-success/40 text-sm shadow-xs"
+                >
+                    <span>
+                        <strong>Penempatan otomatis aktif:</strong> Fasilitator
+                        telah mendaftarkan Anda sebagai penghuni di{' '}
+                        <strong>
+                            {pending_room_placement.gedung_nama} · Kamar{' '}
+                            {pending_room_placement.kamar_nomor}
+                        </strong>
+                        . Lengkapi dan simpan data diri di bawah agar kamar Anda
+                        langsung aktif otomatis.
+                    </span>
+                </div>
+            )}
 
             {locked && (
                 <div

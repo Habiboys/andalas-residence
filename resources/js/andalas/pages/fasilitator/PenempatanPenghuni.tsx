@@ -1,0 +1,417 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import { router, useForm } from '@inertiajs/react';
+import {
+    Building2,
+    CheckCircle2,
+    Clock,
+    DoorOpen,
+    Info,
+    Trash2,
+    UserPlus,
+} from 'lucide-react';
+import {
+    store as storePendingPlacement,
+    destroy as destroyPendingPlacement,
+} from '@/routes/andalas/pending-placements';
+import {
+    Badge,
+    Button,
+    Card,
+    ConfirmDialog,
+    DataTable,
+    FormField,
+    PageHeader,
+    inputClass,
+    type DataColumn,
+} from '../../components/ui';
+import { formatDateTime } from '../../lib/format';
+
+type RoomOption = {
+    id: string;
+    nomor_kamar: string;
+    gedung_nama: string;
+    lantai_nama: string;
+    kapasitas: number;
+    active_count: number;
+    waiting_count: number;
+    reserved_count: number;
+    available_slots: number;
+    status: string;
+};
+
+type PendingPlacementRow = {
+    id: string;
+    identifier: string;
+    identifier_type: string;
+    status: 'menunggu' | 'terpasang' | 'dibatalkan';
+    catatan?: string | null;
+    created_at?: string | null;
+    applied_at?: string | null;
+    gedung?: { nama_gedung?: string } | null;
+    kamar?: { nomor_kamar?: string } | null;
+    matched_user?: { nama?: string; nim_nip?: string; email?: string } | null;
+};
+
+type Props = {
+    rooms?: RoomOption[];
+    pending_placements?: PendingPlacementRow[];
+    building_label?: string;
+};
+
+const STATUS_BADGE: Record<
+    string,
+    { label: string; color: 'yellow' | 'green' | 'gray' }
+> = {
+    menunggu: { label: 'Menunggu Data Diri', color: 'yellow' },
+    terpasang: { label: 'Otomatis Terpasang', color: 'green' },
+    dibatalkan: { label: 'Dibatalkan', color: 'gray' },
+};
+
+export default function PenempatanPenghuni({
+    rooms = [],
+    pending_placements = [],
+    building_label = 'Asrama Penugasan',
+}: Props) {
+    const [statusFilter, setStatusFilter] = useState<string>('all');
+    const [cancelTarget, setCancelTarget] =
+        useState<PendingPlacementRow | null>(null);
+    const [cancelling, setCancelling] = useState(false);
+
+    const form = useForm({
+        identifier: '',
+        kamar_id: '',
+        catatan: '',
+    });
+
+    const groupedRooms = useMemo(() => {
+        const map = new Map<string, RoomOption[]>();
+        for (const room of rooms) {
+            const key = `${room.gedung_nama} — ${room.lantai_nama}`;
+            const list = map.get(key) ?? [];
+            list.push(room);
+            map.set(key, list);
+        }
+        return Array.from(map.entries());
+    }, [rooms]);
+
+    const filteredRows = useMemo(
+        () =>
+            statusFilter === 'all'
+                ? pending_placements
+                : pending_placements.filter((r) => r.status === statusFilter),
+        [pending_placements, statusFilter],
+    );
+
+    const counts = useMemo(
+        () => ({
+            all: pending_placements.length,
+            menunggu: pending_placements.filter((r) => r.status === 'menunggu')
+                .length,
+            terpasang: pending_placements.filter(
+                (r) => r.status === 'terpasang',
+            ).length,
+        }),
+        [pending_placements],
+    );
+
+    function handleSubmit(event: FormEvent) {
+        event.preventDefault();
+        form.post(storePendingPlacement.url(), {
+            preserveScroll: true,
+            onSuccess: () => form.reset(),
+        });
+    }
+
+    function confirmCancel() {
+        if (!cancelTarget) {
+            return;
+        }
+        setCancelling(true);
+        router.delete(
+            destroyPendingPlacement.url({
+                pendingRoomPlacement: cancelTarget.id,
+            }),
+            {
+                preserveScroll: true,
+                onFinish: () => {
+                    setCancelling(false);
+                    setCancelTarget(null);
+                },
+            },
+        );
+    }
+
+    const columns: DataColumn<PendingPlacementRow>[] = [
+        {
+            key: 'identifier',
+            label: 'NIM / Email / SSO',
+            render: (row) => (
+                <div className="space-y-0.5">
+                    <p className="text-identifier text-sm font-semibold">
+                        {row.identifier}
+                    </p>
+                    {row.matched_user?.nama && (
+                        <p className="text-muted text-xs">
+                            Akun: <strong>{row.matched_user.nama}</strong>
+                        </p>
+                    )}
+                </div>
+            ),
+        },
+        {
+            key: 'kamar',
+            label: 'Kamar Tujuan',
+            value: (row) =>
+                `${row.gedung?.nama_gedung ?? ''} ${row.kamar?.nomor_kamar ?? ''}`,
+            render: (row) => (
+                <div className="space-y-0.5">
+                    <p className="text-xs font-semibold">
+                        Kamar {row.kamar?.nomor_kamar ?? '-'}
+                    </p>
+                    <p className="text-muted text-xs">
+                        {row.gedung?.nama_gedung ?? '-'}
+                    </p>
+                </div>
+            ),
+        },
+        {
+            key: 'status',
+            label: 'Status',
+            render: (row) => {
+                const meta = STATUS_BADGE[row.status] ?? {
+                    label: row.status,
+                    color: 'gray' as const,
+                };
+                return <Badge color={meta.color}>{meta.label}</Badge>;
+            },
+        },
+        {
+            key: 'catatan',
+            label: 'Catatan',
+            render: (row) => (
+                <span className="text-xs">{row.catatan || '-'}</span>
+            ),
+        },
+        {
+            key: 'waktu',
+            label: 'Waktu',
+            render: (row) => (
+                <div className="text-muted text-xs">
+                    <p>Input: {formatDateTime(row.created_at)}</p>
+                    {row.applied_at && (
+                        <p className="text-success">
+                            Aktif: {formatDateTime(row.applied_at)}
+                        </p>
+                    )}
+                </div>
+            ),
+        },
+        {
+            key: 'aksi',
+            label: 'Aksi',
+            action: true,
+            render: (row) =>
+                row.status === 'menunggu' ? (
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="text-error gap-1"
+                        onClick={() => setCancelTarget(row)}
+                    >
+                        <Trash2 className="size-3.5" />
+                        Batalkan
+                    </Button>
+                ) : (
+                    <span className="text-muted text-xs">-</span>
+                ),
+        },
+    ];
+
+    return (
+        <div className="space-y-5">
+            <PageHeader
+                title="Penempatan Penghuni"
+                subtitle={`Daftarkan penghuni lama / belum terekap di ${building_label} agar otomatis masuk ke kamar begitu mereka login/daftar dan melengkapi data diri.`}
+            />
+
+            <div className="border-info/40 bg-info/10 flex items-start gap-2.5 rounded-2xl border p-4 text-xs sm:text-sm">
+                <Info className="text-info mt-0.5 size-4 shrink-0" />
+                <p>
+                    Gunakan menu ini untuk penghuni yang sudah menghuni sebelum
+                    sistem berjalan. Input <strong>NIM / Email / Akun SSO</strong>{' '}
+                    dan <strong>Nomor Kamar</strong>. Jika penghuni sudah punya
+                    akun dengan data diri lengkap, kamar langsung aktif; jika
+                    belum, kamar akan <strong>otomatis aktif</strong> begitu
+                    penghuni login/daftar dan melengkapi data diri.
+                </p>
+            </div>
+
+            {/* Form Input Penempatan */}
+            <Card className="p-5">
+                <h2 className="mb-4 flex items-center gap-2 text-base font-bold">
+                    <UserPlus className="text-primary size-4" />
+                    Tambah Penempatan Penghuni Pra-Sistem
+                </h2>
+                <form
+                    onSubmit={handleSubmit}
+                    className="grid gap-4 md:grid-cols-12"
+                >
+                    <div className="md:col-span-5">
+                        <FormField
+                            label="NIM / Email / Akun SSO Penghuni *"
+                            error={form.errors.identifier}
+                        >
+                            <input
+                                type="text"
+                                required
+                                className={inputClass}
+                                placeholder="Contoh: 2411521001 atau 2411521001@student.unand.ac.id"
+                                value={form.data.identifier}
+                                onChange={(e) =>
+                                    form.setData('identifier', e.target.value)
+                                }
+                            />
+                        </FormField>
+                    </div>
+
+                    <div className="md:col-span-4">
+                        <FormField
+                            label="Pilih Nomor Kamar *"
+                            error={form.errors.kamar_id}
+                        >
+                            <select
+                                required
+                                className={inputClass}
+                                value={form.data.kamar_id}
+                                onChange={(e) =>
+                                    form.setData('kamar_id', e.target.value)
+                                }
+                            >
+                                <option value="">-- Pilih Kamar --</option>
+                                {groupedRooms.map(([groupLabel, list]) => (
+                                    <optgroup
+                                        key={groupLabel}
+                                        label={groupLabel}
+                                    >
+                                        {list.map((room) => {
+                                            const full =
+                                                room.available_slots <= 0;
+                                            return (
+                                                <option
+                                                    key={room.id}
+                                                    value={room.id}
+                                                    disabled={full}
+                                                >
+                                                    Kamar {room.nomor_kamar} —
+                                                    Terisi {room.active_count}/
+                                                    {room.kapasitas}
+                                                    {room.waiting_count > 0
+                                                        ? ` (+${room.waiting_count} antrean)`
+                                                        : ''}
+                                                    {full
+                                                        ? ' [Penuh]'
+                                                        : ` (Sisa ${room.available_slots})`}
+                                                </option>
+                                            );
+                                        })}
+                                    </optgroup>
+                                ))}
+                            </select>
+                        </FormField>
+                    </div>
+
+                    <div className="md:col-span-3">
+                        <FormField
+                            label="Catatan (opsional)"
+                            error={form.errors.catatan}
+                        >
+                            <input
+                                type="text"
+                                className={inputClass}
+                                placeholder="Contoh: Penghuni lama belum rekap"
+                                value={form.data.catatan}
+                                onChange={(e) =>
+                                    form.setData('catatan', e.target.value)
+                                }
+                            />
+                        </FormField>
+                    </div>
+
+                    <div className="flex justify-end md:col-span-12">
+                        <Button
+                            type="submit"
+                            disabled={form.processing}
+                            className="gap-1.5"
+                        >
+                            <DoorOpen className="size-4" />
+                            {form.processing
+                                ? 'Menyimpan...'
+                                : 'Simpan Penempatan Penghuni'}
+                        </Button>
+                    </div>
+                </form>
+            </Card>
+
+            {/* KPI + Filter Tabs */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                    {[
+                        { key: 'all', label: 'Semua', count: counts.all },
+                        {
+                            key: 'menunggu',
+                            label: 'Menunggu Data Diri',
+                            count: counts.menunggu,
+                        },
+                        {
+                            key: 'terpasang',
+                            label: 'Otomatis Terpasang',
+                            count: counts.terpasang,
+                        },
+                    ].map((tab) => (
+                        <button
+                            key={tab.key}
+                            type="button"
+                            onClick={() => setStatusFilter(tab.key)}
+                            className={`btn btn-xs rounded-full px-3 ${
+                                statusFilter === tab.key
+                                    ? 'btn-primary'
+                                    : 'btn-outline'
+                            }`}
+                        >
+                            {tab.key === 'menunggu' && (
+                                <Clock className="size-3" />
+                            )}
+                            {tab.key === 'terpasang' && (
+                                <CheckCircle2 className="size-3" />
+                            )}
+                            {tab.key === 'all' && (
+                                <Building2 className="size-3" />
+                            )}
+                            {tab.label} ({tab.count})
+                        </button>
+                    ))}
+                </div>
+            </div>
+
+            {/* Table */}
+            <DataTable
+                columns={columns}
+                data={filteredRows}
+                searchKeys={['identifier', 'status']}
+                searchPlaceholder="Cari NIM, email, atau status..."
+                emptyMessage="Belum ada data penempatan pra-daftar di asrama ini."
+            />
+
+            <ConfirmDialog
+                open={cancelTarget !== null}
+                title="Batalkan Penempatan Pra-Daftar"
+                message={`Batalkan penempatan otomatis untuk ${cancelTarget?.identifier ?? ''} ke Kamar ${cancelTarget?.kamar?.nomor_kamar ?? ''}? Slot kamar akan kembali tersedia.`}
+                confirmLabel={cancelling ? 'Membatalkan...' : 'Ya, Batalkan'}
+                loading={cancelling}
+                onConfirm={confirmCancel}
+                onClose={() => !cancelling && setCancelTarget(null)}
+            />
+        </div>
+    );
+}
