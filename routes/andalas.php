@@ -40,6 +40,7 @@ use App\Http\Controllers\ResidenceDetailController;
 use App\Http\Controllers\ResidenceManagementController;
 use App\Http\Controllers\ResidenceRegistrationController;
 use App\Http\Controllers\ResidentHistoryController;
+use App\Http\Controllers\ResidentSchemeController;
 use App\Http\Controllers\RoomInvitationController;
 use App\Http\Controllers\RoomTypeController;
 use App\Http\Controllers\StokAsetController;
@@ -219,9 +220,12 @@ Route::middleware(['auth', 'verified', EnsureResidenceAccountAccess::class])->gr
         Route::get('/riwayat-penghuni/export', [ResidentHistoryController::class, 'export'])->name('riwayat-penghuni.export');
         Route::post('/pending-placements', [PendingRoomPlacementController::class, 'store'])->name('pending-placements.store');
         Route::post('/pending-placements/replace-occupant', [PendingRoomPlacementController::class, 'replaceOccupant'])->name('pending-placements.replace-occupant');
+        Route::post('/pending-placements/move-occupant', [PendingRoomPlacementController::class, 'moveOccupant'])->name('pending-placements.move-occupant');
         Route::delete('/pending-placements/{pendingRoomPlacement}', [PendingRoomPlacementController::class, 'destroy'])->name('pending-placements.destroy');
         Route::post('/mahasiswa', [MahasiswaController::class, 'store'])->name('mahasiswa.store');
         Route::put('/mahasiswa/{mahasiswa}', [MahasiswaController::class, 'update'])->name('mahasiswa.update');
+        Route::post('/mahasiswa/{mahasiswa}/scheme-adjust', [ResidentSchemeController::class, 'adjustScheme'])->name('mahasiswa.scheme-adjust');
+        Route::post('/mahasiswa/{mahasiswa}/cancel-stay', [ResidentSchemeController::class, 'cancelStay'])->name('mahasiswa.cancel-stay');
         Route::delete('/mahasiswa/{mahasiswa}', [MahasiswaController::class, 'destroy'])->name('mahasiswa.destroy');
 
         // Gedung / lantai / kamar
@@ -294,6 +298,7 @@ Route::middleware(['auth', 'verified', EnsureResidenceAccountAccess::class])->gr
         Route::post('/absensi/sesi/{session}/record', [AbsensiController::class, 'recordActivity'])->name('absensi.sesi.record');
         Route::get('/absensi/rekap', [AttendanceRecapController::class, 'show'])->name('absensi.rekap.show');
         Route::get('/absensi/rekap/export', [AttendanceRecapController::class, 'export'])->name('absensi.rekap.export');
+        Route::post('/absensi/rekap/spreadsheet', [AttendanceRecapController::class, 'saveSpreadsheet'])->name('absensi.rekap.spreadsheet');
         Route::patch('/absensi/binaan/{student}/agama', [AttendanceRecapController::class, 'updateReligion'])->name('absensi.binaan.agama');
         Route::post('/absensi/non-muslim', [NonMuslimAttendanceController::class, 'store'])->name('absensi.non-muslim.store');
         Route::get('/absensi/non-muslim/{attendance}/selfie', [NonMuslimAttendanceController::class, 'selfie'])->name('absensi.non-muslim.selfie');

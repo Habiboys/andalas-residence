@@ -35,6 +35,7 @@ import { ROLE_LABELS } from './shellMeta';
 import { pageTitle } from './config/pages';
 import Sidebar, {
     NAV_MAP,
+    navItemLabel,
     type UserRole as SidebarUserRole,
 } from './components/Sidebar';
 import { AccessibilityMenu } from './components/AccessibilityMenu';
@@ -139,8 +140,21 @@ function ShellInner({
     const isTeknisiMobile = roleKey === 'teknisi';
     const isGoMobile = roleKey === 'go';
     const isMobileAppShell = isTeknisiMobile || isGoMobile;
+    const isAsnResident =
+        roleKey === 'mahasiswa' &&
+        currentUser.client_profile_category === 'asn';
+    const isAsnFacilitator =
+        roleKey === 'fasilitator' &&
+        Boolean(currentUser.assigned_building_is_asn);
+    const facilitatorSupportsBinaan =
+        roleKey !== 'fasilitator'
+            ? true
+            : (currentUser.assigned_building_supports_binaan ?? true);
     const sidebarRole = roleKey as SidebarUserRole;
-    const title = pageTitle(role, currentPage);
+    const title = pageTitle(role, currentPage, {
+        isAsn: isAsnResident,
+        isAsnBuilding: isAsnFacilitator,
+    });
 
     const breadcrumb = (() => {
         const groups = NAV_MAP[sidebarRole] ?? [];
@@ -153,7 +167,13 @@ function ShellInner({
                         currentPage === 'dashboard'
                             ? null
                             : (group.group ?? null),
-                    current: currentPage === 'dashboard' ? null : item.label,
+                    current:
+                        currentPage === 'dashboard'
+                            ? null
+                            : navItemLabel(sidebarRole, item, {
+                                  isAsn: isAsnResident,
+                                  isAsnBuilding: isAsnFacilitator,
+                              }),
                 };
             }
         }
@@ -255,6 +275,9 @@ function ShellInner({
                             role={sidebarRole}
                             attendanceEligible={currentUser.attendance_eligible}
                             activeResident={currentUser.status_huni === 'aktif'}
+                            isAsn={isAsnResident}
+                            isAsnBuilding={isAsnFacilitator}
+                            supportsBinaan={facilitatorSupportsBinaan}
                             currentPage={currentPage}
                             setPage={nav}
                             collapsed={desktopCollapsed}
@@ -293,6 +316,9 @@ function ShellInner({
                                 activeResident={
                                     currentUser.status_huni === 'aktif'
                                 }
+                                isAsn={isAsnResident}
+                                isAsnBuilding={isAsnFacilitator}
+                                supportsBinaan={facilitatorSupportsBinaan}
                                 currentPage={currentPage}
                                 setPage={(p) => {
                                     nav(p);
@@ -456,11 +482,12 @@ function ShellInner({
                                 </li>
                                 <li className="pointer-events-none px-3 pb-2">
                                     <span className="badge badge-sm badge-ghost">
-                                        {roleKey === 'mahasiswa' &&
-                                        currentUser.client_profile_category ===
-                                            'asn'
+                                        {isAsnResident
                                             ? 'ASN / Dosen'
-                                            : (ROLE_LABELS[roleKey] ?? roleKey)}
+                                            : isAsnFacilitator
+                                              ? 'Fasilitator Rusun ASN'
+                                              : (ROLE_LABELS[roleKey] ??
+                                                roleKey)}
                                     </span>
                                 </li>
                                 <li>
@@ -487,6 +514,9 @@ function ShellInner({
                         role={sidebarRole}
                         attendanceEligible={currentUser.attendance_eligible}
                         activeResident={currentUser.status_huni === 'aktif'}
+                        isAsn={isAsnResident}
+                        isAsnBuilding={isAsnFacilitator}
+                        supportsBinaan={facilitatorSupportsBinaan}
                         onNavigate={(page) => nav(page)}
                     />
                 </header>
@@ -550,20 +580,21 @@ function ShellInner({
                         >
                             <div>
                                 <p className="font-semibold">
-                                    Pengingat: NIM resmi Anda belum dilengkapi.
+                                    {isAsnResident
+                                        ? 'Pengingat: NIP resmi Anda belum dilengkapi.'
+                                        : 'Pengingat: NIM resmi Anda belum dilengkapi.'}
                                 </p>
                                 <p className="text-xs opacity-90">
-                                    Anda tetap dapat melanjutkan pendaftaran
-                                    kamar asrama. Jangan lupa lengkapi NIM resmi
-                                    Anda melalui menu Profil Saya atau Data
-                                    Hunian setelah NIM terbit.
+                                    {isAsnResident
+                                        ? 'Anda tetap dapat melanjutkan pendaftaran unit Rusun ASN. Jangan lupa lengkapi NIP resmi Anda melalui menu Profil Saya atau Data Hunian.'
+                                        : 'Anda tetap dapat melanjutkan pendaftaran kamar asrama. Jangan lupa lengkapi NIM resmi Anda melalui menu Profil Saya atau Data Hunian setelah NIM terbit.'}
                                 </p>
                             </div>
                             <Link
                                 href="/settings/profile"
                                 className="btn btn-sm btn-neutral shrink-0"
                             >
-                                Lengkapi NIM
+                                {isAsnResident ? 'Lengkapi NIP' : 'Lengkapi NIM'}
                             </Link>
                         </div>
                     )}

@@ -34,6 +34,9 @@ export type PublicBookingCategoryCatalog = {
     open: boolean;
     month_days: number;
     day_basis: string;
+    earliest_starts_at?: string;
+    default_ends_at?: string;
+    working_hours_note?: string;
     rooms: PublicBookingRoom[];
 };
 
@@ -46,23 +49,51 @@ const UNIT_LABELS: Record<string, string> = {
     year: 'Per Tahun',
 };
 
-function todayIso(): string {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-
-    return `${y}-${m}-${d}`;
-}
-
-function addDaysIso(days: number): string {
-    const dt = new Date();
-    dt.setDate(dt.getDate() + days);
+function formatDateIso(dt: Date): string {
     const y = dt.getFullYear();
     const m = String(dt.getMonth() + 1).padStart(2, '0');
     const d = String(dt.getDate()).padStart(2, '0');
 
     return `${y}-${m}-${d}`;
+}
+
+function addDaysToIso(iso: string, days: number): string {
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(y, (m || 1) - 1, (d || 1) + days);
+
+    return formatDateIso(dt);
+}
+
+function nextWeekdayDate(dt: Date): Date {
+    const next = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + 1);
+    while (next.getDay() === 0 || next.getDay() === 6) {
+        next.setDate(next.getDate() + 1);
+    }
+
+    return next;
+}
+
+function computeClientEarliestWorkdayIso(): string {
+    const now = new Date();
+    const day = now.getDay();
+    const isWorkday = day >= 1 && day <= 5;
+    const withinCutoff = isWorkday && now.getHours() < 16;
+
+    const firstNext = nextWeekdayDate(now);
+    const earliest = withinCutoff ? firstNext : nextWeekdayDate(firstNext);
+
+    return formatDateIso(earliest);
+}
+
+function isWeekendIso(iso: string): boolean {
+    if (!iso) {
+        return false;
+    }
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(y, (m || 1) - 1, d || 1);
+    const day = dt.getDay();
+
+    return day === 0 || day === 6;
 }
 
 export function estimateRoomCost(
@@ -88,6 +119,15 @@ export function PublicStayBookingSection({
     catalog?: PublicBookingCatalog;
     supportPhone?: string;
 }) {
+    const earliestStartsAt =
+        catalog.non_student?.earliest_starts_at ||
+        catalog.summer_course?.earliest_starts_at ||
+        computeClientEarliestWorkdayIso();
+    const defaultEndsAt =
+        catalog.non_student?.default_ends_at ||
+        catalog.summer_course?.default_ends_at ||
+        addDaysToIso(earliestStartsAt, 1);
+
     const form = useForm({
         kind: 'non_student' as 'non_student' | 'summer_course',
         nama: '',
@@ -98,8 +138,8 @@ export function PublicStayBookingSection({
         institution: '',
         kamar_ids: [] as string[],
         rate_unit: 'day',
-        starts_at: todayIso(),
-        ends_at: addDaysIso(1),
+        starts_at: earliestStartsAt,
+        ends_at: defaultEndsAt,
         notes: '',
     });
 
@@ -107,8 +147,14 @@ export function PublicStayBookingSection({
         open: false,
         month_days: 30,
         day_basis: 'nights',
+        earliest_starts_at: earliestStartsAt,
+        default_ends_at: defaultEndsAt,
         rooms: [],
     };
+    const minStartsAt = activeCatalog.earliest_starts_at || earliestStartsAt;
+    const startsOnWeekend = isWeekendIso(form.data.starts_at);
+    const startsTooEarly =
+        Boolean(form.data.starts_at) && form.data.starts_at < minStartsAt;
 
     const genderRooms = useMemo(
         () =>
@@ -427,20 +473,39 @@ export function PublicStayBookingSection({
                                 </FormField>
                                 <FormField
                                     label="Tanggal Masuk"
-                                    error={form.errors.starts_at}
+                                    error={
+                                        form.errors.starts_at ||
+                                        (startsOnWeekend
+                                            ? 'Tanggal masuk hanya tersedia pada hari kerja (Senin–Jumat, 08.00–16.00 WIB).'
+                                            : startsTooEarly
+                                              ? `Tanggal masuk paling cepat mulai ${minStartsAt} (H+1 hari kerja).`
+                                              : undefined)
+                                    }
+                                    hint="Paling cepat H+1 hari kerja (Senin–Jumat, 08.00–16.00 WIB)."
                                 >
                                     <input
                                         required
                                         type="date"
-                                        min={todayIso()}
+                                        min={minStartsAt}
                                         className={inputClass}
                                         value={form.data.starts_at}
-                                        onChange={(e) =>
-                                            form.setData(
-                                                'starts_at',
-                                                e.target.value,
-                                            )
-                                        }
+                                        onChange={(e) => {
+                                            const nextStart = e.target.value;
+                                            form.setData((prev) => ({
+                                                ...prev,
+                                                starts_at: nextStart,
+                                                ends_at:
+                                                    nextStart &&
+                                                    (!prev.ends_at ||
+                                                        prev.ends_at <=
+                                                            nextStart)
+                                                        ? addDaysToIso(
+                                                              nextStart,
+                                                              1,
+                                                          )
+                                                        : prev.ends_at,
+                                            }));
+                                        }}
                                     />
                                 </FormField>
                                 <FormField
@@ -450,7 +515,14 @@ export function PublicStayBookingSection({
                                     <input
                                         required
                                         type="date"
-                                        min={form.data.starts_at || todayIso()}
+                                        min={
+                                            form.data.starts_at
+                                                ? addDaysToIso(
+                                                      form.data.starts_at,
+                                                      1,
+                                                  )
+                                                : addDaysToIso(minStartsAt, 1)
+                                        }
                                         className={inputClass}
                                         value={form.data.ends_at}
                                         onChange={(e) =>
@@ -565,7 +637,9 @@ export function PublicStayBookingSection({
                                     type="submit"
                                     disabled={
                                         form.processing ||
-                                        selectedRooms.length === 0
+                                        selectedRooms.length === 0 ||
+                                        startsOnWeekend ||
+                                        startsTooEarly
                                     }
                                     className="btn btn-primary"
                                 >

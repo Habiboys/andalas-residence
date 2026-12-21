@@ -9,6 +9,7 @@ use App\Models\ResidenceRegistration;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\ResidenceWorkflowAccess;
+use App\Services\RoomReservations;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -26,7 +27,8 @@ class ReturnResidenceKeys
                 throw ValidationException::withMessages(['keys' => 'Belum ada hunian aktif untuk diselesaikan.']);
             }
             $checkout = CheckoutRequest::where('penempatan_kamar_id', $r->penempatan_kamar_id)->where('status', '!=', 'ditolak')->latest()->lockForUpdate()->first();
-            if ($r->workflow_version === 2 && $checkout?->inspection?->status !== RoomInspectionStatus::Selesai) {
+            $requiresGoInspection = $r->placement->kamar?->lantai?->gedung?->requiresGoInspection() ?? false;
+            if ($r->workflow_version === 2 && $requiresGoInspection && $checkout?->inspection?->status !== RoomInspectionStatus::Selesai) {
                 throw ValidationException::withMessages(['keys' => 'Pemeriksaan kamar oleh petugas inspeksi harus selesai sebelum kunci diterima dan okupansi dilepas.']);
             }
             if ($checkout?->inspection?->findings()->exists()) {
@@ -38,9 +40,12 @@ class ReturnResidenceKeys
             $placement->update(['status' => 'berakhir', 'tanggal_selesai' => today()]);
             $student->update(['status_huni' => 'keluar']);
             $student->residenceHistories()->create(['event' => 'checked_out', 'occurred_at' => now()]);
-            $count = $room->penempatanKamar()->where('status', 'aktif')->count();
-            $room->update(['status' => $condition === 'damaged' || $room->status === 'maintenance' ? 'maintenance' : ($count === 0 ? 'kosong' : ($count >= $room->kapasitas ? 'penuh' : 'terisi_sebagian'))]);
             $r->update(['keys_returned_at' => now(), 'keys_returned_by' => $officer->id, 'return_condition' => $condition, 'ended_at' => now(), 'allocation_status' => 'released']);
+            if ($condition === 'damaged' || $room->status === 'maintenance') {
+                $room->update(['status' => 'maintenance']);
+            } else {
+                app(RoomReservations::class)->syncRoomStatus($room, $r->id);
+            }
             $checkout?->update(['status' => 'selesai', 'selesai_at' => now(), 'diproses_oleh' => $officer->id]);
             AuditLogService::log($officer, 'residence_keys_returned', $r, null, ['condition' => $condition, 'notes' => $notes]);
         });

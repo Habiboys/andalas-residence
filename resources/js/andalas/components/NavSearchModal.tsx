@@ -1,17 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
-import { canAccessNavItem, NAV_MAP, type NavItem, type UserRole } from './Sidebar';
+import {
+    canAccessNavItem,
+    NAV_MAP,
+    navItemLabel,
+    type NavItem,
+    type UserRole,
+} from './Sidebar';
 
 type SearchEntry = { label: string; page: string; group: string | null };
 
-const buildIndex = (role: UserRole): SearchEntry[] => {
+const buildIndex = (
+    role: UserRole,
+    opts: { isAsn?: boolean; isAsnBuilding?: boolean },
+): SearchEntry[] => {
     const entries: SearchEntry[] = [];
     const groups = NAV_MAP[role] ?? [];
 
     groups.forEach((group) => {
         group.items.forEach((item: NavItem) => {
             entries.push({
-                label: item.label,
+                label: navItemLabel(role, item, opts),
                 page: item.page,
                 group: group.group ?? null,
             });
@@ -27,6 +36,9 @@ type Props = {
     role: UserRole;
     attendanceEligible?: boolean;
     activeResident?: boolean;
+    isAsn?: boolean;
+    isAsnBuilding?: boolean;
+    supportsBinaan?: boolean;
     onNavigate: (page: string) => void;
 };
 
@@ -41,6 +53,9 @@ export function NavSearchModal({
     role,
     attendanceEligible = false,
     activeResident = false,
+    isAsn = false,
+    isAsnBuilding = false,
+    supportsBinaan = true,
     onNavigate,
 }: Props) {
     const dialogRef = useRef<HTMLDialogElement>(null);
@@ -72,13 +87,22 @@ export function NavSearchModal({
 
     const index = useMemo(
         () =>
-            buildIndex(role).filter((item) =>
+            buildIndex(role, { isAsn, isAsnBuilding }).filter((item) =>
                 canAccessNavItem(role, item.page, {
                     attendanceEligible,
                     activeResident,
+                    isAsnBuilding,
+                    supportsBinaan,
                 }),
             ),
-        [role, attendanceEligible, activeResident],
+        [
+            role,
+            attendanceEligible,
+            activeResident,
+            isAsn,
+            isAsnBuilding,
+            supportsBinaan,
+        ],
     );
 
     const results = useMemo(() => {

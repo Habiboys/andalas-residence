@@ -139,7 +139,7 @@ export default function ResidenceWorkflowPage(props: WorkflowProps) {
                     </h1>
                     <p className="text-base-content/70 text-sm">
                         {props.detailMode
-                            ? `NIM / Identitas ${detailRegistration?.student_profile.user.nim_nip ?? '—'} · Pemeriksaan berkas, skema pembiayaan, dan check-in penghuni.`
+                            ? `${detailRegistration?.policy?.category === 'asn' ? 'NIP / Identitas' : 'NIM / Identitas'} ${detailRegistration?.student_profile.user.nim_nip ?? '—'} · Pemeriksaan berkas, skema pembiayaan, dan check-in penghuni.`
                             : currentHeader.subtitle}
                     </p>
                 </div>
@@ -286,7 +286,7 @@ export default function ResidenceWorkflowPage(props: WorkflowProps) {
                                         <input
                                             type="search"
                                             className="input input-bordered input-sm w-full pl-9"
-                                            placeholder="Cari nama, NIM, gedung, atau kamar..."
+                                            placeholder="Cari nama, NIM/NIP, gedung, atau kamar..."
                                             value={searchQuery}
                                             onChange={(e) =>
                                                 setSearchQuery(e.target.value)

@@ -426,7 +426,7 @@ it('hides Dasar tarif selector for ASN role', () => {
     expect(html).not.toContain('Per Grup');
 });
 
-it('locks Mahasiswa Baru (binaan) to 1-year tariff while letting upper-year students pick other tariff units', () => {
+it('allows Mahasiswa Baru (binaan) to select 1-year or daily tariff while letting upper-year students pick other tariff units', () => {
     const mabaHtml = renderToStaticMarkup(
         <Registration
             policy_open
@@ -450,9 +450,9 @@ it('locks Mahasiswa Baru (binaan) to 1-year tariff while letting upper-year stud
     );
 
     expect(mabaHtml).toContain('Per tahun');
+    expect(mabaHtml).toContain('Per hari');
     expect(mabaHtml).not.toContain('Per 6 bulan');
     expect(mabaHtml).not.toContain('Per bulan');
-    expect(mabaHtml).not.toContain('Per hari');
 
     const tingkat2Html = renderToStaticMarkup(
         <Registration

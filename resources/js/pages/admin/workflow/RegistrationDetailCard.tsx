@@ -348,7 +348,7 @@ function DocumentReviewSection({
                                             value={draft.notes}
                                             placeholder={
                                                 draft.status === 'revision'
-                                                    ? 'Jelaskan bagian yang perlu diperbaiki mahasiswa...'
+                                                    ? 'Jelaskan bagian yang perlu diperbaiki penghuni...'
                                                     : 'Catatan tambahan (opsional)'
                                             }
                                             onChange={(e) =>
@@ -1135,9 +1135,9 @@ function OfflineFinancingSection({ r }: { r: Registration }) {
                 <div className="space-y-3">
                     <p className="border-base-300 bg-base-200/50 text-base-content/75 rounded-lg border p-3 text-xs">
                         Gunakan formulir ini ketika calon penghuni mengajukan
-                        keringanan pencicilan ke kantor asrama (setelah
+                        keringanan pencicilan ke kantor pengelola (setelah
                         disetujui Pimpinan), meminta perubahan skema menjadi
-                        bulanan, atau konfigurasi pembayaran mahasiswa
+                        bulanan, atau konfigurasi pembayaran penghuni
                         Internasional / S2 / S3.
                     </p>
                     <ActionForm
@@ -1416,7 +1416,7 @@ function OfflineFinancingSection({ r }: { r: Registration }) {
                                 </Field>
                                 <p className="text-base-content/70 text-xs">
                                     Seluruh nilai tagihan akan dimasukkan ke
-                                    daftar piutang beasiswa agar mahasiswa dapat
+                                    daftar piutang beasiswa agar penghuni dapat
                                     langsung menempati kamar dan check-in.
                                 </p>
                             </div>
@@ -1524,7 +1524,7 @@ function FinancingTermsForm({
                 }
                 confirmMessage={
                     outcome === 'rejected'
-                        ? 'Permohonan keringanan ini akan ditolak dan mahasiswa diwajibkan mengikuti ketentuan tagihan standar.'
+                        ? 'Permohonan keringanan ini akan ditolak dan penghuni diwajibkan mengikuti ketentuan tagihan standar.'
                         : undefined
                 }
             >

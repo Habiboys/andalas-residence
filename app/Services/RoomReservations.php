@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Kamar;
 use App\Models\Pembayaran;
+use App\Models\PenempatanKamar;
 use App\Models\ResidenceRegistration;
 use App\Models\RoomContract;
 use Illuminate\Database\Eloquent\Builder;
@@ -50,11 +51,15 @@ class RoomReservations
         if ($contract) {
             $held->where(fn ($q) => $q->whereNull('room_contract_id')->orWhere('room_contract_id', '!=', $contract));
         }
-        $heldRows = (clone $held)->lockForUpdate()->get(['id', 'billing_basis']);
-        if ($heldRows->contains(fn ($row) => in_array($row->billing_basis, ['room', 'group'], true))) {
+        $heldRows = (clone $held)->lockForUpdate()->get(['id', 'billing_basis', 'stay_kind']);
+        if ($heldRows->contains(fn ($row) => in_array($row->billing_basis, ['room', 'group'], true)
+            || in_array($row->stay_kind, ['non_student', 'summer_course'], true))) {
             return $room->kapasitas;
         }
-        $exclusive = ResidenceRegistration::whereIn('billing_basis', ['room', 'group'])
+        $exclusive = ResidenceRegistration::where(function (Builder $query): void {
+            $query->whereIn('billing_basis', ['room', 'group'])
+                ->orWhereIn('stay_kind', ['non_student', 'summer_course']);
+        })
             ->when($contract, fn ($q) => $q->where(fn ($q) => $q->whereNull('room_contract_id')->orWhere('room_contract_id', '!=', $contract)))
             ->whereHas('placement', fn (Builder $query) => $query->where('kamar_id', $room->id)->where('status', 'aktif'))
             ->when($except, fn (Builder $query) => $query->where('id', '!=', $except))
@@ -65,6 +70,28 @@ class RoomReservations
         }
 
         return $heldRows->count();
+    }
+
+    public function syncRoomStatus(Kamar $room, ?string $except = null): void
+    {
+        if ($room->status === 'maintenance') {
+            return;
+        }
+
+        $activeCount = PenempatanKamar::query()
+            ->where('kamar_id', $room->id)
+            ->where('status', 'aktif')
+            ->count();
+        $heldCount = $this->count($room, $except);
+        $occupied = $activeCount + $heldCount;
+
+        $room->update([
+            'status' => match (true) {
+                $occupied <= 0 => 'kosong',
+                $occupied >= (int) $room->kapasitas => 'penuh',
+                default => 'terisi_sebagian',
+            },
+        ]);
     }
 
     public function expire(): void
@@ -91,6 +118,7 @@ class RoomReservations
                         || ($invoice && Pembayaran::where('tagihan_id', $invoice->id)->whereIn('status', ['menunggu_verifikasi', 'lunas'])->exists())) {
                         return;
                     }
+                    $releasedRoomId = $registration->reserved_room_id;
                     $contract = $registration->room_contract_id
                         ? RoomContract::whereKey($registration->room_contract_id)->lockForUpdate()->first()
                         : null;
@@ -104,6 +132,12 @@ class RoomReservations
                     $invoice?->update(['status' => 'batal']);
                     if ($contract !== null) {
                         app(ResidenceWorkflow::class)->rebalanceContractAfterMemberLeft($contract, $registration);
+                    }
+                    if ($releasedRoomId !== null) {
+                        $releasedRoom = Kamar::query()->lockForUpdate()->find($releasedRoomId);
+                        if ($releasedRoom !== null) {
+                            $this->syncRoomStatus($releasedRoom, $registration->id);
+                        }
                     }
                 });
             });

@@ -37,8 +37,10 @@ export type RoomResident = PlacementPayment & {
             email?: string | null;
             no_hp?: string | null;
             gender?: string;
+            client_profile_category?: string;
         };
         prodi?: { name?: string } | null;
+        unit_kerja?: string | null;
         angkatan?: number | string | null;
         status_huni?: string;
         tanggal_masuk?: string | null;
@@ -47,6 +49,33 @@ export type RoomResident = PlacementPayment & {
     status?: string;
     tanggal_mulai?: string | null;
     tanggal_selesai?: string | null;
+};
+
+export type RoomDamageReportItem = {
+    id: string;
+    description: string;
+    location_label?: string | null;
+    completed?: boolean;
+};
+
+export type RoomDamageReport = {
+    id: string;
+    nomor_tiket: string;
+    status: string;
+    deskripsi: string;
+    aset_nama?: string | null;
+    pelapor_nama?: string | null;
+    teknisi_nama?: string | null;
+    tanggal_lapor?: string | null;
+    items?: RoomDamageReportItem[];
+};
+
+export type RoomTemporaryStayHold = {
+    stay_kind: string;
+    guest_name?: string | null;
+    institution?: string | null;
+    starts_at?: string | null;
+    ends_at?: string | null;
 };
 
 export type RoomGridItem = {
@@ -59,6 +88,8 @@ export type RoomGridItem = {
     pending_checkout_count?: number;
     needs_go_inspection?: boolean;
     open_damage_count?: number;
+    open_damage_reports?: RoomDamageReport[];
+    temporary_stay_hold?: RoomTemporaryStayHold | null;
     aset?: RoomAsset[];
     penempatan_kamar?: RoomResident[];
 };
@@ -110,17 +141,19 @@ const cardStyleMap: Record<
 type Props = {
     rooms: RoomGridItem[];
     onSelect?: (room: RoomGridItem) => void;
+    isAsnBuilding?: boolean;
 };
 
-export function RoomGridMap({ rooms, onSelect }: Props) {
+export function RoomGridMap({ rooms, onSelect, isAsnBuilding = false }: Props) {
+    const unitLower = isAsnBuilding ? 'unit' : 'kamar';
     if (rooms.length === 0) {
         return (
             <div className="border-base-300 bg-base-200/30 rounded-2xl border border-dashed py-12 text-center">
                 <p className="text-base-content/70 text-sm font-medium">
-                    Tidak ada kamar yang sesuai dengan filter ini.
+                    Tidak ada {unitLower} yang sesuai dengan filter ini.
                 </p>
                 <p className="text-base-content/50 mt-1 text-xs">
-                    Coba pilih lantai lain atau ubah filter status kamar.
+                    Coba pilih lantai lain atau ubah filter status {unitLower}.
                 </p>
             </div>
         );
@@ -169,7 +202,10 @@ export function RoomGridMap({ rooms, onSelect }: Props) {
                                 <div className="flex items-center justify-between text-xs">
                                     <span className="text-base-content/70 inline-flex items-center gap-1">
                                         <Users className="size-3.5 opacity-60" />
-                                        {okupansi}/{kamar.kapasitas} penghuni
+                                        {okupansi}/{kamar.kapasitas}{' '}
+                                        {isAsnBuilding
+                                            ? 'keluarga'
+                                            : 'penghuni'}
                                     </span>
                                     <span className="text-base-content/50 text-[11px] font-medium">
                                         {fillPct}%
@@ -192,8 +228,17 @@ export function RoomGridMap({ rooms, onSelect }: Props) {
                             )}
                             {(kamar.needs_go_inspection ||
                                 (kamar.pending_checkout_count ?? 0) > 0 ||
-                                (kamar.open_damage_count ?? 0) > 0) && (
+                                (kamar.open_damage_count ?? 0) > 0 ||
+                                Boolean(kamar.temporary_stay_hold)) && (
                                 <div className="flex flex-wrap gap-1">
+                                    {kamar.temporary_stay_hold && (
+                                        <span className="badge badge-secondary badge-xs font-semibold">
+                                            {kamar.temporary_stay_hold
+                                                .stay_kind === 'summer_course'
+                                                ? 'Summer Course'
+                                                : 'Sewa Umum'}
+                                        </span>
+                                    )}
                                     {kamar.needs_go_inspection ? (
                                         <span className="badge badge-warning badge-xs font-semibold">
                                             Cek GO
@@ -222,6 +267,7 @@ export function RoomGridMap({ rooms, onSelect }: Props) {
 
 export function ResidentDetail({ resident }: { resident: RoomResident }) {
     const mahasiswa = resident.mahasiswa;
+    const isAsnResident = mahasiswa?.user?.client_profile_category === 'asn';
 
     return (
         <li className="rounded-field bg-base-200 space-y-1.5 px-3 py-3">
@@ -230,20 +276,26 @@ export function ResidentDetail({ resident }: { resident: RoomResident }) {
                     {mahasiswa?.user?.nama ?? 'Nama tidak tersedia'}
                 </span>
                 <span className="text-identifier text-muted text-xs">
-                    {mahasiswa?.user?.nim_nip ?? 'NIM tidak tersedia'}
+                    {mahasiswa?.user?.nim_nip ?? 'Identitas tidak tersedia'}
                 </span>
                 <StatusBadge status={mahasiswa?.status_huni ?? ''} />
             </div>
-            {mahasiswa?.prodi?.name && (
+            {isAsnResident ? (
+                <p className="text-muted text-xs">
+                    {mahasiswa?.unit_kerja || 'ASN / Dosen UNAND'}
+                </p>
+            ) : mahasiswa?.prodi?.name ? (
                 <p className="text-muted text-xs">
                     {mahasiswa.prodi.name}
                     {mahasiswa.angkatan
                         ? ` · Angkatan ${mahasiswa.angkatan}`
                         : ''}
                 </p>
-            )}
+            ) : mahasiswa?.unit_kerja ? (
+                <p className="text-muted text-xs">{mahasiswa.unit_kerja}</p>
+            ) : null}
             <p className="text-muted text-xs">
-                Masuk asrama: {formatDate(mahasiswa?.tanggal_masuk)}
+                Mulai menghuni: {formatDate(mahasiswa?.tanggal_masuk)}
             </p>
             <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="text-muted">Pembayaran:</span>
@@ -260,12 +312,15 @@ export function ResidentDetail({ resident }: { resident: RoomResident }) {
 export function RoomQuickActionModal({
     room,
     canUpdateStatus = false,
+    isAsnBuilding = false,
     onClose,
 }: {
     room: RoomGridItem | null;
     canUpdateStatus?: boolean;
+    isAsnBuilding?: boolean;
     onClose: () => void;
 }) {
+    const unitTitle = isAsnBuilding ? 'Unit' : 'Kamar';
     const penghuni = room?.penempatan_kamar ?? [];
     const form = useForm({
         status: room?.status === 'maintenance' ? 'maintenance' : 'normal',
@@ -308,7 +363,9 @@ export function RoomQuickActionModal({
         <Modal
             open={!!room}
             onClose={onClose}
-            title={room ? `Kamar ${room.nomor_kamar}` : 'Detail Kamar'}
+            title={
+                room ? `${unitTitle} ${room.nomor_kamar}` : `Detail ${unitTitle}`
+            }
             width="w-11/12 max-w-2xl"
         >
             {room && (
@@ -317,7 +374,8 @@ export function RoomQuickActionModal({
                         <div className="flex flex-wrap items-center gap-2.5">
                             <StatusBadge status={room.status} />
                             <span className="text-base-content/75 font-medium">
-                                {penghuni.length}/{room.kapasitas} penghuni
+                                {penghuni.length}/{room.kapasitas}{' '}
+                                {isAsnBuilding ? 'keluarga' : 'penghuni'}
                             </span>
                             {room.tipe_kamar && (
                                 <span className="badge badge-outline badge-sm capitalize">
@@ -333,6 +391,123 @@ export function RoomQuickActionModal({
                             <ExternalLink className="size-3.5" />
                         </Link>
                     </div>
+
+                    {room.temporary_stay_hold && (
+                        <div className="border-info/40 bg-info/10 rounded-2xl border p-4 text-xs">
+                            <p className="font-semibold">
+                                Dikunci untuk{' '}
+                                {room.temporary_stay_hold.stay_kind ===
+                                'summer_course'
+                                    ? 'Summer Course'
+                                    : 'Sewa Umum'}
+                            </p>
+                            <p className="text-base-content/80 mt-1">
+                                Penyewa:{' '}
+                                <strong>
+                                    {room.temporary_stay_hold.guest_name || '-'}
+                                </strong>
+                                {room.temporary_stay_hold.institution
+                                    ? ` · ${room.temporary_stay_hold.institution}`
+                                    : ''}
+                            </p>
+                            {(room.temporary_stay_hold.starts_at ||
+                                room.temporary_stay_hold.ends_at) && (
+                                <p className="text-base-content/70 mt-0.5">
+                                    Periode:{' '}
+                                    {formatDate(
+                                        room.temporary_stay_hold.starts_at,
+                                    )}{' '}
+                                    s.d.{' '}
+                                    {formatDate(
+                                        room.temporary_stay_hold.ends_at,
+                                    )}
+                                </p>
+                            )}
+                        </div>
+                    )}
+
+                    {(room.open_damage_reports?.length ?? 0) > 0 && (
+                        <div className="border-error/40 bg-error/5 space-y-3 rounded-2xl border p-4">
+                            <div className="flex items-center gap-2">
+                                <AlertTriangle className="text-error size-4 shrink-0" />
+                                <h3 className="text-error text-sm font-semibold">
+                                    Rincian Kerusakan Aktif (
+                                    {room.open_damage_reports?.length})
+                                </h3>
+                            </div>
+                            <ul className="space-y-2.5">
+                                {(room.open_damage_reports ?? []).map((rep) => (
+                                    <li
+                                        key={rep.id}
+                                        className="border-error/25 bg-base-100 space-y-1.5 rounded-xl border p-3 text-xs"
+                                    >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <span className="text-identifier font-semibold">
+                                                {rep.nomor_tiket}
+                                            </span>
+                                            <StatusBadge status={rep.status} />
+                                        </div>
+                                        {rep.aset_nama && (
+                                            <p className="font-medium">
+                                                Aset: {rep.aset_nama}
+                                            </p>
+                                        )}
+                                        <p className="text-base-content/85">
+                                            {rep.deskripsi}
+                                        </p>
+                                        {(rep.items?.length ?? 0) > 0 && (
+                                            <ul className="border-base-200 mt-1 space-y-1 border-t pt-1.5">
+                                                {rep.items?.map((item) => (
+                                                    <li
+                                                        key={item.id}
+                                                        className="flex items-center justify-between gap-2 text-[11px]"
+                                                    >
+                                                        <span>
+                                                            • {item.description}
+                                                            {item.location_label
+                                                                ? ` (${item.location_label})`
+                                                                : ''}
+                                                        </span>
+                                                        <span
+                                                            className={`badge badge-xs ${
+                                                                item.completed
+                                                                    ? 'badge-success'
+                                                                    : 'badge-error'
+                                                            }`}
+                                                        >
+                                                            {item.completed
+                                                                ? 'Selesai'
+                                                                : 'Rusak'}
+                                                        </span>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        )}
+                                        <div className="text-base-content/60 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">
+                                            {rep.pelapor_nama && (
+                                                <span>
+                                                    Pelapor: {rep.pelapor_nama}
+                                                </span>
+                                            )}
+                                            {rep.teknisi_nama && (
+                                                <span>
+                                                    Teknisi: {rep.teknisi_nama}
+                                                </span>
+                                            )}
+                                            {rep.tanggal_lapor && (
+                                                <span>
+                                                    Lapor:{' '}
+                                                    {formatDate(
+                                                        rep.tanggal_lapor,
+                                                    )}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
 
                     {canUpdateStatus && (
                         <form

@@ -16,8 +16,13 @@ import {
     Plus,
     RotateCcw,
     Search,
+    SlidersHorizontal,
     Users,
 } from 'lucide-react';
+import {
+    ResidentSchemeModal,
+    type ResidentSchemeContext,
+} from '../../components/ResidentSchemeModal';
 import {
     show as residentShow,
     store as mahasiswaStore,
@@ -43,6 +48,7 @@ type MhsRow = {
     profile_summary?: ProfileSummary;
     id: string;
     angkatan?: string | number | null;
+    unit_kerja?: string | null;
     agama?: string;
     no_hp_orang_tua?: string | null;
     status_huni?: string;
@@ -59,6 +65,7 @@ type MhsRow = {
     };
     prodi?: { id?: string; name?: string };
     periode?: { id?: string; nama_periode?: string };
+    scheme_context?: ResidentSchemeContext | null;
 };
 
 type GedungOption = {
@@ -74,7 +81,9 @@ type Props = AcademicOptions & {
     periode: PeriodeRow[];
     gedung?: GedungOption[];
     can_manage?: boolean;
+    can_adjust_scheme?: boolean;
     scoped_building_only?: boolean;
+    is_asn_building?: boolean;
 };
 
 const emptyForm = {
@@ -110,13 +119,16 @@ export default function DataMahasiswa({
     departemen = [],
     gedung = [],
     can_manage = true,
+    can_adjust_scheme = false,
     scoped_building_only = false,
+    is_asn_building = false,
 }: Props) {
     const [open, setOpen] = useState(false);
     const [viewing, setViewing] = useState<MhsRow | null>(null);
     const [editing, setEditing] = useState<MhsRow | null>(null);
     const [deleting, setDeleting] = useState<MhsRow | null>(null);
     const [deletingBusy, setDeletingBusy] = useState(false);
+    const [adjustingScheme, setAdjustingScheme] = useState<MhsRow | null>(null);
 
     // Filter state (synced to both table display and Excel export)
     const [searchText, setSearchText] = useState('');
@@ -213,6 +225,7 @@ export default function DataMahasiswa({
                     row.user?.nama ?? '',
                     row.user?.email ?? '',
                     row.prodi?.name ?? '',
+                    row.unit_kerja ?? '',
                     String(row.angkatan ?? ''),
                     row.active_gedung_nama ?? '',
                     row.active_kamar_nomor ?? '',
@@ -392,7 +405,7 @@ export default function DataMahasiswa({
         },
         {
             key: 'asrama',
-            label: 'Asrama & Kamar',
+            label: is_asn_building ? 'Gedung & Unit' : 'Asrama & Kamar',
             value: (r) =>
                 `${r.active_gedung_nama ?? ''} ${r.active_kamar_nomor ?? ''}`,
             render: (r: MhsRow) =>
@@ -403,7 +416,11 @@ export default function DataMahasiswa({
                         </p>
                         {r.active_kamar_nomor && (
                             <span className="text-identifier bg-base-200 inline-block rounded px-1.5 py-0.5 text-[11px] font-medium">
-                                Kamar {r.active_kamar_nomor}
+                                {is_asn_building ||
+                                r.user?.client_profile_category === 'asn'
+                                    ? 'Unit'
+                                    : 'Kamar'}{' '}
+                                {r.active_kamar_nomor}
                             </span>
                         )}
                     </div>
@@ -415,18 +432,30 @@ export default function DataMahasiswa({
         },
         {
             key: 'prodi',
-            label: 'Prodi / Angkatan',
-            value: (r) => `${r.prodi?.name ?? ''} ${r.angkatan ?? ''}`,
-            render: (r: MhsRow) => (
-                <div className="space-y-0.5 text-xs">
-                    <p className="font-medium">{r.prodi?.name ?? '-'}</p>
-                    {r.angkatan && (
-                        <p className="text-base-content/55">
-                            Angkatan {r.angkatan}
+            label: is_asn_building
+                ? 'Unit Kerja / Instansi'
+                : 'Prodi / Unit Kerja',
+            value: (r) =>
+                `${r.prodi?.name ?? ''} ${r.unit_kerja ?? ''} ${r.angkatan ?? ''}`,
+            render: (r: MhsRow) =>
+                r.user?.client_profile_category === 'asn' ? (
+                    <div className="space-y-0.5 text-xs">
+                        <p className="font-medium">
+                            {r.unit_kerja || 'ASN / Dosen UNAND'}
                         </p>
-                    )}
-                </div>
-            ),
+                    </div>
+                ) : (
+                    <div className="space-y-0.5 text-xs">
+                        <p className="font-medium">
+                            {r.prodi?.name ?? r.unit_kerja ?? '-'}
+                        </p>
+                        {r.angkatan && (
+                            <p className="text-base-content/55">
+                                Angkatan {r.angkatan}
+                            </p>
+                        )}
+                    </div>
+                ),
         },
         {
             key: 'status_huni',
@@ -453,11 +482,26 @@ export default function DataMahasiswa({
             label: 'Aksi',
             action: true,
             render: (r: MhsRow) => (
-                <RowActions
-                    onDetail={() => setViewing(r)}
-                    onEdit={can_manage ? () => openEdit(r) : undefined}
-                    onDelete={can_manage ? () => setDeleting(r) : undefined}
-                />
+                <div className="flex items-center justify-end gap-1">
+                    {can_adjust_scheme && (
+                        <button
+                            type="button"
+                            onClick={() => setAdjustingScheme(r)}
+                            title="Ubah dasar / satuan tarif atau batalkan hunian & refund"
+                            className="btn btn-ghost btn-xs text-primary gap-1"
+                        >
+                            <SlidersHorizontal className="size-3.5" />
+                            <span className="hidden xl:inline">
+                                Tarif / Batal
+                            </span>
+                        </button>
+                    )}
+                    <RowActions
+                        onDetail={() => setViewing(r)}
+                        onEdit={can_manage ? () => openEdit(r) : undefined}
+                        onDelete={can_manage ? () => setDeleting(r) : undefined}
+                    />
+                </div>
             ),
         },
     ];
@@ -471,9 +515,11 @@ export default function DataMahasiswa({
             <PageHeader
                 title="Data Penghuni"
                 subtitle={
-                    scoped_building_only
-                        ? 'Data detail penghuni pada asrama wilayah penugasan Anda beserta ekspor Excel.'
-                        : 'Kelola identitas seluruh penghuni asrama (mahasiswa, ASN, maupun penghuni umum), filter per gedung asrama, dan ekspor ke Excel.'
+                    is_asn_building
+                        ? 'Data detail penghuni ASN / Dosen pada Rusun ASN beserta ekspor Excel.'
+                        : scoped_building_only
+                          ? 'Data detail penghuni pada asrama wilayah penugasan Anda beserta ekspor Excel.'
+                          : 'Kelola identitas seluruh penghuni (mahasiswa, ASN, maupun penghuni umum), filter per gedung, dan ekspor ke Excel.'
                 }
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
@@ -543,7 +589,9 @@ export default function DataMahasiswa({
                     </div>
                     <div>
                         <p className="text-base-content/60 text-xs font-medium uppercase">
-                            Terdata di Asrama
+                            {is_asn_building
+                                ? 'Terdata di Rusun ASN'
+                                : 'Terdata di Asrama'}
                         </p>
                         <p className="text-warning text-2xl font-bold">
                             {stats.ditempatkan}
@@ -561,7 +609,11 @@ export default function DataMahasiswa({
                             type="search"
                             value={searchText}
                             onChange={(e) => setSearchText(e.target.value)}
-                            placeholder="Cari nama, NIM/identitas, email, kamar..."
+                            placeholder={
+                                is_asn_building
+                                    ? 'Cari nama, NIP/identitas, email, unit...'
+                                    : 'Cari nama, NIM/identitas, email, kamar...'
+                            }
                             className="input input-bordered input-sm w-full pl-9"
                         />
                     </div>
@@ -598,7 +650,7 @@ export default function DataMahasiswa({
                                 }
                                 className="select select-bordered select-sm w-full font-medium"
                             >
-                                <option value="">Semua Asrama Tugas</option>
+                                <option value="">Semua Gedung Tugas</option>
                                 {gedung.map((g) => (
                                     <option key={g.id} value={g.id}>
                                         {g.nama_gedung}
@@ -643,49 +695,62 @@ export default function DataMahasiswa({
                     </div>
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <select
-                            aria-label="Filter Program Studi"
-                            value={prodiFilter}
-                            onChange={(e) => setProdiFilter(e.target.value)}
-                            className="select select-bordered select-xs w-auto max-w-[220px]"
-                        >
-                            <option value="">Semua Prodi</option>
-                            {prodi
-                                .filter((item) => item.name)
-                                .map((item) => (
-                                    <option key={item.id} value={item.name!}>
-                                        {item.name}
-                                    </option>
-                                ))}
-                        </select>
-                        <select
-                            aria-label="Filter Angkatan"
-                            value={angkatanFilter}
-                            onChange={(e) => setAngkatanFilter(e.target.value)}
-                            className="select select-bordered select-xs w-auto"
-                        >
-                            <option value="">Semua Angkatan</option>
-                            {angkatanOptions.map((ang) => (
-                                <option key={ang} value={ang}>
-                                    Angkatan {ang}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
+                {(!is_asn_building || hasActiveFilters) && (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            {!is_asn_building && (
+                                <>
+                                    <select
+                                        aria-label="Filter Program Studi"
+                                        value={prodiFilter}
+                                        onChange={(e) =>
+                                            setProdiFilter(e.target.value)
+                                        }
+                                        className="select select-bordered select-xs w-auto max-w-[220px]"
+                                    >
+                                        <option value="">Semua Prodi</option>
+                                        {prodi
+                                            .filter((item) => item.name)
+                                            .map((item) => (
+                                                <option
+                                                    key={item.id}
+                                                    value={item.name!}
+                                                >
+                                                    {item.name}
+                                                </option>
+                                            ))}
+                                    </select>
+                                    <select
+                                        aria-label="Filter Angkatan"
+                                        value={angkatanFilter}
+                                        onChange={(e) =>
+                                            setAngkatanFilter(e.target.value)
+                                        }
+                                        className="select select-bordered select-xs w-auto"
+                                    >
+                                        <option value="">Semua Angkatan</option>
+                                        {angkatanOptions.map((ang) => (
+                                            <option key={ang} value={ang}>
+                                                Angkatan {ang}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </>
+                            )}
+                        </div>
 
-                    {hasActiveFilters && (
-                        <button
-                            type="button"
-                            onClick={resetFilters}
-                            className="btn btn-ghost btn-xs gap-1"
-                        >
-                            <RotateCcw className="size-3.5" />
-                            Reset Filter
-                        </button>
-                    )}
-                </div>
+                        {hasActiveFilters && (
+                            <button
+                                type="button"
+                                onClick={resetFilters}
+                                className="btn btn-ghost btn-xs gap-1"
+                            >
+                                <RotateCcw className="size-3.5" />
+                                Reset Filter
+                            </button>
+                        )}
+                    </div>
+                )}
             </Card>
 
             <DataTable
@@ -902,6 +967,11 @@ export default function DataMahasiswa({
                 loading={deletingBusy}
                 title="Hapus Penghuni"
                 message={`Hapus data penghuni ${deleting?.user?.nama ?? ''}? Tindakan ini tidak dapat dibatalkan.`}
+            />
+
+            <ResidentSchemeModal
+                resident={adjustingScheme}
+                onClose={() => setAdjustingScheme(null)}
             />
         </div>
     );

@@ -8,13 +8,16 @@ import {
     LogOut,
     Plus,
     QrCode,
+    UserPlus,
     Users,
     Wrench,
 } from 'lucide-react';
 import {
     checkoutApproval,
     jadwalKegiatan,
+    mahasiswa as dataPenghuni,
     pemetaanKamar,
+    penempatanPenghuni,
     perizinan,
 } from '@/routes/fasilitator';
 import { buat as buatKegiatan } from '@/routes/fasilitator/jadwal-kegiatan';
@@ -56,12 +59,26 @@ export default function FasilitatorDashboard({
 }: {
     stats?: DashboardStats;
     absensi?: unknown[];
-    assigned_building?: { nama_gedung: string; kode_gedung: string } | null;
+    assigned_building?: {
+        nama_gedung: string;
+        kode_gedung: string;
+        is_asn?: boolean;
+        supports_binaan?: boolean;
+        requires_go?: boolean;
+    } | null;
     fasilitator_summary?: FasilitatorSummary;
 }) {
     const buildingLabel = assigned_building
         ? formatBuildingLabel(assigned_building)
         : null;
+    const isAsnBuilding = Boolean(
+        assigned_building?.is_asn ||
+            assigned_building?.kode_gedung?.toUpperCase() === 'ASN',
+    );
+    const supportsBinaan = assigned_building?.supports_binaan ?? !isAsnBuilding;
+    const requiresGo = assigned_building?.requires_go ?? supportsBinaan;
+    const unitNoun = isAsnBuilding ? 'unit' : 'kamar';
+    const unitNounTitle = isAsnBuilding ? 'Unit' : 'Kamar';
     const totalRooms = stats?.okupansi.total_kamar ?? 0;
     const emptyRooms = stats?.okupansi.kosong ?? 0;
     const occupiedRooms = Math.max(0, totalRooms - emptyRooms);
@@ -70,26 +87,49 @@ export default function FasilitatorDashboard({
 
     const summary = fasilitator_summary;
     const quickLinks = [
+        ...(supportsBinaan
+            ? [
+                  {
+                      title: 'Kegiatan & Absensi',
+                      desc: 'Pantau QR, kehadiran & rekap bulanan',
+                      href: jadwalKegiatan.url(),
+                      icon: QrCode,
+                      tone: 'bg-emerald-50 text-emerald-700',
+                  },
+                  {
+                      title: 'Monitoring Perizinan',
+                      desc:
+                          (summary?.izin_berjalan ?? 0) > 0
+                              ? `${summary?.izin_berjalan} mahasiswa sedang izin`
+                              : 'Pantau izin pulang & kegiatan',
+                      href: perizinan.url(),
+                      icon: CalendarCheck2,
+                      tone: 'bg-sky-50 text-sky-700',
+                  },
+              ]
+            : [
+                  {
+                      title: 'Data Penghuni',
+                      desc: isAsnBuilding
+                          ? 'Lihat data penghuni ASN / Dosen & ekspor Excel'
+                          : 'Lihat data penghuni gedung & ekspor Excel',
+                      href: dataPenghuni.url(),
+                      icon: Users,
+                      tone: 'bg-emerald-50 text-emerald-700',
+                  },
+                  {
+                      title: 'Penempatan Penghuni',
+                      desc: isAsnBuilding
+                          ? 'Catat penempatan unit penghuni pra-sistem'
+                          : 'Catat penempatan kamar penghuni pra-sistem',
+                      href: penempatanPenghuni.url(),
+                      icon: UserPlus,
+                      tone: 'bg-sky-50 text-sky-700',
+                  },
+              ]),
         {
-            title: 'Kegiatan & Absensi',
-            desc: 'Pantau QR, kehadiran & rekap bulanan',
-            href: jadwalKegiatan.url(),
-            icon: QrCode,
-            tone: 'bg-emerald-50 text-emerald-700',
-        },
-        {
-            title: 'Monitoring Perizinan',
-            desc:
-                (summary?.izin_berjalan ?? 0) > 0
-                    ? `${summary?.izin_berjalan} mahasiswa sedang izin`
-                    : 'Pantau izin pulang & kegiatan',
-            href: perizinan.url(),
-            icon: CalendarCheck2,
-            tone: 'bg-sky-50 text-sky-700',
-        },
-        {
-            title: 'Monitoring Kamar',
-            desc: 'Lihat penghuni & ubah status kamar',
+            title: isAsnBuilding ? 'Monitoring Unit' : 'Monitoring Kamar',
+            desc: `Lihat penghuni & ubah status ${unitNoun}`,
             href: pemetaanKamar.url(),
             icon: LayoutGrid,
             tone: 'bg-indigo-50 text-indigo-700',
@@ -106,7 +146,9 @@ export default function FasilitatorDashboard({
             desc:
                 (summary?.checkout_menunggu ?? 0) > 0
                     ? `${summary?.checkout_menunggu} pengajuan berjalan`
-                    : 'Selesaikan check-out setelah GO',
+                    : requiresGo
+                      ? 'Selesaikan check-out setelah GO'
+                      : 'Proses finalisasi check-out langsung',
             href: checkoutApproval.url(),
             icon: LogOut,
             tone: 'bg-rose-50 text-rose-700',
@@ -126,8 +168,18 @@ export default function FasilitatorDashboard({
     return (
         <div className="space-y-5">
             <PageHeader
-                title="Dashboard Fasilitator"
-                subtitle="Ringkasan operasional, hunian, perizinan, dan absensi gedung penugasan Anda"
+                title={
+                    isAsnBuilding
+                        ? 'Dashboard Fasilitator Rusun ASN'
+                        : 'Dashboard Fasilitator'
+                }
+                subtitle={
+                    isAsnBuilding
+                        ? 'Ringkasan operasional, hunian unit, check-out, dan pemeliharaan Rusun ASN'
+                        : supportsBinaan
+                          ? 'Ringkasan operasional, hunian, perizinan, dan absensi gedung penugasan Anda'
+                          : 'Ringkasan operasional, hunian kamar, check-out, dan pemeliharaan gedung penugasan Anda'
+                }
             />
 
             {/* Assigned Building Hero Card (Clean format: (A) RPX) */}
@@ -149,26 +201,40 @@ export default function FasilitatorDashboard({
                             </h2>
                             <p className="text-base-content/65 mt-1 text-xs leading-relaxed sm:text-sm">
                                 {buildingLabel
-                                    ? 'Seluruh data penghuni, kamar, perizinan, dan absensi binaan di halaman ini mengikuti gedung penugasan Anda.'
-                                    : 'Hubungi admin untuk menetapkan gedung penugasan melalui Akun Internal sebelum membuat kegiatan.'}
+                                    ? isAsnBuilding
+                                        ? 'Seluruh data penghuni ASN / Dosen, unit hunian, check-out, dan pemeliharaan di halaman ini mengikuti Rusun ASN.'
+                                        : supportsBinaan
+                                          ? 'Seluruh data penghuni, kamar, perizinan, dan absensi binaan di halaman ini mengikuti gedung penugasan Anda.'
+                                          : 'Seluruh data penghuni, kamar, check-out, dan pemeliharaan di halaman ini mengikuti gedung penugasan Anda.'
+                                    : 'Hubungi admin untuk menetapkan gedung penugasan melalui Akun Internal.'}
                             </p>
                         </div>
                     </div>
 
                     {assigned_building && (
                         <div className="flex flex-col gap-2 sm:shrink-0 sm:flex-row">
-                            <Link
-                                href={buatKegiatan.url()}
-                                className="btn btn-primary btn-sm sm:btn-md gap-1.5"
-                            >
-                                <Plus className="size-4" />
-                                Buat Kegiatan &amp; QR
-                            </Link>
+                            {supportsBinaan ? (
+                                <Link
+                                    href={buatKegiatan.url()}
+                                    className="btn btn-primary btn-sm sm:btn-md gap-1.5"
+                                >
+                                    <Plus className="size-4" />
+                                    Buat Kegiatan &amp; QR
+                                </Link>
+                            ) : (
+                                <Link
+                                    href={pemetaanKamar.url()}
+                                    className="btn btn-primary btn-sm sm:btn-md gap-1.5"
+                                >
+                                    <LayoutGrid className="size-4" />
+                                    Monitoring {unitNounTitle}
+                                </Link>
+                            )}
                         </div>
                     )}
                 </div>
 
-                {summary?.sesi_aktif && (
+                {supportsBinaan && summary?.sesi_aktif && (
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900">
                         <div className="flex items-center gap-2 font-medium">
                             <span className="size-2 animate-pulse rounded-full bg-emerald-500" />
@@ -198,13 +264,17 @@ export default function FasilitatorDashboard({
                         {stats?.penghuni_aktif ?? 0}
                     </p>
                     <p className="text-base-content/60 mt-0.5 text-xs">
-                        {summary?.binaan_aktif ?? 0} Mahasiswa Binaan
+                        {isAsnBuilding
+                            ? 'Penghuni ASN / Dosen aktif'
+                            : supportsBinaan
+                              ? `${summary?.binaan_aktif ?? 0} Mahasiswa Binaan`
+                              : 'Penghuni aktif gedung ini'}
                     </p>
                 </Card>
 
                 <Card className="p-4">
                     <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
-                        <span>Okupansi Kamar</span>
+                        <span>Okupansi {unitNounTitle}</span>
                         <LayoutGrid className="text-success size-4" />
                     </div>
                     <p className="text-success mt-2 text-2xl font-bold">
@@ -217,163 +287,275 @@ export default function FasilitatorDashboard({
                     </p>
                 </Card>
 
-                <Card className="p-4">
-                    <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
-                        <span>Hadir Hari Ini</span>
-                        <QrCode className="text-emerald-600 size-4" />
-                    </div>
-                    <p className="mt-2 text-2xl font-bold text-emerald-700">
-                        {absensi?.length ?? 0}
-                    </p>
-                    <p className="text-base-content/60 mt-0.5 text-xs">
-                        {summary?.sesi_hari_ini ?? 0} sesi dibuka hari ini
-                    </p>
-                </Card>
+                {supportsBinaan ? (
+                    <>
+                        <Card className="p-4">
+                            <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                                <span>Hadir Hari Ini</span>
+                                <QrCode className="text-emerald-600 size-4" />
+                            </div>
+                            <p className="mt-2 text-2xl font-bold text-emerald-700">
+                                {absensi?.length ?? 0}
+                            </p>
+                            <p className="text-base-content/60 mt-0.5 text-xs">
+                                {summary?.sesi_hari_ini ?? 0} sesi dibuka hari
+                                ini
+                            </p>
+                        </Card>
 
-                <Card className="p-4">
-                    <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
-                        <span>Sedang Izin</span>
-                        <CalendarCheck2 className="text-sky-600 size-4" />
-                    </div>
-                    <p className="mt-2 text-2xl font-bold text-sky-700">
-                        {summary?.izin_berjalan ?? 0}
-                    </p>
-                    <p className="text-base-content/60 mt-0.5 text-xs">
-                        {(summary?.izin_menunggu ?? 0) > 0
-                            ? `${summary?.izin_menunggu} menunggu verifikasi`
-                            : 'Izin aktif gedung ini'}
-                    </p>
-                </Card>
+                        <Card className="p-4">
+                            <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                                <span>Sedang Izin</span>
+                                <CalendarCheck2 className="text-sky-600 size-4" />
+                            </div>
+                            <p className="mt-2 text-2xl font-bold text-sky-700">
+                                {summary?.izin_berjalan ?? 0}
+                            </p>
+                            <p className="text-base-content/60 mt-0.5 text-xs">
+                                {(summary?.izin_menunggu ?? 0) > 0
+                                    ? `${summary?.izin_menunggu} menunggu verifikasi`
+                                    : 'Izin aktif gedung ini'}
+                            </p>
+                        </Card>
+                    </>
+                ) : (
+                    <>
+                        <Card className="p-4">
+                            <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                                <span>Check-out Aktif</span>
+                                <LogOut className="text-rose-600 size-4" />
+                            </div>
+                            <p className="mt-2 text-2xl font-bold text-rose-700">
+                                {summary?.checkout_menunggu ?? 0}
+                            </p>
+                            <p className="text-base-content/60 mt-0.5 text-xs">
+                                Menunggu finalisasi fasilitator
+                            </p>
+                        </Card>
+
+                        <Card className="p-4">
+                            <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                                <span>Laporan Kerusakan</span>
+                                <Wrench className="text-amber-600 size-4" />
+                            </div>
+                            <p className="mt-2 text-2xl font-bold text-amber-700">
+                                {summary?.kerusakan_terbuka ?? 0}
+                            </p>
+                            <p className="text-base-content/60 mt-0.5 text-xs">
+                                {summary?.kamar_rusak ?? 0} {unitNoun} perbaikan
+                            </p>
+                        </Card>
+                    </>
+                )}
             </div>
 
-            {/* Operational Counters Row */}
-            <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-                <Link
-                    href={checkoutApproval.url()}
-                    className="border-base-300 bg-base-100 hover:border-primary/50 rounded-xl border p-3 transition"
-                >
-                    <p className="text-base-content/60 text-[11px] font-medium">
-                        Check-out Aktif
-                    </p>
-                    <p className="mt-1 text-lg font-bold">
-                        {summary?.checkout_menunggu ?? 0}
-                    </p>
-                </Link>
-                <Link
-                    href={damageReportIndex.url()}
-                    className="border-base-300 bg-base-100 hover:border-primary/50 rounded-xl border p-3 transition"
-                >
-                    <p className="text-base-content/60 text-[11px] font-medium">
-                        Laporan Kerusakan
-                    </p>
-                    <p className="mt-1 text-lg font-bold">
-                        {summary?.kerusakan_terbuka ?? 0}
-                    </p>
-                </Link>
-                <Link
-                    href={pemetaanKamar.url()}
-                    className="border-base-300 bg-base-100 hover:border-primary/50 rounded-xl border p-3 transition"
-                >
-                    <p className="text-base-content/60 text-[11px] font-medium">
-                        Kamar Perbaikan
-                    </p>
-                    <p className="mt-1 text-lg font-bold">
-                        {summary?.kamar_rusak ?? 0}
-                    </p>
-                </Link>
-            </div>
+            {/* Operational Counters Row (only for binaan buildings where top KPIs show Absensi/Izin) */}
+            {supportsBinaan && (
+                <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+                    <Link
+                        href={checkoutApproval.url()}
+                        className="border-base-300 bg-base-100 hover:border-primary/50 rounded-xl border p-3 transition"
+                    >
+                        <p className="text-base-content/60 text-[11px] font-medium">
+                            Check-out Aktif
+                        </p>
+                        <p className="mt-1 text-lg font-bold">
+                            {summary?.checkout_menunggu ?? 0}
+                        </p>
+                    </Link>
+                    <Link
+                        href={damageReportIndex.url()}
+                        className="border-base-300 bg-base-100 hover:border-primary/50 rounded-xl border p-3 transition"
+                    >
+                        <p className="text-base-content/60 text-[11px] font-medium">
+                            Laporan Kerusakan
+                        </p>
+                        <p className="mt-1 text-lg font-bold">
+                            {summary?.kerusakan_terbuka ?? 0}
+                        </p>
+                    </Link>
+                    <Link
+                        href={pemetaanKamar.url()}
+                        className="border-base-300 bg-base-100 hover:border-primary/50 rounded-xl border p-3 transition"
+                    >
+                        <p className="text-base-content/60 text-[11px] font-medium">
+                            Kamar Perbaikan
+                        </p>
+                        <p className="mt-1 text-lg font-bold">
+                            {summary?.kamar_rusak ?? 0}
+                        </p>
+                    </Link>
+                </div>
+            )}
 
-            {/* Middle Row: Occupancy Chart + Recent Attendance Sessions */}
+            {/* Middle Row: Occupancy Chart + Recent Attendance Sessions (or Building Operations Summary) */}
             <div className="grid gap-4 lg:grid-cols-2">
                 <ChartCard
                     title="Keterisian Hunian"
-                    subtitle="Kamar terisi dibandingkan total kamar di gedung penugasan"
+                    subtitle={
+                        isAsnBuilding
+                            ? 'Unit terisi dibandingkan total unit di Rusun ASN'
+                            : 'Kamar terisi dibandingkan total kamar di gedung penugasan'
+                    }
                 >
                     <OccupancyChart total={totalRooms} empty={emptyRooms} />
                 </ChartCard>
 
-                <Card className="flex flex-col justify-between gap-4 p-5">
-                    <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-2">
+                {supportsBinaan ? (
+                    <Card className="flex flex-col justify-between gap-4 p-5">
+                        <div className="space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <ClipboardCheck className="text-primary size-5" />
+                                    <h2 className="text-base font-semibold">
+                                        Sesi Absensi Terbaru
+                                    </h2>
+                                </div>
+                                <Link
+                                    href={jadwalKegiatan.url()}
+                                    className="text-primary text-xs font-semibold hover:underline"
+                                >
+                                    Lihat semua →
+                                </Link>
+                            </div>
+
+                            {(summary?.recent_sessions ?? []).length === 0 ? (
+                                <div className="border-base-200 bg-base-200/30 rounded-xl border border-dashed p-5 text-center text-xs">
+                                    <p className="text-base-content/70">
+                                        Belum ada sesi absensi dibuat di gedung
+                                        ini.
+                                    </p>
+                                    {assigned_building && (
+                                        <Link
+                                            href={buatKegiatan.url()}
+                                            className="btn btn-primary btn-xs mt-3 gap-1"
+                                        >
+                                            <Plus className="size-3.5" />
+                                            Buat Kegiatan Pertama
+                                        </Link>
+                                    )}
+                                </div>
+                            ) : (
+                                <div className="divide-base-200 divide-y">
+                                    {(summary?.recent_sessions ?? []).map(
+                                        (session) => (
+                                            <div
+                                                key={session.id}
+                                                className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                                            >
+                                                <div className="min-w-0">
+                                                    <p className="truncate text-sm font-medium">
+                                                        {session.judul}
+                                                    </p>
+                                                    <p className="text-base-content/60 text-xs">
+                                                        {new Date(
+                                                            session.opens_at,
+                                                        ).toLocaleString(
+                                                            'id-ID',
+                                                            {
+                                                                day: 'numeric',
+                                                                month: 'short',
+                                                                hour: '2-digit',
+                                                                minute: '2-digit',
+                                                            },
+                                                        )}
+                                                        {session.lokasi
+                                                            ? ` · ${session.lokasi}`
+                                                            : ''}
+                                                    </p>
+                                                </div>
+                                                <div className="flex shrink-0 items-center gap-2">
+                                                    <span className="text-xs font-semibold">
+                                                        {session.present_count}/
+                                                        {
+                                                            session.participants_count
+                                                        }
+                                                    </span>
+                                                    <span
+                                                        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                                                            session.active
+                                                                ? 'border-emerald-200 bg-emerald-100 text-emerald-800'
+                                                                : 'border-slate-200 bg-slate-100 text-slate-600'
+                                                        }`}
+                                                    >
+                                                        {session.active
+                                                            ? 'Aktif'
+                                                            : 'Selesai'}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        ),
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    </Card>
+                ) : (
+                    <Card className="flex flex-col justify-between gap-4 p-5">
+                        <div className="space-y-3">
                             <div className="flex items-center gap-2">
                                 <ClipboardCheck className="text-primary size-5" />
                                 <h2 className="text-base font-semibold">
-                                    Sesi Absensi Terbaru
+                                    Ringkasan Operasional{' '}
+                                    {isAsnBuilding ? 'Rusun ASN' : 'Gedung'}
                                 </h2>
                             </div>
-                            <Link
-                                href={jadwalKegiatan.url()}
-                                className="text-primary text-xs font-semibold hover:underline"
-                            >
-                                Lihat semua →
-                            </Link>
+                            <div className="divide-base-200 divide-y text-sm">
+                                <Link
+                                    href={checkoutApproval.url()}
+                                    className="hover:bg-base-200/40 -mx-2 flex items-center justify-between rounded-lg px-2 py-2.5 transition"
+                                >
+                                    <div>
+                                        <p className="font-medium">
+                                            Pengajuan Check-out Menunggu
+                                        </p>
+                                        <p className="text-base-content/60 text-xs">
+                                            Finalisasi langsung oleh fasilitator
+                                            tanpa inspeksi GO
+                                        </p>
+                                    </div>
+                                    <span className="badge badge-outline font-semibold">
+                                        {summary?.checkout_menunggu ?? 0}
+                                    </span>
+                                </Link>
+                                <Link
+                                    href={damageReportIndex.url()}
+                                    className="hover:bg-base-200/40 -mx-2 flex items-center justify-between rounded-lg px-2 py-2.5 transition"
+                                >
+                                    <div>
+                                        <p className="font-medium">
+                                            Laporan Kerusakan Terbuka
+                                        </p>
+                                        <p className="text-base-content/60 text-xs">
+                                            Tiket perbaikan {unitNoun} &amp;
+                                            fasilitas yang belum selesai
+                                        </p>
+                                    </div>
+                                    <span className="badge badge-outline font-semibold">
+                                        {summary?.kerusakan_terbuka ?? 0}
+                                    </span>
+                                </Link>
+                                <Link
+                                    href={pemetaanKamar.url()}
+                                    className="hover:bg-base-200/40 -mx-2 flex items-center justify-between rounded-lg px-2 py-2.5 transition"
+                                >
+                                    <div>
+                                        <p className="font-medium">
+                                            {unitNounTitle} Dalam Perbaikan
+                                        </p>
+                                        <p className="text-base-content/60 text-xs">
+                                            Kelola status siap huni &amp;
+                                            maintenance {unitNoun}
+                                        </p>
+                                    </div>
+                                    <span className="badge badge-outline font-semibold">
+                                        {summary?.kamar_rusak ?? 0}
+                                    </span>
+                                </Link>
+                            </div>
                         </div>
-
-                        {(summary?.recent_sessions ?? []).length === 0 ? (
-                            <div className="border-base-200 bg-base-200/30 rounded-xl border border-dashed p-5 text-center text-xs">
-                                <p className="text-base-content/70">
-                                    Belum ada sesi absensi dibuat di gedung ini.
-                                </p>
-                                {assigned_building && (
-                                    <Link
-                                        href={buatKegiatan.url()}
-                                        className="btn btn-primary btn-xs mt-3 gap-1"
-                                    >
-                                        <Plus className="size-3.5" />
-                                        Buat Kegiatan Pertama
-                                    </Link>
-                                )}
-                            </div>
-                        ) : (
-                            <div className="divide-base-200 divide-y">
-                                {(summary?.recent_sessions ?? []).map(
-                                    (session) => (
-                                        <div
-                                            key={session.id}
-                                            className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
-                                        >
-                                            <div className="min-w-0">
-                                                <p className="truncate text-sm font-medium">
-                                                    {session.judul}
-                                                </p>
-                                                <p className="text-base-content/60 text-xs">
-                                                    {new Date(
-                                                        session.opens_at,
-                                                    ).toLocaleString('id-ID', {
-                                                        day: 'numeric',
-                                                        month: 'short',
-                                                        hour: '2-digit',
-                                                        minute: '2-digit',
-                                                    })}
-                                                    {session.lokasi
-                                                        ? ` · ${session.lokasi}`
-                                                        : ''}
-                                                </p>
-                                            </div>
-                                            <div className="flex shrink-0 items-center gap-2">
-                                                <span className="text-xs font-semibold">
-                                                    {session.present_count}/
-                                                    {session.participants_count}
-                                                </span>
-                                                <span
-                                                    className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                                                        session.active
-                                                            ? 'border-emerald-200 bg-emerald-100 text-emerald-800'
-                                                            : 'border-slate-200 bg-slate-100 text-slate-600'
-                                                    }`}
-                                                >
-                                                    {session.active
-                                                        ? 'Aktif'
-                                                        : 'Selesai'}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    ),
-                                )}
-                            </div>
-                        )}
-                    </div>
-                </Card>
+                    </Card>
+                )}
             </div>
 
             {/* Quick Actions Grid */}

@@ -203,8 +203,17 @@ export default function PemetaanKamar({
         setQuickFilter((current) => (current === target ? 'all' : target));
     }
 
+    const isAsnBuilding =
+        activeBuilding?.kode_gedung?.toUpperCase() === 'ASN';
+    const unitTitle = isAsnBuilding ? 'Unit' : 'Kamar';
+    const unitLower = isAsnBuilding ? 'unit' : 'kamar';
+
     const pageHeading =
-        role === 'fasilitator' ? 'Monitoring Kamar' : 'Pemetaan Kamar';
+        role === 'fasilitator'
+            ? isAsnBuilding
+                ? 'Monitoring Unit'
+                : 'Monitoring Kamar'
+            : 'Pemetaan Kamar';
 
     if (role === 'go') {
         return <GoRoomMonitoring gedung={gedung} />;
@@ -216,8 +225,8 @@ export default function PemetaanKamar({
                 title={pageHeading}
                 subtitle={
                     can_update_room_status
-                        ? 'Pantau okupansi tiap kamar dan klik kartu kamar untuk melihat penghuni atau mengubah status perbaikan (maintenance).'
-                        : 'Visualisasi status dan okupansi kamar per gedung dan lantai.'
+                        ? `Pantau okupansi tiap ${unitLower} dan klik kartu ${unitLower} untuk melihat penghuni atau mengubah status perbaikan (maintenance).`
+                        : `Visualisasi status dan okupansi ${unitLower} per gedung dan lantai.`
                 }
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
@@ -279,7 +288,8 @@ export default function PemetaanKamar({
                                     : 'Okupansi Lantai Ini'}
                             </p>
                             <p className="font-semibold">
-                                {stats.occupiedBeds}/{stats.totalBeds} tempat (
+                                {stats.occupiedBeds}/{stats.totalBeds}{' '}
+                                {isAsnBuilding ? 'unit' : 'tempat'} (
                                 {stats.occupancyPct}%)
                             </p>
                         </div>
@@ -457,7 +467,9 @@ export default function PemetaanKamar({
                                     : 'btn-outline'
                             }`}
                         >
-                            Perlu Cek GO / Checkout ({stats.checkout})
+                            {isAsnBuilding
+                                ? `Pengajuan Checkout (${stats.checkout})`
+                                : `Perlu Cek GO / Checkout (${stats.checkout})`}
                         </button>
                         <button
                             type="button"
@@ -478,7 +490,7 @@ export default function PemetaanKamar({
                             type="search"
                             value={roomQuery}
                             onChange={(e) => setRoomQuery(e.target.value)}
-                            placeholder="Cari nomor kamar..."
+                            placeholder={`Cari nomor ${unitLower}...`}
                             className="input input-bordered input-sm w-full pl-8"
                         />
                     </div>
@@ -488,6 +500,7 @@ export default function PemetaanKamar({
                     groupedByFloor.length === 0 ? (
                         <RoomGridMap
                             rooms={[]}
+                            isAsnBuilding={isAsnBuilding}
                             onSelect={(room) => setSelectedRoomId(room.id)}
                         />
                     ) : (
@@ -502,11 +515,12 @@ export default function PemetaanKamar({
                                             </h3>
                                         </div>
                                         <span className="text-base-content/60 text-xs font-medium">
-                                            {group.rooms.length} kamar
+                                            {group.rooms.length} {unitLower}
                                         </span>
                                     </div>
                                     <RoomGridMap
                                         rooms={group.rooms}
+                                        isAsnBuilding={isAsnBuilding}
                                         onSelect={(room) =>
                                             setSelectedRoomId(room.id)
                                         }
@@ -518,6 +532,7 @@ export default function PemetaanKamar({
                 ) : (
                     <RoomGridMap
                         rooms={filteredKamar}
+                        isAsnBuilding={isAsnBuilding}
                         onSelect={(room) => setSelectedRoomId(room.id)}
                     />
                 )}
@@ -526,6 +541,7 @@ export default function PemetaanKamar({
             <RoomQuickActionModal
                 room={activeRoom}
                 canUpdateStatus={can_update_room_status}
+                isAsnBuilding={isAsnBuilding}
                 onClose={() => setSelectedRoomId(null)}
             />
         </div>

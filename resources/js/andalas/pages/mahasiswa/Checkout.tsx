@@ -41,6 +41,7 @@ type Props = {
     active_room_checkout?: ActiveRoomCheckout | null;
     roommates_count?: number;
     requires_go_inspection?: boolean;
+    is_asn?: boolean;
 };
 
 export default function Checkout({
@@ -48,6 +49,7 @@ export default function Checkout({
     active_room_checkout = null,
     roommates_count = 1,
     requires_go_inspection = true,
+    is_asn = false,
 }: Props) {
     const { data, setData, post, processing, errors, reset, transform } =
         useForm({
@@ -104,7 +106,11 @@ export default function Checkout({
         <div className="max-w-3xl space-y-4">
             <PageHeader
                 title="Pengajuan Check-out"
-                subtitle="Pastikan seluruh kewajiban dan kondisi kamar telah diselesaikan."
+                subtitle={
+                    is_asn
+                        ? 'Pastikan seluruh kewajiban dan kondisi unit Rusun ASN telah diselesaikan.'
+                        : 'Pastikan seluruh kewajiban dan kondisi kamar telah diselesaikan.'
+                }
             />
 
             {active_room_checkout && (
@@ -143,15 +149,25 @@ export default function Checkout({
                 </h2>
                 <ul className="mb-5 list-disc space-y-1 pl-5 text-sm opacity-80">
                     <li>
-                        Ajukan checkout setelah barang pribadi dan kunci kamar
-                        siap diserahkan.
+                        {is_asn
+                            ? 'Ajukan check-out setelah barang pribadi dan kunci unit Rusun ASN siap diserahkan.'
+                            : 'Ajukan checkout setelah barang pribadi dan kunci kamar siap diserahkan.'}
                     </li>
-                    <li>
-                        Pilih <strong>Check-Out Sendiri</strong> jika hanya Anda
-                        yang keluar, atau <strong>Check-Out Sekamar</strong>{' '}
-                        jika seluruh penghuni kamar keluar bersamaan.
-                    </li>
-                    {requires_go_inspection ? (
+                    {!is_asn && (
+                        <li>
+                            Pilih <strong>Check-Out Sendiri</strong> jika hanya
+                            Anda yang keluar, atau{' '}
+                            <strong>Check-Out Sekamar</strong> jika seluruh
+                            penghuni kamar keluar bersamaan.
+                        </li>
+                    )}
+                    {is_asn ? (
+                        <li>
+                            Rusun ASN tidak memerlukan pemeriksaan oleh GO;
+                            pengajuan langsung diproses oleh fasilitator Rusun
+                            ASN.
+                        </li>
+                    ) : requires_go_inspection ? (
                         <li>
                             Petugas GO akan memeriksa kelengkapan barang dan
                             kebersihan kamar (khusus Asrama A–H).
@@ -168,15 +184,15 @@ export default function Checkout({
                         </li>
                     ) : (
                         <li>
-                            Asrama Nakes dan ASN tidak memerlukan pemeriksaan
-                            kamar oleh GO; pengajuan langsung diproses oleh
-                            fasilitator.
+                            Asrama Nakes dan Rusun ASN tidak memerlukan
+                            pemeriksaan kamar oleh GO; pengajuan langsung
+                            diproses oleh fasilitator.
                         </li>
                     )}
                     <li>
-                        Fasilitator akan memfinalisasi check-out Anda. Sisa
-                        tagihan tetap menjadi kewajiban dan wajib lunas untuk
-                        penerbitan surat bebas asrama.
+                        {is_asn
+                            ? 'Fasilitator Rusun ASN akan memfinalisasi check-out Anda. Sisa tagihan tetap menjadi kewajiban hingga dinyatakan lunas oleh Bagian Keuangan.'
+                            : 'Fasilitator akan memfinalisasi check-out Anda. Sisa tagihan tetap menjadi kewajiban dan wajib lunas pada rekap keuangan.'}
                     </li>
                 </ul>
 
@@ -218,18 +234,22 @@ export default function Checkout({
                             onClick={() => openConfirm('individual')}
                         >
                             <User className="size-4" />
-                            Check-Out Sendiri
+                            {is_asn
+                                ? 'Ajukan Check-Out Unit'
+                                : 'Check-Out Sendiri'}
                         </Button>
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            className="gap-1.5"
-                            disabled={roomCheckoutDisabled}
-                            onClick={() => openConfirm('room')}
-                        >
-                            <Users className="size-4" />
-                            Check-Out Sekamar
-                        </Button>
+                        {!is_asn && (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                className="gap-1.5"
+                                disabled={roomCheckoutDisabled}
+                                onClick={() => openConfirm('room')}
+                            >
+                                <Users className="size-4" />
+                                Check-Out Sekamar
+                            </Button>
+                        )}
                     </div>
 
                     {hasActiveCheckout && !active_room_checkout && (
@@ -345,21 +365,27 @@ export default function Checkout({
             <ConfirmDialog
                 open={confirmScope !== null}
                 title={
-                    confirmScope === 'room'
-                        ? 'Konfirmasi Check-Out Sekamar'
-                        : 'Konfirmasi Check-Out Sendiri'
+                    is_asn
+                        ? 'Konfirmasi Check-Out Unit Rusun ASN'
+                        : confirmScope === 'room'
+                          ? 'Konfirmasi Check-Out Sekamar'
+                          : 'Konfirmasi Check-Out Sendiri'
                 }
                 message={
-                    confirmScope === 'room'
-                        ? `Yakin ingin mengajukan Check-Out Sekamar? Pengajuan ini akan mencakup seluruh ${roommates_count} penghuni aktif di kamar Anda, dan tombol Check-Out Sekamar pada akun rekan sekamar akan otomatis dinonaktifkan.`
-                        : 'Yakin ingin mengajukan Check-Out Sendiri? Hanya status hunian Anda yang akan diproses tanpa memengaruhi rekan sekamar.'
+                    is_asn
+                        ? 'Yakin ingin mengajukan Check-Out unit Rusun ASN? Pengajuan akan langsung diteruskan ke fasilitator Rusun ASN untuk finalisasi.'
+                        : confirmScope === 'room'
+                          ? `Yakin ingin mengajukan Check-Out Sekamar? Pengajuan ini akan mencakup seluruh ${roommates_count} penghuni aktif di kamar Anda, dan tombol Check-Out Sekamar pada akun rekan sekamar akan otomatis dinonaktifkan.`
+                          : 'Yakin ingin mengajukan Check-Out Sendiri? Hanya status hunian Anda yang akan diproses tanpa memengaruhi rekan sekamar.'
                 }
                 confirmLabel={
                     processing
                         ? 'Mengirim...'
-                        : confirmScope === 'room'
-                          ? 'Ya, Check-Out Sekamar'
-                          : 'Ya, Check-Out Sendiri'
+                        : is_asn
+                          ? 'Ya, Ajukan Check-Out'
+                          : confirmScope === 'room'
+                            ? 'Ya, Check-Out Sekamar'
+                            : 'Ya, Check-Out Sendiri'
                 }
                 loading={processing}
                 onConfirm={submitConfirmed}

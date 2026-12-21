@@ -89,8 +89,16 @@ it('allows managers and assigned facilitators to create public stays while scopi
     $this->travelTo(now()->setDate(2026, 9, 26));
     $this->seed(RolePermissionSeeder::class);
     $f = temporaryStayFixture();
+    $room2 = Kamar::create([
+        'lantai_id' => $f['room']->lantai_id,
+        'nomor_kamar' => '102',
+        'kapasitas' => 2,
+        'status' => 'kosong',
+        'tipe_kamar' => 'standar',
+        'tarif_per_periode' => 100000,
+    ]);
     $this->actingAs($f['facilitator'])->post(route('andalas.temporary-stays.store'), $f['data'])->assertRedirect()->assertSessionHasNoErrors();
-    $this->actingAs($f['admin'])->post(route('andalas.temporary-stays.store'), [...$f['data'], 'nama' => 'Peserta Admin', 'nim_nip' => 'PASPOR-999', 'email' => 'admin-guest@example.test'])->assertRedirect()->assertSessionHasNoErrors();
+    $this->actingAs($f['admin'])->post(route('andalas.temporary-stays.store'), [...$f['data'], 'kamar_id' => $room2->id, 'nama' => 'Peserta Admin', 'nim_nip' => 'PASPOR-999', 'email' => 'admin-guest@example.test'])->assertRedirect()->assertSessionHasNoErrors();
     $outsider = User::factory()->create()->assignRole('fasilitator');
     $this->actingAs($outsider)->post(route('andalas.temporary-stays.store'), [...$f['data'], 'stay_kind' => 'non_student'])->assertForbidden();
     $this->get(route('fasilitator.temporary-stays'))->assertInertia(fn (Assert $page) => $page->has('stays', 0)->has('rooms', 0));
@@ -115,25 +123,29 @@ it('rolls back account invoice and placement when the daily rate is missing or r
     $this->assertDatabaseCount('penempatan_kamar', 0);
 })->with(['rate', 'maintenance']);
 
-it('keeps other residents and maintenance status when a temporary stay ends', function (bool $maintenance) {
+it('locks room during temporary stay and preserves maintenance status when a temporary stay ends', function (bool $maintenance) {
     $this->travelTo(now()->setDate(2026, 9, 26));
     $this->seed(RolePermissionSeeder::class);
     $f = temporaryStayFixture();
     $this->actingAs($f['admin'])->post(route('andalas.temporary-stays.store'), $f['data'])->assertSessionHasNoErrors();
-    $this->post(route('andalas.temporary-stays.store'), [...$f['data'], 'nama' => 'Peserta kedua', 'nim_nip' => 'PASPOR-456', 'email' => 'kedua@example.test', 'ends_at' => '2026-09-30'])->assertSessionHasNoErrors();
-    foreach (ResidenceRegistration::all() as $registration) {
-        temporaryCheckIn($registration);
-    }
+    expect($f['room']->fresh()->status)->toBe('penuh');
+
+    // Second unrelated temporary guest cannot book the same room during the overlapping stay window
+    $this->post(route('andalas.temporary-stays.store'), [...$f['data'], 'nama' => 'Peserta kedua', 'nim_nip' => 'PASPOR-456', 'email' => 'kedua@example.test', 'ends_at' => '2026-09-30'])->assertSessionHasErrors();
+
+    $first = ResidenceRegistration::sole();
+    temporaryCheckIn($first);
+    expect($f['room']->fresh()->status)->toBe('penuh');
+
     if ($maintenance) {
         $f['room']->update(['status' => 'maintenance']);
     }
     $this->travelTo(now()->setDate(2026, 9, 28));
     app(EndTemporaryStays::class)->handle();
-    $first = ResidenceRegistration::whereDate('ends_at', '2026-09-28')->sole();
     workflowTestInspection($first);
     app(ReturnResidenceKeys::class)->handle($first, $f['admin'], 'ready', 'Kunci kembali');
-    expect($f['room']->fresh()->status)->toBe($maintenance ? 'maintenance' : 'terisi_sebagian');
-    expect($f['room']->penempatanKamar()->where('status', 'aktif')->count())->toBe(1);
+    expect($f['room']->fresh()->status)->toBe($maintenance ? 'maintenance' : 'kosong');
+    expect($f['room']->penempatanKamar()->where('status', 'aktif')->count())->toBe(0);
 })->with([false, true]);
 
 it('treats a listed local public guest as a temporary personal payer', function () {

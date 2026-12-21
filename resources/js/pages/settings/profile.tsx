@@ -325,9 +325,9 @@ export default function Profile({
                                 role="status"
                                 className="alert alert-info py-2 text-xs"
                             >
-                                Jenis kelamin dan program studi dikunci selama
-                                pendaftaran atau hunian aktif berjalan. Hubungi
-                                pengelola untuk koreksi.
+                                {editableProfile?.is_asn
+                                    ? 'Jenis kelamin dikunci selama pendaftaran atau hunian aktif berjalan. Hubungi pengelola untuk koreksi.'
+                                    : 'Jenis kelamin dan program studi dikunci selama pendaftaran atau hunian aktif berjalan. Hubungi pengelola untuk koreksi.'}
                             </p>
                         )}
 
@@ -356,7 +356,11 @@ export default function Profile({
 
                                 {canEditNim ? (
                                     <ProfileFieldRow
-                                        label="NIM / Nomor Mahasiswa"
+                                        label={
+                                            editableProfile?.is_asn
+                                                ? 'NIP / Nomor Identitas Pegawai'
+                                                : 'NIM / Nomor Mahasiswa'
+                                        }
                                         htmlFor="nim_nip"
                                         error={
                                             (
@@ -379,12 +383,16 @@ export default function Profile({
                                                     e.target.value,
                                                 )
                                             }
-                                            placeholder="Masukkan NIM resmi Anda"
+                                            placeholder={
+                                                editableProfile?.is_asn
+                                                    ? 'Masukkan NIP resmi Anda'
+                                                    : 'Masukkan NIM resmi Anda'
+                                            }
                                         />
                                         <p className="text-base-content/60 text-xs">
-                                            Wajib dilengkapi untuk menentukan
-                                            angkatan &amp; kelayakan pendaftaran
-                                            kamar.
+                                            {editableProfile?.is_asn
+                                                ? 'Wajib dilengkapi untuk identitas kepegawaian penghuni Rusun ASN.'
+                                                : 'Wajib dilengkapi untuk menentukan angkatan & kelayakan pendaftaran kamar.'}
                                         </p>
                                     </ProfileFieldRow>
                                 ) : (
@@ -613,7 +621,9 @@ export default function Profile({
                         {hasStudentProfile && (
                             <section className="space-y-2">
                                 <h2 className="text-base-content/60 text-xs font-semibold tracking-wide uppercase">
-                                    Data akademik dan asal
+                                    {editableProfile?.is_asn
+                                        ? 'Data kepegawaian dan asal'
+                                        : 'Data akademik dan asal'}
                                 </h2>
                                 <div className="divide-base-300 divide-y">
                                     {editableProfile?.is_asn ? (

@@ -52,6 +52,15 @@ export function OfficerPublicStayForm({
     allowSummerCourse?: boolean;
     onSuccess?: () => void;
 }) {
+    const initialEarliest =
+        catalog.non_student?.earliest_starts_at ||
+        catalog.summer_course?.earliest_starts_at ||
+        todayIso();
+    const initialEnds =
+        catalog.non_student?.default_ends_at ||
+        catalog.summer_course?.default_ends_at ||
+        addDaysIso(1);
+
     const form = useForm({
         stay_kind: 'non_student' as 'non_student' | 'summer_course',
         nama: '',
@@ -63,8 +72,8 @@ export function OfficerPublicStayForm({
         guest_count: '1',
         kamar_ids: [] as string[],
         rate_unit: 'day',
-        starts_at: todayIso(),
-        ends_at: addDaysIso(1),
+        starts_at: initialEarliest,
+        ends_at: initialEnds,
         notes: '',
     });
 

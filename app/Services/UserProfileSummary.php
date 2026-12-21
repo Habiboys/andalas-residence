@@ -24,10 +24,11 @@ class UserProfileSummary
             ClientProfileCategory::Parent => 'Orang tua',
             default => 'Petugas internal',
         };
+        $isAsn = $user->client_profile_category === ClientProfileCategory::Asn;
         $residence = $student ? match ($life->state($student)) {
             'binaan' => 'Penghuni aktif — binaan',
-            'hunian' => 'Penghuni aktif — hunian biasa',
-            'alumni' => 'Alumni asrama',
+            'hunian' => $isAsn ? 'Penghuni aktif — Rusun ASN' : 'Penghuni aktif — hunian biasa',
+            'alumni' => $isAsn ? 'Pernah menghuni Rusun ASN' : 'Alumni asrama',
             'riwayat_perlu_verifikasi' => 'Riwayat hunian perlu verifikasi',
             default => 'Belum pernah tinggal',
         } : 'Tidak berlaku';
@@ -36,7 +37,6 @@ class UserProfileSummary
             'admin_blocked' => 'Nonaktif oleh admin',
             default => 'Nonaktif',
         };
-        $isAsn = $user->client_profile_category === ClientProfileCategory::Asn;
         $roleLabel = $user->roles->pluck('name')->map(function (string $role) use ($isAsn): string {
             if ($role === 'mahasiswa' && $isAsn) {
                 return 'ASN / Dosen';
@@ -105,11 +105,11 @@ class UserProfileSummary
                 'Periode hunian tercatat' => $student->periode?->nama_periode,
                 'Gedung saat ini' => $placement?->kamar?->lantai?->gedung?->nama_gedung,
                 'Lantai' => $placement ? (string) $placement->kamar?->lantai?->nomor_lantai : null,
-                'Nomor kamar' => $placement?->kamar?->nomor_kamar,
-                'Tipe kamar' => $placement?->kamar?->tipe_kamar,
+                ($isAsn ? 'Nomor unit' : 'Nomor kamar') => $placement?->kamar?->nomor_kamar,
+                ($isAsn ? 'Tipe unit' : 'Tipe kamar') => $placement?->kamar?->tipe_kamar,
                 'Mulai hunian aktif' => $placement?->tanggal_mulai?->format('d-m-Y'),
                 'Selesai hunian aktif' => $placement?->tanggal_selesai?->format('d-m-Y'),
-                'Arsip alumni lama' => $legacy ? 'Terdata dalam arsip alumni' : 'Tidak terdata dalam arsip alumni lama',
+                ...(! $isAsn ? ['Arsip alumni lama' => $legacy ? 'Terdata dalam arsip alumni' : 'Tidak terdata dalam arsip alumni lama'] : []),
                 'Riwayat masa tinggal berakhir' => $life->hasEndedStay($student) ? 'Ada' : 'Belum ada',
             ]];
         }

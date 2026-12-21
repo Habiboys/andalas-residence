@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Badge, Button, Card, FormField, inputClass, Modal } from './ui';
 import { formatBuildingLabel } from '../lib/format';
+import { AttendanceSpreadsheetModal } from './AttendanceSpreadsheetModal';
 import {
     show as recapShow,
     exportMethod as recapExport,
@@ -258,6 +259,7 @@ export default function AttendanceRecapPanel({
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('');
     const [rosterModalOpen, setRosterModalOpen] = useState(false);
+    const [spreadsheetOpen, setSpreadsheetOpen] = useState(false);
     const [religionBusyId, setReligionBusyId] = useState<string | null>(null);
     const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
     const [detailCell, setDetailCell] = useState<{
@@ -447,13 +449,15 @@ export default function AttendanceRecapPanel({
                             </Button>
                         )}
                         {recap?.gedung && (
-                            <a
-                                href={exportUrl}
-                                className="btn btn-primary btn-sm flex-1 gap-1.5 sm:flex-none"
+                            <Button
+                                type="button"
+                                variant="primary"
+                                onClick={() => setSpreadsheetOpen(true)}
+                                className="flex-1 gap-1.5 sm:flex-none"
                             >
                                 <FileSpreadsheet className="size-4" />
-                                Unduh Excel (.xlsx)
-                            </a>
+                                Lihat Spreadsheet
+                            </Button>
                         )}
                     </div>
                 </div>
@@ -1589,6 +1593,16 @@ export default function AttendanceRecapPanel({
                     </div>
                 </div>
             </Modal>
+
+            <AttendanceSpreadsheetModal
+                open={spreadsheetOpen}
+                mode={mode}
+                recap={recap}
+                canManage={canManage}
+                exportUrl={exportUrl}
+                onClose={() => setSpreadsheetOpen(false)}
+                onSaved={(nextRecap) => setRecap(nextRecap)}
+            />
         </div>
     );
 }

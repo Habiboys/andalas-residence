@@ -2,6 +2,7 @@
 
 namespace App\Actions\Placement;
 
+use App\Enums\ClientProfileCategory;
 use App\Enums\ResidenceEvent;
 use App\Models\Kamar;
 use App\Models\MahasiswaProfil;
@@ -10,6 +11,7 @@ use App\Models\PenempatanKamar;
 use App\Models\Periode;
 use App\Models\User;
 use App\Services\AuditLogService;
+use App\Services\RoomEligibility;
 use App\Services\RoomReservations;
 use Illuminate\Support\Facades\DB;
 
@@ -90,8 +92,19 @@ class ApplyPendingRoomPlacement
                 ->lockForUpdate()
                 ->find($pending->kamar_id);
 
-            if ($room === null) {
+            if ($room === null || $room->status === 'maintenance') {
                 return null;
+            }
+
+            $building = $room->lantai?->gedung;
+            if ($building !== null) {
+                if ($user->gender !== null && ! RoomEligibility::allowsRoomGender($building, $room->tipe_kamar, $user->gender)) {
+                    return null;
+                }
+                $isAsnUser = $user->client_profile_category === ClientProfileCategory::Asn;
+                if ($isAsnUser !== $building->isAsnBuilding()) {
+                    return null;
+                }
             }
 
             $activeOccupants = PenempatanKamar::query()

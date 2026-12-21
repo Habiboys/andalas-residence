@@ -95,6 +95,7 @@ export default function MahasiswaDashboard({
 }) {
     const { currentUser } = useAuth();
     const [welcomeOpen, setWelcomeOpen] = useState(true);
+    const isAsn = currentUser?.client_profile_category === 'asn';
     const hasLeft = currentUser?.status_huni === 'keluar';
     const isActive = currentUser?.status_huni === 'aktif';
     const pendingRoomPlacement =
@@ -118,25 +119,33 @@ export default function MahasiswaDashboard({
                 href={registration.url()}
             >
                 <h3 className="font-semibold">
-                    {hasLeft
-                        ? 'Daftar hunian kembali'
-                        : 'Pilih kamar / daftar asrama'}
+                    {isAsn
+                        ? hasLeft
+                            ? 'Daftar unit Rusun ASN kembali'
+                            : 'Pilih unit / daftar Rusun ASN'
+                        : hasLeft
+                          ? 'Daftar hunian kembali'
+                          : 'Pilih kamar / daftar asrama'}
                 </h3>
                 <p className="text-muted mt-1 text-sm">
-                    Ajukan hunian, pantau pendaftaran, dan lanjutkan pembayaran.
-                    Kamar peserta KIP-K dialokasikan otomatis sesuai prioritas
-                    dan kapasitas.
+                    {isAsn
+                        ? 'Ajukan hunian unit Rusun ASN, pantau proses pendaftaran, dan lanjutkan pembayaran.'
+                        : 'Ajukan hunian, pantau pendaftaran, dan lanjutkan pembayaran. Kamar peserta KIP-K dialokasikan otomatis sesuai prioritas dan kapasitas.'}
                 </p>
             </Link>
             <Link
                 className="border-base-300 hover:border-primary rounded-xl border p-4 transition"
                 href={tagihan.url()}
             >
-                <h3 className="font-semibold">Tagihan &amp; Status Lunas</h3>
+                <h3 className="font-semibold">
+                    {isAsn
+                        ? 'Tagihan & Pembayaran Rusun ASN'
+                        : 'Tagihan & Status Lunas'}
+                </h3>
                 <p className="text-muted mt-1 text-sm">
-                    Pantau seluruh tagihan asrama dan bukti pembayaran Anda.
-                    Status lunas untuk clearing UKT diverifikasi langsung oleh
-                    Bagian Keuangan.
+                    {isAsn
+                        ? 'Pantau seluruh tagihan sewa Rusun ASN dan bukti pembayaran Anda yang diverifikasi oleh Bagian Keuangan.'
+                        : 'Pantau seluruh tagihan asrama dan bukti pembayaran Anda. Status lunas untuk clearing UKT diverifikasi langsung oleh Bagian Keuangan.'}
                 </p>
             </Link>
         </div>
@@ -180,8 +189,10 @@ export default function MahasiswaDashboard({
             visible: Boolean(currentUser?.attendance_eligible),
         },
         {
-            title: 'Kamar saya',
-            description: 'Detail penempatan & teman sekamar',
+            title: isAsn ? 'Unit saya' : 'Kamar saya',
+            description: isAsn
+                ? 'Detail penempatan unit Rusun ASN'
+                : 'Detail penempatan & teman sekamar',
             href: detailKamar.url(),
             icon: BedDouble,
             tone: 'bg-indigo-50 text-indigo-700',
@@ -200,7 +211,9 @@ export default function MahasiswaDashboard({
             description:
                 openDamageReports > 0
                     ? `${openDamageReports} laporan sedang diproses`
-                    : 'Laporkan kerusakan kamar & fasilitas',
+                    : isAsn
+                      ? 'Laporkan kerusakan unit & fasilitas'
+                      : 'Laporkan kerusakan kamar & fasilitas',
             href: damageReportIndex.url(),
             icon: Wrench,
             tone: 'bg-rose-50 text-rose-700',
@@ -222,7 +235,11 @@ export default function MahasiswaDashboard({
         <div className="space-y-5">
             <PageHeader
                 title={`Halo, ${currentUser?.nama?.split(' ')[0] ?? 'Penghuni'}`}
-                subtitle="Ringkasan hunian, tagihan, absensi, dan layanan asrama Anda"
+                subtitle={
+                    isAsn
+                        ? 'Ringkasan hunian Rusun ASN, tagihan, dan layanan Anda'
+                        : 'Ringkasan hunian, tagihan, absensi, dan layanan asrama Anda'
+                }
             />
 
             {/* Pre-Placed / Already-Assigned Resident — Direct to Complete Data Diri */}
@@ -297,7 +314,8 @@ export default function MahasiswaDashboard({
                                         nama_gedung: activeRoom.gedung_nama,
                                         kode_gedung: activeRoom.gedung_kode,
                                     })}{' '}
-                                    · Kamar {activeRoom.nomor_kamar}
+                                    · {isAsn ? 'Unit' : 'Kamar'}{' '}
+                                    {activeRoom.nomor_kamar}
                                 </h2>
                                 <p className="text-base-content/65 mt-0.5 text-xs">
                                     {activeRoom.lantai_nama}
@@ -314,7 +332,7 @@ export default function MahasiswaDashboard({
                             href={detailKamar.url()}
                             className="btn btn-outline btn-sm gap-1 sm:shrink-0"
                         >
-                            Detail Kamar
+                            {isAsn ? 'Detail Unit' : 'Detail Kamar'}
                             <ArrowRight className="size-3.5" />
                         </Link>
                     </div>
@@ -428,11 +446,16 @@ export default function MahasiswaDashboard({
                             Boolean(currentUser?.needs_service_selection)
                         }
                         onClose={() => setWelcomeOpen(false)}
-                        title="Selamat datang di Andalas Residence"
+                        title={
+                            isAsn
+                                ? 'Selamat datang di Rusun ASN Andalas Residence'
+                                : 'Selamat datang di Andalas Residence'
+                        }
                     >
                         <p className="text-muted mb-4 text-sm">
-                            Akun Anda sudah siap. Silakan lanjutkan pendaftaran
-                            hunian asrama atau pantau tagihan pembayaran Anda.
+                            {isAsn
+                                ? 'Akun Anda sudah siap. Silakan lanjutkan pendaftaran unit Rusun ASN atau pantau tagihan pembayaran Anda.'
+                                : 'Akun Anda sudah siap. Silakan lanjutkan pendaftaran hunian asrama atau pantau tagihan pembayaran Anda.'}
                         </p>
                         {services}
                     </Modal>
@@ -571,27 +594,31 @@ export default function MahasiswaDashboard({
                 </div>
                 <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
                     <div>
-                        <p className="text-base-content/55">NIM / NIP</p>
+                        <p className="text-base-content/55">
+                            {isAsn ? 'NIP' : 'NIM / NIP'}
+                        </p>
                         <p className="mt-0.5 font-semibold">
                             {currentUser?.nim ?? '-'}
                         </p>
                     </div>
                     <div>
                         <p className="text-base-content/55">
-                            {currentUser?.client_profile_category === 'asn'
-                                ? 'Unit Kerja'
-                                : 'Program Studi'}
+                            {isAsn ? 'Unit Kerja' : 'Program Studi'}
                         </p>
                         <p className="mt-0.5 font-semibold">
-                            {currentUser?.client_profile_category === 'asn'
+                            {isAsn
                                 ? (currentUser?.unit_kerja ?? '-')
                                 : (currentUser?.prodi ?? '-')}
                         </p>
                     </div>
                     <div>
-                        <p className="text-base-content/55">Angkatan</p>
+                        <p className="text-base-content/55">
+                            {isAsn ? 'Jalur Hunian' : 'Angkatan'}
+                        </p>
                         <p className="mt-0.5 font-semibold">
-                            {currentUser?.angkatan ?? '-'}
+                            {isAsn
+                                ? 'Rusun ASN (1 Keluarga)'
+                                : (currentUser?.angkatan ?? '-')}
                         </p>
                     </div>
                     <div>

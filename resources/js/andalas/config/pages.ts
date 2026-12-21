@@ -167,8 +167,27 @@ const ROLE_PAGES: Record<RoleKey, Record<string, string>> = {
     pimpinan: { ...PIMPINAN_PAGES, ...SETTINGS_PAGES },
 };
 
-export function pageTitle(role: string, slug: string): string {
-    if (slug === 'pelaporan') return 'Permohonan Perbaikan';
+export function pageTitle(
+    role: string,
+    slug: string,
+    options: { isAsn?: boolean; isAsnBuilding?: boolean } = {},
+): string {
+    if (slug === 'pelaporan') {
+        return options.isAsn || options.isAsnBuilding
+            ? 'Permohonan Perbaikan Unit'
+            : 'Permohonan Perbaikan';
+    }
+    if (role === 'mahasiswa' && options.isAsn) {
+        if (slug === 'registration') return 'Pendaftaran Rusun ASN';
+        if (slug === 'detail-kamar') return 'Detail Unit Hunian';
+        if (slug === 'layanan') return 'Pilih Layanan Rusun ASN';
+    }
+    if (role === 'fasilitator' && options.isAsnBuilding) {
+        if (slug === 'pemetaan-kamar' || slug === 'monitoring-kamar') {
+            return 'Monitoring Unit';
+        }
+        if (slug === 'kelola-aset') return 'Aset per Unit';
+    }
     const map = ROLE_PAGES[role as RoleKey] ?? ADMIN_PAGES;
 
     return map[slug] ?? map.dashboard ?? 'Dashboard';

@@ -194,11 +194,11 @@ export default function StudentPelaporan({
 
     return (
         <div className="space-y-6">
-            <Head title="Pelaporan Kerusakan Asrama" />
+            <Head title="Pelaporan Kerusakan" />
 
             <PageHeader
-                title="Permohonan Perbaikan Asrama"
-                subtitle="Laporkan kerusakan kamar atau fasilitas umum, pantau penanganan teknisi, beri rating hasil kerja, atau ajukan komplain jika perbaikan belum tuntas."
+                title="Permohonan Perbaikan"
+                subtitle="Laporkan kerusakan kamar/unit atau fasilitas umum, pantau penanganan teknisi, beri rating hasil kerja, atau ajukan komplain jika perbaikan belum tuntas."
             />
 
             {/* Top Highlighted Banner when Completed Repairs Await Rating (Gambar 9) */}

@@ -226,6 +226,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
     local_kipk: 'Mahasiswa Lokal KIP-K',
     international: 'Mahasiswa Internasional / S2 / S3',
     postgraduate: 'Pascasarjana (S2/S3)',
+    asn: 'Penghuni ASN / Dosen',
     summer_course: 'Summer Course',
     non_student: 'Tamu / Umum',
 };
@@ -406,6 +407,7 @@ function hasSubmittedOrSettledPayment(r: Registration): boolean {
 }
 
 function buildStepState(r: Registration) {
+    const isAsn = r.policy?.category === 'asn';
     const isRejected = r.status === 'rejected' || r.status === 'cancelled';
     const hasRoom = Boolean(
         r.reserved_room || r.reservedRoom || r.placement?.kamar,
@@ -457,10 +459,14 @@ function buildStepState(r: Registration) {
         },
         {
             number: 2,
-            title: r.is_kipk ? 'Alokasi kamar' : 'Pilih kamar',
+            title: r.is_kipk ? 'Alokasi kamar' : isAsn ? 'Pilih unit' : 'Pilih kamar',
             description: hasRoom
-                ? 'Kamar penempatan tercatat'
-                : 'Menunggu alokasi kamar',
+                ? isAsn
+                    ? 'Unit penempatan tercatat'
+                    : 'Kamar penempatan tercatat'
+                : isAsn
+                  ? 'Menunggu alokasi unit'
+                  : 'Menunggu alokasi kamar',
             done: !isRejected && hasRoom,
             active: !isRejected && !hasRoom,
         },
@@ -515,13 +521,15 @@ function buildStepState(r: Registration) {
 }
 
 function heroBanner(r: Registration) {
+    const isAsn = r.policy?.category === 'asn';
     if (r.status === 'cancelled') {
         return {
             tone: 'border-base-300 bg-base-100',
             badge: <StatusChip label="Pendaftaran Dibatalkan" tone="neutral" />,
             title: 'Pendaftaran ini telah dibatalkan oleh Anda',
-            subtitle:
-                'Slot reservasi kamar dan tagihan terkait sudah dilepas. Anda dapat memilih gedung dan kamar lain melalui halaman pendaftaran.',
+            subtitle: isAsn
+                ? 'Slot reservasi unit dan tagihan terkait sudah dilepas. Anda dapat memilih unit Rusun ASN lain melalui halaman pendaftaran.'
+                : 'Slot reservasi kamar dan tagihan terkait sudah dilepas. Anda dapat memilih gedung dan kamar lain melalui halaman pendaftaran.',
         };
     }
     if (r.status === 'rejected') {
@@ -529,8 +537,9 @@ function heroBanner(r: Registration) {
             tone: 'border-base-300 border-l-4 border-l-error bg-base-100',
             badge: <StatusChip label="Pendaftaran Ditolak" tone="error" />,
             title: 'Pendaftaran Anda tidak dapat dilanjutkan',
-            subtitle:
-                'Silakan hubungi pengelola asrama atau ajukan pendaftaran ulang pada periode yang masih dibuka.',
+            subtitle: isAsn
+                ? 'Silakan hubungi pengelola Rusun ASN atau ajukan pendaftaran ulang pada periode yang masih dibuka.'
+                : 'Silakan hubungi pengelola asrama atau ajukan pendaftaran ulang pada periode yang masih dibuka.',
         };
     }
     if (r.keys_returned_at) {
@@ -538,7 +547,7 @@ function heroBanner(r: Registration) {
             tone: 'border-base-300 bg-base-100',
             badge: <StatusChip label="Hunian Selesai" tone="neutral" />,
             title: 'Masa hunian & pengembalian kunci telah tercatat selesai',
-            subtitle: `Kunci kamar dikembalikan pada ${formatDate(r.keys_returned_at)}. Arsip dokumen pendaftaran tetap tersimpan untuk Anda.`,
+            subtitle: `Kunci ${isAsn ? 'unit' : 'kamar'} dikembalikan pada ${formatDate(r.keys_returned_at)}. Arsip dokumen pendaftaran tetap tersimpan untuk Anda.`,
         };
     }
     if (isRegistrationCheckedIn(r)) {
@@ -561,8 +570,9 @@ function heroBanner(r: Registration) {
             title: r.is_kipk
                 ? 'Pendaftaran KIP-K disetujui — Anda siap check-in ke asrama'
                 : 'Administrasi & pembayaran tercatat — Anda siap check-in',
-            subtitle:
-                'Ikuti panduan singkat di bawah ini saat datang ke gedung asrama untuk pengambilan kunci kamar.',
+            subtitle: isAsn
+                ? 'Ikuti panduan singkat di bawah ini saat datang ke Rusun ASN untuk pengambilan kunci unit.'
+                : 'Ikuti panduan singkat di bawah ini saat datang ke gedung asrama untuk pengambilan kunci kamar.',
         };
     }
     if (r.payment_unlocked) {
@@ -571,7 +581,7 @@ function heroBanner(r: Registration) {
             badge: <StatusChip label="Siap Pembayaran" tone="info" />,
             title:
                 r.rate_unit === 'day'
-                    ? 'Kamar sewa harian berhasil dipesan! Silakan selesaikan pembayaran sesuai tagihan'
+                    ? `${isAsn ? 'Unit' : 'Kamar'} sewa harian berhasil dipesan! Silakan selesaikan pembayaran sesuai tagihan`
                     : 'Berkas otomatis disetujui! Silakan selesaikan pembayaran sesuai tagihan',
             subtitle:
                 r.rate_unit === 'day'
@@ -596,7 +606,9 @@ function heroBanner(r: Registration) {
                 tone="info"
             />
         ),
-        title: 'Pendaftaran asrama Anda sudah tercatat di sistem',
+        title: isAsn
+            ? 'Pendaftaran Rusun ASN Anda sudah tercatat di sistem'
+            : 'Pendaftaran asrama Anda sudah tercatat di sistem',
         subtitle:
             'Lengkapi unggahan berkas wajib pada bagian di bawah agar tahap pembayaran langsung terbuka.',
     };
@@ -646,6 +658,7 @@ export function StudentRegistrationCard({
     }, []);
 
     const category = r.policy?.category ?? 'local_non_kipk';
+    const isAsn = category === 'asn';
     const room =
         r.placement?.kamar ?? r.reserved_room ?? r.reservedRoom ?? null;
     const roomBuilding = room?.lantai?.gedung?.nama_gedung;
@@ -950,8 +963,9 @@ export function StudentRegistrationCard({
                                             aria-hidden="true"
                                         />
                                         <span>
-                                            Batalkan &amp; Ganti Pilihan
-                                            Kamar/Gedung
+                                            {isAsn
+                                                ? 'Batalkan & Ganti Pilihan Unit'
+                                                : 'Batalkan & Ganti Pilihan Kamar/Gedung'}
                                         </span>
                                     </button>
                                 )}
@@ -1001,12 +1015,14 @@ export function StudentRegistrationCard({
                                 className="size-3.5 shrink-0"
                                 aria-hidden="true"
                             />
-                            Kamar Ditempatkan
+                            {isAsn ? 'Unit Ditempatkan' : 'Kamar Ditempatkan'}
                         </div>
                         <div className="text-base-content mt-0.5 font-semibold">
                             {room
-                                ? `${roomBuilding ?? 'Asrama'} · Kamar ${room.nomor_kamar}`
-                                : 'Menunggu alokasi kamar'}
+                                ? `${roomBuilding ?? (isAsn ? 'Rusun ASN' : 'Asrama')} · ${isAsn ? 'Unit' : 'Kamar'} ${room.nomor_kamar}`
+                                : isAsn
+                                  ? 'Menunggu alokasi unit'
+                                  : 'Menunggu alokasi kamar'}
                         </div>
                         {profile?.user?.nim_nip && (
                             <div className="text-muted text-identifier mt-0.5 text-xs break-words">
@@ -1126,7 +1142,9 @@ export function StudentRegistrationCard({
                                 <div>
                                     <div className="flex flex-wrap items-center gap-2">
                                         <p className="text-primary text-xs font-bold tracking-wider uppercase">
-                                            Panduan Singkat Mahasiswa
+                                            {isAsn
+                                                ? 'Panduan Singkat Penghuni'
+                                                : 'Panduan Singkat Mahasiswa'}
                                         </p>
                                         <StatusChip
                                             label={
@@ -1143,7 +1161,9 @@ export function StudentRegistrationCard({
                                     </div>
                                     <h3 className="text-base-content mt-1 text-base font-semibold">
                                         {isRegistrationCheckedIn(r)
-                                            ? 'Langkah selama tinggal di asrama'
+                                            ? isAsn
+                                                ? 'Langkah selama tinggal di Rusun ASN'
+                                                : 'Langkah selama tinggal di asrama'
                                             : 'Apa yang perlu Anda lakukan saat check-in?'}
                                     </h3>
                                 </div>
@@ -1153,7 +1173,9 @@ export function StudentRegistrationCard({
                                         className="btn btn-primary btn-sm gap-1.5"
                                     >
                                         <Home className="size-4" />
-                                        Buka Kamar Saya
+                                        {isAsn
+                                            ? 'Buka Unit Saya'
+                                            : 'Buka Kamar Saya'}
                                     </Link>
                                     {!r.is_kipk && (
                                         <Link
@@ -1182,8 +1204,9 @@ export function StudentRegistrationCard({
                                                 Wajib bergabung agar Anda
                                                 menerima informasi jadwal
                                                 check-in, pengambilan kunci, dan
-                                                pengumuman resmi asrama untuk
-                                                kategori pendaftaran Anda.
+                                                pengumuman resmi{' '}
+                                                {isAsn ? 'Rusun ASN' : 'asrama'}{' '}
+                                                untuk kategori pendaftaran Anda.
                                             </p>
                                         </div>
                                     </div>
@@ -1203,10 +1226,12 @@ export function StudentRegistrationCard({
                             {isRegistrationCheckedIn(r) ? (
                                 <ol className="text-base-content/85 list-inside list-decimal space-y-1.5 text-sm">
                                     <li>
-                                        Kamar aktif Anda:{' '}
+                                        {isAsn
+                                            ? 'Unit aktif Anda:'
+                                            : 'Kamar aktif Anda:'}{' '}
                                         <strong>
                                             {room
-                                                ? `${roomBuilding ?? 'Asrama'} · Kamar ${room.nomor_kamar}`
+                                                ? `${roomBuilding ?? (isAsn ? 'Rusun ASN' : 'Asrama')} · ${isAsn ? 'Unit' : 'Kamar'} ${room.nomor_kamar}`
                                                 : 'Sesuai penetapan pengelola'}
                                         </strong>
                                         .
@@ -1214,13 +1239,15 @@ export function StudentRegistrationCard({
                                     <li>
                                         Gunakan menu{' '}
                                         <strong>Laporkan Kerusakan</strong> bila
-                                        ada fasilitas kamar yang perlu
+                                        ada fasilitas{' '}
+                                        {isAsn ? 'unit' : 'kamar'} yang perlu
                                         diperbaiki teknisi.
                                     </li>
                                     <li>
                                         Saat masa huni berakhir, ajukan
-                                        pengembalian kamar dengan mudah melalui
-                                        menu <strong>Check-out</strong>.
+                                        pengembalian {isAsn ? 'unit' : 'kamar'}{' '}
+                                        dengan mudah melalui menu{' '}
+                                        <strong>Check-out</strong>.
                                     </li>
                                 </ol>
                             ) : (
@@ -1249,7 +1276,7 @@ export function StudentRegistrationCard({
                                             Datang ke gedung hunian Anda:
                                         </strong>{' '}
                                         {room
-                                            ? `${roomBuilding ?? 'Asrama'} · Kamar ${room.nomor_kamar}`
+                                            ? `${roomBuilding ?? (isAsn ? 'Rusun ASN' : 'Asrama')} · ${isAsn ? 'Unit' : 'Kamar'} ${room.nomor_kamar}`
                                             : 'sesuai pemberitahuan penempatan'}
                                         .
                                     </li>
@@ -1257,13 +1284,16 @@ export function StudentRegistrationCard({
                                         <strong>
                                             Temui Fasilitator Gedung
                                         </strong>{' '}
-                                        dengan menunjukkan identitas (KTM/KTP)
-                                        dan halaman bukti pendaftaran ini untuk
-                                        pengambilan kunci kamar.
+                                        dengan menunjukkan identitas (
+                                        {isAsn ? 'NIP/KTP' : 'KTM/KTP'}) dan
+                                        halaman bukti pendaftaran ini untuk
+                                        pengambilan kunci{' '}
+                                        {isAsn ? 'unit' : 'kamar'}.
                                     </li>
                                     <li>
                                         <strong>
-                                            Langsung menempati kamar
+                                            Langsung menempati{' '}
+                                            {isAsn ? 'unit' : 'kamar'}
                                         </strong>{' '}
                                         — berkas Anda sudah disetujui otomatis
                                         {!r.is_kipk
@@ -2196,7 +2226,9 @@ export function StudentRegistrationCard({
                                                         className="btn btn-primary btn-sm gap-1.5"
                                                     >
                                                         <span>
-                                                            Buka Kamar Saya
+                                                            {isAsn
+                                                                ? 'Buka Unit Saya'
+                                                                : 'Buka Kamar Saya'}
                                                         </span>
                                                         <ArrowRight className="size-4" />
                                                     </Link>
@@ -2498,7 +2530,9 @@ export function StudentRegistrationCard({
                         ) : (
                             'Pendaftaran Hunian'
                         )}
-                        {room ? ` · Kamar ${room.nomor_kamar}` : ''}
+                        {room
+                            ? ` · ${isAsn ? 'Unit' : 'Kamar'} ${room.nomor_kamar}`
+                            : ''}
                         {Object.keys(selectedFiles).length > 0
                             ? ` · ${Object.keys(selectedFiles).length} berkas unggahan`
                             : ''}
@@ -2743,14 +2777,17 @@ export function StudentRegistrationCard({
                         setCancelModalOpen(false);
                     }
                 }}
-                title="Batalkan Pendaftaran & Ganti Pilihan Kamar"
+                title={
+                    isAsn
+                        ? 'Batalkan Pendaftaran & Ganti Pilihan Unit'
+                        : 'Batalkan Pendaftaran & Ganti Pilihan Kamar'
+                }
             >
                 <div className="space-y-4 text-sm">
                     <p>
-                        Anda belum memiliki pembayaran yang masuk. Jika
-                        dibatalkan, slot kamar yang saat ini ditahan dan tagihan
-                        pendaftaran akan dilepas sehingga Anda langsung kembali
-                        ke Langkah 1 untuk memilih gedung atau kamar lain.
+                        {isAsn
+                            ? 'Anda belum memiliki pembayaran yang masuk. Jika dibatalkan, slot unit yang saat ini ditahan dan tagihan pendaftaran akan dilepas sehingga Anda langsung kembali ke Langkah 1 untuk memilih unit Rusun ASN lain.'
+                            : 'Anda belum memiliki pembayaran yang masuk. Jika dibatalkan, slot kamar yang saat ini ditahan dan tagihan pendaftaran akan dilepas sehingga Anda langsung kembali ke Langkah 1 untuk memilih gedung atau kamar lain.'}
                     </p>
                     <div className="flex justify-end gap-2">
                         <Button
@@ -2786,14 +2823,31 @@ export default function RegistrationStatus({
     detailMode = false,
 }: Props) {
     const items = registrations?.data ?? [];
+    const isAsnPage =
+        items.length > 0 &&
+        items.every((reg) => reg.policy?.category === 'asn');
 
     return (
         <div className="space-y-6">
-            <Head title="Status Pendaftaran & Berkas Asrama" />
+            <Head
+                title={
+                    isAsnPage
+                        ? 'Status Pendaftaran & Berkas Rusun ASN'
+                        : 'Status Pendaftaran & Berkas Asrama'
+                }
+            />
 
             <PageHeader
-                title="Status Pendaftaran & Berkas Asrama"
-                subtitle="Pantau tahapan pengajuan kamar, kelengkapan dokumen resmi, pilihan pembiayaan, serta status verifikasi pembayaran Anda."
+                title={
+                    isAsnPage
+                        ? 'Status Pendaftaran & Berkas Rusun ASN'
+                        : 'Status Pendaftaran & Berkas Asrama'
+                }
+                subtitle={
+                    isAsnPage
+                        ? 'Pantau tahapan pengajuan unit Rusun ASN, kelengkapan dokumen resmi, pilihan pembiayaan, serta status verifikasi pembayaran Anda.'
+                        : 'Pantau tahapan pengajuan kamar, kelengkapan dokumen resmi, pilihan pembiayaan, serta status verifikasi pembayaran Anda.'
+                }
                 actions={
                     <div className="flex flex-wrap gap-2">
                         <Link

@@ -276,7 +276,7 @@ export default function TagihanDetail({
 
             <PageHeader
                 title={`Detail Pembayaran · ${invoice.nomor}`}
-                subtitle="Periksa rincian tagihan, rekening tujuan transfer resmi asrama, dan status verifikasi pembayaran."
+                subtitle="Periksa rincian tagihan, rekening tujuan transfer resmi, dan status verifikasi pembayaran."
                 actions={<StatusBadge status={headerStatus} />}
             />
 
@@ -302,7 +302,7 @@ export default function TagihanDetail({
                             </p>
                             <p className="text-xs opacity-90">
                                 {registration?.completed_at
-                                    ? 'Status penghuni Anda sudah aktif. Silakan lihat detail kamar dan jadwal asrama.'
+                                    ? 'Status penghuni Anda sudah aktif. Silakan lihat detail hunian Anda.'
                                     : 'Seluruh kewajiban tagihan ini telah dikonfirmasi lunas oleh pengelola.'}
                             </p>
                         </div>

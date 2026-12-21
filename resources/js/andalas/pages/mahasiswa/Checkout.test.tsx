@@ -30,3 +30,18 @@ it('disables Check-Out Sekamar when a roommate has already submitted room checko
     expect(html).toContain('Nadia Putri');
     expect(html).toMatch(/disabled=""[^>]*>[\s\S]*?Check-Out Sekamar/);
 });
+
+it('hides Check-Out Sekamar and student dormitory wording for ASN residents', () => {
+    const html = renderToStaticMarkup(
+        <Checkout
+            checkout={[]}
+            roommates_count={1}
+            requires_go_inspection={false}
+            is_asn
+        />,
+    );
+
+    expect(html).toContain('Ajukan Check-Out Unit');
+    expect(html).not.toContain('Check-Out Sekamar');
+    expect(html).not.toContain('surat bebas asrama');
+});

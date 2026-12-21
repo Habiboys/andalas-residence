@@ -96,10 +96,16 @@ type TableRow = Row & {
 export default function CheckoutApproval({
     checkout = [],
     active_placements = [],
+    is_asn_building = false,
+    requires_go_building = true,
 }: {
     checkout?: Row[];
     active_placements?: ActivePlacementRow[];
+    is_asn_building?: boolean;
+    requires_go_building?: boolean;
 }) {
+    const unitTitle = is_asn_building ? 'Unit' : 'Kamar';
+    const unitLower = is_asn_building ? 'unit' : 'kamar';
     const [selected, setSelected] = useState<TableRow | null>(null);
     const [inspectPreview, setInspectPreview] = useState<TableRow | null>(null);
     const [showInspectionInModal, setShowInspectionInModal] = useState(false);
@@ -145,7 +151,7 @@ export default function CheckoutApproval({
                 [
                     primary.placement?.kamar?.lantai?.gedung?.nama_gedung,
                     primary.placement?.kamar?.nomor_kamar &&
-                        `Kamar ${primary.placement.kamar.nomor_kamar}`,
+                        `${unitTitle} ${primary.placement.kamar.nomor_kamar}`,
                 ]
                     .filter(Boolean)
                     .join(' / ') || '-';
@@ -287,10 +293,10 @@ export default function CheckoutApproval({
     }
 
     const roomColumns: DataColumn<TableRow>[] = [
-        { key: 'lokasi', label: 'Gedung / Kamar' },
+        { key: 'lokasi', label: `Gedung / ${unitTitle}` },
         {
             key: 'mahasiswa_nama',
-            label: 'Penghuni Kamar',
+            label: `Penghuni ${unitTitle}`,
             render: (row) => (
                 <div className="space-y-0.5">
                     <p className="text-sm font-medium">{row.mahasiswa_nama}</p>
@@ -308,29 +314,42 @@ export default function CheckoutApproval({
             label: 'Tanggal Ajuan',
             render: (row) => formatDate(row.diajukan_at),
         },
-        {
-            key: 'status_inspeksi',
-            label: 'Inspeksi GO',
-            render: renderInspectionCell,
-            filter: {
-                type: 'select',
-                options: ['menunggu', 'berlangsung', 'selesai', 'tidak_perlu'],
-            },
-        },
+        ...(requires_go_building
+            ? [
+                  {
+                      key: 'status_inspeksi',
+                      label: 'Inspeksi GO',
+                      render: renderInspectionCell,
+                      filter: {
+                          type: 'select' as const,
+                          options: [
+                              'menunggu',
+                              'berlangsung',
+                              'selesai',
+                              'tidak_perlu',
+                          ],
+                      },
+                  },
+              ]
+            : []),
         {
             key: 'status',
             label: 'Status',
             render: (row) => <StatusBadge status={row.status} />,
         },
-        {
-            key: 'catatan',
-            label: 'Catatan GO',
-            render: (row) => (
-                <span className="line-clamp-2 max-w-[200px] text-xs">
-                    {row.inspection?.catatan ?? '-'}
-                </span>
-            ),
-        },
+        ...(requires_go_building
+            ? [
+                  {
+                      key: 'catatan',
+                      label: 'Catatan GO',
+                      render: (row: TableRow) => (
+                          <span className="line-clamp-2 max-w-[200px] text-xs">
+                              {row.inspection?.catatan ?? '-'}
+                          </span>
+                      ),
+                  },
+              ]
+            : []),
         {
             key: 'aksi',
             label: 'Aksi',
@@ -354,35 +373,48 @@ export default function CheckoutApproval({
                 </div>
             ),
         },
-        { key: 'lokasi', label: 'Gedung / Kamar' },
+        { key: 'lokasi', label: `Gedung / ${unitTitle}` },
         {
             key: 'diajukan_at',
             label: 'Tanggal Ajuan',
             render: (row) => formatDate(row.diajukan_at),
         },
-        {
-            key: 'status_inspeksi',
-            label: 'Inspeksi GO',
-            render: renderInspectionCell,
-            filter: {
-                type: 'select',
-                options: ['menunggu', 'berlangsung', 'selesai', 'tidak_perlu'],
-            },
-        },
+        ...(requires_go_building
+            ? [
+                  {
+                      key: 'status_inspeksi',
+                      label: 'Inspeksi GO',
+                      render: renderInspectionCell,
+                      filter: {
+                          type: 'select' as const,
+                          options: [
+                              'menunggu',
+                              'berlangsung',
+                              'selesai',
+                              'tidak_perlu',
+                          ],
+                      },
+                  },
+              ]
+            : []),
         {
             key: 'status',
             label: 'Status',
             render: (row) => <StatusBadge status={row.status} />,
         },
-        {
-            key: 'catatan',
-            label: 'Catatan GO',
-            render: (row) => (
-                <span className="line-clamp-2 max-w-[200px] text-xs">
-                    {row.inspection?.catatan ?? '-'}
-                </span>
-            ),
-        },
+        ...(requires_go_building
+            ? [
+                  {
+                      key: 'catatan',
+                      label: 'Catatan GO',
+                      render: (row: TableRow) => (
+                          <span className="line-clamp-2 max-w-[200px] text-xs">
+                              {row.inspection?.catatan ?? '-'}
+                          </span>
+                      ),
+                  },
+              ]
+            : []),
         {
             key: 'aksi',
             label: 'Aksi',
@@ -393,8 +425,8 @@ export default function CheckoutApproval({
 
     const placementColumns: DataColumn<ActivePlacementRow>[] = [
         { key: 'mahasiswa_nama', label: 'Penghuni' },
-        { key: 'nim_nip', label: 'NIM / NIP' },
-        { key: 'lokasi', label: 'Gedung / Kamar' },
+        { key: 'nim_nip', label: is_asn_building ? 'NIP' : 'NIM / NIP' },
+        { key: 'lokasi', label: `Gedung / ${unitTitle}` },
         { key: 'tanggal_mulai', label: 'Mulai Huni' },
         {
             key: 'aksi',
@@ -466,50 +498,60 @@ export default function CheckoutApproval({
         <div className="space-y-6">
             <PageHeader
                 title="Finalisasi & Monitor Check-out"
-                subtitle="Kelola pengajuan check-out per kamar dan per orang. Finalisasi tetap dapat dilakukan meski pemeriksaan GO belum selesai."
+                subtitle={
+                    is_asn_building
+                        ? 'Kelola dan finalisasi pengajuan check-out penghuni Rusun ASN. Finalisasi dilakukan langsung tanpa inspeksi GO.'
+                        : requires_go_building
+                          ? 'Kelola pengajuan check-out per kamar dan per orang. Finalisasi tetap dapat dilakukan meski pemeriksaan GO belum selesai.'
+                          : 'Kelola dan finalisasi pengajuan check-out penghuni gedung penugasan Anda (tanpa inspeksi GO).'
+                }
             />
 
-            {/* Table 1: Check-out Per Kamar */}
-            <section className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                        <h2 className="flex items-center gap-2 text-base font-bold">
-                            <Users className="text-primary size-4" />
-                            Check-out Per Kamar ({roomRows.length})
-                        </h2>
-                        <p className="text-muted text-xs">
-                            Seluruh penghuni kamar melakukan check-out bersama.
-                            Finalisasi sekaligus memperbarui status kamar
-                            (Ready / Maintenance).
-                        </p>
+            {/* Table 1: Check-out Per Kamar (hidden for ASN unless room-scoped rows exist) */}
+            {(!is_asn_building || roomRows.length > 0) && (
+                <section className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 className="flex items-center gap-2 text-base font-bold">
+                                <Users className="text-primary size-4" />
+                                Check-out Per {unitTitle} ({roomRows.length})
+                            </h2>
+                            <p className="text-muted text-xs">
+                                Seluruh penghuni {unitLower} melakukan check-out
+                                bersama. Finalisasi sekaligus memperbarui status{' '}
+                                {unitLower} (Ready / Maintenance).
+                            </p>
+                        </div>
                     </div>
-                </div>
-                <DataTable
-                    columns={roomColumns}
-                    data={roomRows}
-                    searchKeys={[
-                        'lokasi',
-                        'mahasiswa_nama',
-                        'status_inspeksi',
-                        'status',
-                    ]}
-                    searchPlaceholder="Cari kamar atau penghuni (per kamar)..."
-                    emptyMessage="Belum ada pengajuan check-out per kamar."
-                />
-            </section>
+                    <DataTable
+                        columns={roomColumns}
+                        data={roomRows}
+                        searchKeys={[
+                            'lokasi',
+                            'mahasiswa_nama',
+                            'status_inspeksi',
+                            'status',
+                        ]}
+                        searchPlaceholder={`Cari ${unitLower} atau penghuni (per ${unitLower})...`}
+                        emptyMessage={`Belum ada pengajuan check-out per ${unitLower}.`}
+                    />
+                </section>
+            )}
 
-            {/* Table 2: Check-out Per Orang */}
+            {/* Table 2: Check-out Per Orang / Pengajuan Check-out Unit (ASN) */}
             <section className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <h2 className="flex items-center gap-2 text-base font-bold">
                             <User className="text-primary size-4" />
-                            Check-out Per Orang ({individualRows.length})
+                            {is_asn_building
+                                ? `Pengajuan Check-out Unit (${individualRows.length})`
+                                : `Check-out Per Orang (${individualRows.length})`}
                         </h2>
                         <p className="text-muted text-xs">
-                            Pengajuan check-out individu. Finalisasi hanya
-                            mengubah status penghuni yang bersangkutan tanpa
-                            mengubah status kamar.
+                            {is_asn_building
+                                ? 'Pengajuan check-out penghuni Rusun ASN. Finalisasi memperbarui status penghuni dan status unit (Ready / Maintenance).'
+                                : 'Pengajuan check-out individu. Finalisasi hanya mengubah status penghuni yang bersangkutan tanpa mengubah status kamar.'}
                         </p>
                     </div>
                 </div>
@@ -522,8 +564,16 @@ export default function CheckoutApproval({
                         'status_inspeksi',
                         'status',
                     ]}
-                    searchPlaceholder="Cari penghuni atau kamar (per orang)..."
-                    emptyMessage="Belum ada pengajuan check-out per orang."
+                    searchPlaceholder={
+                        is_asn_building
+                            ? 'Cari penghuni atau nomor unit...'
+                            : 'Cari penghuni atau kamar (per orang)...'
+                    }
+                    emptyMessage={
+                        is_asn_building
+                            ? 'Belum ada pengajuan check-out unit.'
+                            : 'Belum ada pengajuan check-out per orang.'
+                    }
                 />
             </section>
 
@@ -545,7 +595,7 @@ export default function CheckoutApproval({
                         columns={placementColumns}
                         data={active_placements}
                         searchKeys={['mahasiswa_nama', 'nim_nip', 'lokasi']}
-                        searchPlaceholder="Cari penghuni aktif atau nomor kamar..."
+                        searchPlaceholder={`Cari penghuni aktif atau nomor ${unitLower}...`}
                         emptyMessage="Semua penghuni aktif sudah memiliki pengajuan checkout."
                     />
                 </section>
@@ -556,9 +606,11 @@ export default function CheckoutApproval({
                 open={selected !== null}
                 onClose={() => !form.processing && setSelected(null)}
                 title={
-                    selectedIsRoom
-                        ? 'Finalisasi Check-out Per Kamar'
-                        : 'Finalisasi Check-out Per Orang'
+                    is_asn_building
+                        ? 'Finalisasi Check-out Unit'
+                        : selectedIsRoom
+                          ? 'Finalisasi Check-out Per Kamar'
+                          : 'Finalisasi Check-out Per Orang'
                 }
                 width="w-11/12 max-w-2xl"
             >
@@ -570,12 +622,16 @@ export default function CheckoutApproval({
                                 <p className="font-bold">{selected.lokasi}</p>
                                 <p className="text-muted text-xs">
                                     {selectedIsRoom
-                                        ? `${selected.member_count} penghuni · Check-out sekamar`
+                                        ? `${selected.member_count} penghuni · Check-out se${unitLower}`
                                         : `Penghuni: ${selected.mahasiswa_nama}`}
                                 </p>
                             </div>
                             <Badge color={selectedIsRoom ? 'blue' : 'gray'}>
-                                {selectedIsRoom ? 'Per Kamar' : 'Per Orang'}
+                                {is_asn_building
+                                    ? 'Rusun ASN'
+                                    : selectedIsRoom
+                                      ? 'Per Kamar'
+                                      : 'Per Orang'}
                             </Badge>
                         </div>
 
@@ -584,11 +640,9 @@ export default function CheckoutApproval({
                             <div className="border-info/40 bg-info/10 flex items-start gap-2 rounded-xl border p-3 text-xs">
                                 <Info className="text-info mt-0.5 size-4 shrink-0" />
                                 <p>
-                                    Pengajuan ini tidak memerlukan pemeriksaan
-                                    kamar oleh GO (gedung Nakes / ASN atau masih
-                                    ada penghuni lain yang menetap di kamar).
-                                    Anda dapat langsung menyelesaikan finalisasi
-                                    check-out.
+                                    {is_asn_building
+                                        ? 'Pengajuan check-out Rusun ASN tidak memerlukan pemeriksaan oleh GO. Anda dapat langsung menyelesaikan finalisasi check-out unit.'
+                                        : 'Pengajuan ini tidak memerlukan pemeriksaan kamar oleh GO (gedung Nakes / ASN atau masih ada penghuni lain yang menetap di kamar). Anda dapat langsung menyelesaikan finalisasi check-out.'}
                                 </p>
                             </div>
                         ) : selected.status_inspeksi === 'selesai' &&
@@ -657,12 +711,12 @@ export default function CheckoutApproval({
                         {/* Room Occupants & Billing List */}
                         <section className="space-y-2">
                             <h3 className="text-xs font-bold uppercase tracking-wide">
-                                Daftar Penghuni Kamar &amp; Tagihan
+                                Daftar Penghuni {unitTitle} &amp; Tagihan
                             </h3>
                             <div className="border-base-300 bg-base-100 divide-base-200 divide-y overflow-hidden rounded-xl border">
                                 {selected.display_occupants.length === 0 ? (
                                     <p className="text-muted p-3 text-xs">
-                                        Tidak ada data penghuni kamar.
+                                        Tidak ada data penghuni {unitLower}.
                                     </p>
                                 ) : (
                                     selected.display_occupants.map((occ) => (
@@ -709,10 +763,9 @@ export default function CheckoutApproval({
                             </div>
                             {selectedHasUnpaidTarget && (
                                 <p className="text-muted text-xs">
-                                    Catatan: Sisa tagihan yang belum lunas tetap
-                                    tercatat sebagai kewajiban penghuni dan
-                                    wajib dilunasi untuk penerbitan surat bebas
-                                    asrama.
+                                    {is_asn_building
+                                        ? 'Catatan: Sisa tagihan yang belum lunas tetap tercatat sebagai kewajiban penghuni dan perlu diselesaikan ke bagian keuangan.'
+                                        : 'Catatan: Sisa tagihan yang belum lunas tetap tercatat sebagai kewajiban penghuni dan wajib dilunasi untuk penerbitan surat bebas asrama.'}
                                 </p>
                             )}
                         </section>
@@ -749,7 +802,7 @@ export default function CheckoutApproval({
                                             )
                                         }
                                     />
-                                    <span>Kamar sudah kosong</span>
+                                    <span>{unitTitle} sudah kosong</span>
                                 </label>
                                 <label className="flex cursor-pointer items-center gap-2.5 text-xs sm:text-sm">
                                     <input
@@ -773,7 +826,7 @@ export default function CheckoutApproval({
                         {/* Room Status Update (Per Kamar or Sole Occupant emptying the room) */}
                         <section className="space-y-2">
                             <h3 className="text-xs font-bold uppercase tracking-wide">
-                                Status Kamar
+                                Status {unitTitle}
                             </h3>
                             {selectedEmptiesRoom ? (
                                 <div className="grid gap-2.5 sm:grid-cols-2">
@@ -794,7 +847,7 @@ export default function CheckoutApproval({
                                                 Ready
                                             </p>
                                             <p className="text-[11px] opacity-75">
-                                                Kamar siap dihuni kembali
+                                                {unitTitle} siap dihuni kembali
                                                 (kosong / tersedia).
                                             </p>
                                         </div>
@@ -820,17 +873,17 @@ export default function CheckoutApproval({
                                                 Maintenance
                                             </p>
                                             <p className="text-[11px] opacity-75">
-                                                Kamar perlu perbaikan dan dikunci
-                                                dari pemesanan baru.
+                                                {unitTitle} perlu perbaikan dan
+                                                dikunci dari pemesanan baru.
                                             </p>
                                         </div>
                                     </button>
                                 </div>
                             ) : (
                                 <div className="border-base-300 bg-base-200/40 rounded-xl border p-3 text-xs opacity-80">
-                                    Check-out per orang tidak mengubah status
-                                    kamar. Hanya status penghuni yang check-out
-                                    yang akan diperbarui menjadi{' '}
+                                    Check-out per orang tidak mengubah status{' '}
+                                    {unitLower}. Hanya status penghuni yang
+                                    check-out yang akan diperbarui menjadi{' '}
                                     <strong>Keluar</strong>.
                                 </div>
                             )}

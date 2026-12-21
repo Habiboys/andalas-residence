@@ -15,6 +15,7 @@ use App\Models\ResidenceRate;
 use App\Models\ResidenceRegistration;
 use App\Models\RoomType;
 use App\Models\User;
+use App\Services\PublicStaySchedule;
 use App\Services\ResidencePolicyService;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Http\UploadedFile;
@@ -280,6 +281,8 @@ it('shows only truly empty rooms and supports multi-room booking & proof upload 
     expect($nonStudentIds)->toContain($fx['roomA']->id, $fx['roomB']->id)
         ->and($nonStudentIds)->not->toContain($fx['roomOccupied']->id);
 
+    $earliestStart = PublicStaySchedule::earliestCheckInDate();
+
     // Reject partially occupied room on Landing Page submission
     $this->post(route('public-booking.store'), [
         'kind' => 'non_student',
@@ -290,8 +293,8 @@ it('shows only truly empty rooms and supports multi-room booking & proof upload 
         'gender' => 'laki_laki',
         'kamar_ids' => [$fx['roomOccupied']->id],
         'rate_unit' => 'day',
-        'starts_at' => today()->toDateString(),
-        'ends_at' => today()->addDays(2)->toDateString(),
+        'starts_at' => $earliestStart->toDateString(),
+        'ends_at' => $earliestStart->copy()->addDays(2)->toDateString(),
     ])->assertSessionHasErrors('kamar_ids');
 
     // Multi-room booking on Landing Page (2 empty rooms for Summer Course)
@@ -305,8 +308,8 @@ it('shows only truly empty rooms and supports multi-room booking & proof upload 
         'institution' => 'Osaka University',
         'kamar_ids' => [$fx['roomA']->id, $fx['roomB']->id],
         'rate_unit' => 'day',
-        'starts_at' => today()->toDateString(),
-        'ends_at' => today()->addDays(3)->toDateString(),
+        'starts_at' => $earliestStart->toDateString(),
+        'ends_at' => $earliestStart->copy()->addDays(3)->toDateString(),
     ]);
 
     $application = ResidenceApplication::where('recipient_email', 'multi.sc@example.test')->sole();

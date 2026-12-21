@@ -74,7 +74,7 @@
                                     <td style="padding:7px 0;font-size:13px;color:#111827;font-weight:600;border-bottom:1px solid #f4f4f5;text-align:right;">{{ $receipt['customer_name'] }}</td>
                                 </tr>
                                 <tr>
-                                    <td style="padding:7px 0;font-size:13px;color:#52525b;border-bottom:1px solid #f4f4f5;">NIM / Identitas</td>
+                                    <td style="padding:7px 0;font-size:13px;color:#52525b;border-bottom:1px solid #f4f4f5;">{{ ! empty($receipt['is_asn']) ? 'NIP / Identitas' : 'NIM / Identitas' }}</td>
                                     <td style="padding:7px 0;font-size:13px;color:#111827;border-bottom:1px solid #f4f4f5;text-align:right;">{{ $receipt['identity_number'] }}</td>
                                 </tr>
                                 <tr>
@@ -82,7 +82,7 @@
                                     <td style="padding:7px 0;font-size:13px;color:#111827;border-bottom:1px solid #f4f4f5;text-align:right;">{{ $receipt['customer_phone'] }}</td>
                                 </tr>
                                 <tr>
-                                    <td style="padding:7px 0;font-size:13px;color:#52525b;border-bottom:1px solid #f4f4f5;vertical-align:top;">Gedung / Kamar</td>
+                                    <td style="padding:7px 0;font-size:13px;color:#52525b;border-bottom:1px solid #f4f4f5;vertical-align:top;">{{ ! empty($receipt['is_asn']) ? 'Gedung / Unit' : 'Gedung / Kamar' }}</td>
                                     <td style="padding:7px 0;font-size:13px;color:#111827;border-bottom:1px solid #f4f4f5;text-align:right;">{{ $receipt['room_label'] }}</td>
                                 </tr>
                                 <tr>

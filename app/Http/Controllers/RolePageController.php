@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Actions\Placement\ApplyPendingRoomPlacement;
 use App\Actions\Registration\CreateTemporaryStay;
+use App\Enums\ClientProfileCategory;
 use App\Enums\FreeResidenceLetterStatus;
 use App\Enums\ResidenceRegistrationStatus;
 use App\Jobs\SendDamageReportNotification;
@@ -99,10 +100,28 @@ class RolePageController extends Controller
             abort_unless($request->user()->mahasiswaProfil && app(AttendanceEligibility::class)->isEligible($request->user()->mahasiswaProfil, now()), 403);
         }
 
+        $assignedBuilding = null;
+        if ($request->user()->hasAnyRole(['fasilitator', 'go'])) {
+            $assignedBuildings = Gedung::whereIn('id', ResidenceBuildingAccess::ids($request->user()))
+                ->orderBy('kode_gedung')
+                ->get(['id', 'kode_gedung', 'nama_gedung', 'allowed_categories']);
+            $primaryBuilding = $assignedBuildings->first();
+            if ($primaryBuilding !== null) {
+                $assignedBuilding = [
+                    'id' => $primaryBuilding->id,
+                    'kode_gedung' => $primaryBuilding->kode_gedung,
+                    'nama_gedung' => $primaryBuilding->nama_gedung,
+                    'is_asn' => $assignedBuildings->every(fn (Gedung $b): bool => $b->isAsnBuilding()),
+                    'supports_binaan' => $assignedBuildings->contains(fn (Gedung $b): bool => $b->supportsStudentCoaching()),
+                    'requires_go' => $assignedBuildings->contains(fn (Gedung $b): bool => $b->requiresGoInspection()),
+                ];
+            }
+        }
+
         return Inertia::render($component, [
             'initialUser' => $this->userPayload($request),
             'role' => $role,
-            'assigned_building' => $request->user()->hasAnyRole(['fasilitator', 'go']) ? Gedung::whereIn('id', ResidenceBuildingAccess::ids($request->user()))->first(['id', 'kode_gedung', 'nama_gedung']) : null,
+            'assigned_building' => $assignedBuilding,
             'page' => $page,
             ...$this->pagePayload($request, $page),
         ]);
@@ -417,10 +436,18 @@ class RolePageController extends Controller
                         ->all();
                 }
 
+                $scopedBuildings = $scopeBuildingIds !== null && $scopeBuildingIds !== []
+                    ? Gedung::whereIn('id', $scopeBuildingIds)->get(['id', 'kode_gedung', 'allowed_categories'])
+                    : collect();
+
                 return [
                     'checkout' => $enriched,
                     'active_placements' => $activePlacements,
                     'checklists' => GoInspectionChecklist::all(),
+                    'is_asn_building' => $scopedBuildings->isNotEmpty()
+                        && $scopedBuildings->every(fn (Gedung $b): bool => $b->isAsnBuilding()),
+                    'requires_go_building' => $scopedBuildings->isEmpty()
+                        || $scopedBuildings->contains(fn (Gedung $b): bool => $b->requiresGoInspection()),
                     'go_building_exempt' => $page === 'checkout-inspection'
                         && $goIds !== []
                         && ! Gedung::whereIn('id', $goIds)->requiresGoInspection()->exists(),
@@ -430,6 +457,10 @@ class RolePageController extends Controller
                 $user = $request->user();
                 $isFacilitator = $user->hasRole('fasilitator') && ! $user->hasRole('superadmin');
                 $scopedBuildingIds = $isFacilitator ? ResidenceBuildingAccess::ids($user) : null;
+                $canAdjustScheme = $user->hasAnyRole(['fasilitator', 'staff_admin', 'admin_layanan', 'superadmin']);
+                $ratesByBuildingType = ResidenceRate::query()
+                    ->get(['gedung_id', 'tipe_kamar', 'unit', 'category', 'amount', 'room_amount', 'student_amount'])
+                    ->groupBy(fn (ResidenceRate $rate): string => $rate->gedung_id.'|'.$rate->tipe_kamar);
 
                 $mapped = $this->residents()->with([
                     'user.roles',
@@ -438,15 +469,70 @@ class RolePageController extends Controller
                     'periode',
                     'penempatanKamar' => fn ($query) => $query->with('kamar.lantai.gedung')->latest('tanggal_mulai'),
                     'residenceRegistrations' => fn ($query) => $query
-                        ->whereIn('status', ['submitted', 'verified', 'accepted'])
-                        ->with('reservedRoom.lantai.gedung')
+                        ->whereNotIn('status', ['draft', 'rejected', 'cancelled'])
+                        ->with(['reservedRoom.lantai.gedung', 'tagihan.pembayaran', 'roomContract', 'policy', 'cashRefunds'])
                         ->latest(),
-                ])->get()->map(function (MahasiswaProfil $student): array {
+                    'tagihan' => fn ($query) => $query
+                        ->where('status', '!=', 'batal')
+                        ->with('pembayaran')
+                        ->latest(),
+                ])->get()->map(function (MahasiswaProfil $student) use ($ratesByBuildingType): array {
                     $student->user->setRelation('mahasiswaProfil', $student);
                     $activePlacement = $student->penempatanKamar->firstWhere('status', 'aktif');
-                    $openRegistration = $student->residenceRegistrations->first(fn ($reg) => $reg->reservedRoom !== null);
+                    $openRegistration = $student->residenceRegistrations->first(
+                        fn ($reg): bool => $reg->ended_at === null && $reg->keys_returned_at === null,
+                    );
                     $room = $activePlacement !== null ? $activePlacement->kamar : $openRegistration?->reservedRoom;
                     $building = $room?->lantai?->gedung;
+                    $invoice = $openRegistration?->tagihan ?? $student->tagihan->first();
+                    $pendingTotal = $invoice !== null
+                        ? (float) $invoice->pembayaran->where('status', 'menunggu_verifikasi')->sum('nominal')
+                        : 0.0;
+                    $dueRefundTotal = $openRegistration !== null
+                        ? (float) $openRegistration->cashRefunds->where('status', 'due')->sum('amount')
+                        : 0.0;
+
+                    $estimates = [];
+                    if ($room !== null && $building !== null) {
+                        $cat = $openRegistration?->policy?->category
+                            ?? ($student->user?->client_profile_category?->value ?: 'local_non_kipk');
+                        $roomRates = $ratesByBuildingType->get($building->id.'|'.$room->tipe_kamar, collect());
+                        $umumRates = $ratesByBuildingType->get($building->id.'|umum', collect());
+
+                        foreach (['year', 'semester', 'month', 'day'] as $unit) {
+                            $picked = $roomRates->first(fn (ResidenceRate $r): bool => $r->unit === $unit && $r->category === $cat)
+                                ?? $roomRates->first(fn (ResidenceRate $r): bool => $r->unit === $unit && $r->category === ResidenceRate::DEFAULT_CATEGORY);
+                            $derivedHalf = false;
+                            if ($picked === null && $unit === 'semester') {
+                                $picked = $roomRates->first(fn (ResidenceRate $r): bool => $r->unit === 'year' && $r->category === $cat)
+                                    ?? $roomRates->first(fn (ResidenceRate $r): bool => $r->unit === 'year' && $r->category === ResidenceRate::DEFAULT_CATEGORY);
+                                $derivedHalf = $picked !== null;
+                            }
+                            if ($picked === null && $unit === 'day') {
+                                $picked = $umumRates->first(fn (ResidenceRate $r): bool => $r->unit === 'day' && $r->category === $cat)
+                                    ?? $umumRates->first(fn (ResidenceRate $r): bool => $r->unit === 'day' && $r->category === ResidenceRate::DEFAULT_CATEGORY);
+                            }
+
+                            if ($picked !== null) {
+                                $personAmt = ($unit === 'day' && $cat !== 'non_student' && (float) ($picked->student_amount ?? 0) > 0)
+                                    ? (float) $picked->student_amount
+                                    : (float) $picked->amount;
+                                $roomAmt = (float) ($picked->room_amount ?? 0);
+                                if ($derivedHalf) {
+                                    $personAmt = round($personAmt / 2);
+                                    $roomAmt = round($roomAmt / 2);
+                                }
+                                if ($roomAmt <= 0 && $personAmt > 0) {
+                                    $roomAmt = $personAmt * max(1, (int) $room->kapasitas);
+                                }
+                                $estimates[$unit.'_person'] = $personAmt;
+                                $estimates[$unit.'_room'] = $roomAmt;
+                            } elseif ($unit === 'year' && (float) $room->tarif_per_periode > 0) {
+                                $estimates['year_person'] = (float) $room->tarif_per_periode;
+                                $estimates['year_room'] = (float) $room->tarif_per_periode * max(1, (int) $room->kapasitas);
+                            }
+                        }
+                    }
 
                     return [
                         ...$student->attributesToArray(),
@@ -457,6 +543,34 @@ class RolePageController extends Controller
                         'active_gedung_nama' => $building?->nama_gedung,
                         'active_kamar_nomor' => $room?->nomor_kamar,
                         'profile_summary' => app(UserProfileSummary::class)->forUser($student->user),
+                        'scheme_context' => [
+                            'has_active_stay' => $activePlacement !== null || $openRegistration !== null,
+                            'registration_id' => $openRegistration?->id,
+                            'registration_status' => $openRegistration?->status,
+                            'rate_unit' => $openRegistration?->rate_unit ?? 'year',
+                            'billing_basis' => $openRegistration?->billing_basis ?? 'person',
+                            'starts_at' => $openRegistration?->starts_at?->toDateString() ?? $activePlacement?->tanggal_mulai?->toDateString(),
+                            'ends_at' => $openRegistration?->ends_at?->toDateString() ?? $activePlacement?->tanggal_selesai?->toDateString(),
+                            'stay_kind' => $openRegistration?->stay_kind ?? 'regular',
+                            'is_kipk' => (bool) ($openRegistration?->is_kipk ?? false),
+                            'is_asn' => $student->user?->client_profile_category === ClientProfileCategory::Asn,
+                            'room_id' => $room?->id,
+                            'room_nomor' => $room?->nomor_kamar,
+                            'room_type' => $room?->tipe_kamar,
+                            'gedung_nama' => $building?->nama_gedung,
+                            'kapasitas' => $room !== null ? (int) $room->kapasitas : 1,
+                            'group_member_count' => is_array($openRegistration?->roomContract?->members) ? count($openRegistration->roomContract->members) : 1,
+                            'tagihan' => $invoice !== null ? [
+                                'id' => $invoice->id,
+                                'nomor' => $invoice->nomor,
+                                'total' => (float) $invoice->total,
+                                'total_dibayar' => (float) $invoice->total_dibayar,
+                                'pending_total' => $pendingTotal,
+                                'status' => $invoice->status instanceof \BackedEnum ? $invoice->status->value : (string) $invoice->status,
+                            ] : null,
+                            'due_refund_total' => $dueRefundTotal,
+                            'estimates' => $estimates,
+                        ],
                     ];
                 });
 
@@ -466,18 +580,26 @@ class RolePageController extends Controller
                         ->values();
                 }
 
+                $gedungList = Gedung::query()
+                    ->when($scopedBuildingIds !== null, fn ($q) => $q->whereIn('id', $scopedBuildingIds))
+                    ->orderBy('kode_gedung')
+                    ->get(['id', 'kode_gedung', 'nama_gedung', 'allowed_categories']);
+
                 return [
                     'mahasiswa' => $mapped->values(),
-                    'gedung' => Gedung::query()
-                        ->when($scopedBuildingIds !== null, fn ($q) => $q->whereIn('id', $scopedBuildingIds))
-                        ->orderBy('kode_gedung')
-                        ->get(['id', 'kode_gedung', 'nama_gedung']),
+                    'gedung' => $gedungList->map(fn (Gedung $g): array => [
+                        'id' => $g->id,
+                        'kode_gedung' => $g->kode_gedung,
+                        'nama_gedung' => $g->nama_gedung,
+                    ])->values(),
                     'fakultas' => Faculty::orderBy('name')->get(['id', 'name']),
                     'departemen' => Departemen::orderBy('name')->get(['id', 'name', 'faculty_id']),
                     'prodi' => Prodi::orderBy('name')->get(['id', 'name', 'jenjang', 'departemen_id']),
                     'periode' => MasterDataService::periodeList(),
                     'can_manage' => ! $isFacilitator && ($user->can('mahasiswa.create') || $user->can('mahasiswa.update')),
+                    'can_adjust_scheme' => $canAdjustScheme,
                     'scoped_building_only' => $isFacilitator,
+                    'is_asn_building' => $isFacilitator && $gedungList->isNotEmpty() && $gedungList->every(fn (Gedung $g): bool => $g->isAsnBuilding()),
                 ];
             })(),
             'riwayat-penghuni' => app(ResidentHistoryQuery::class)->fetch([
@@ -572,6 +694,7 @@ class RolePageController extends Controller
                     ],
                     'roommates_count' => $roommatesCount,
                     'requires_go_inspection' => $requiresGo,
+                    'is_asn' => $user->client_profile_category === ClientProfileCategory::Asn,
                 ];
             })(),
             'bebas-asrama' => [
@@ -1284,11 +1407,24 @@ class RolePageController extends Controller
             : collect();
 
         $openDamageByRoom = LaporanKerusakan::query()
+            ->with([
+                'aset:id,nama_aset',
+                'pelapor:id,nama',
+                'teknisi:id,nama',
+                'items:id,laporan_kerusakan_id,description,location_label,completed_at',
+            ])
             ->whereNotIn('status', ['selesai', 'ditolak', 'dibatalkan'])
             ->whereNotNull('kamar_id')
-            ->selectRaw('kamar_id, COUNT(*) as total')
-            ->groupBy('kamar_id')
-            ->pluck('total', 'kamar_id');
+            ->latest('tanggal_lapor')
+            ->get()
+            ->groupBy('kamar_id');
+
+        $activeTemporaryHoldsByRoom = app(RoomReservations::class)
+            ->held()
+            ->with(['studentProfile.user:id,nama', 'application:id,institution'])
+            ->whereIn('stay_kind', ['non_student', 'summer_course'])
+            ->get(['id', 'reserved_room_id', 'stay_kind', 'starts_at', 'ends_at', 'student_profile_id', 'residence_application_id'])
+            ->groupBy('reserved_room_id');
 
         $buildings = Gedung::when($scoped, fn ($query) => $query->whereIn('id', $ids))
             ->when($isGo, fn ($query) => $query->requiresGoInspection())
@@ -1347,6 +1483,9 @@ class RolePageController extends Controller
                         $goInspectorName = $latestCompleted->inspection?->inspector?->nama;
                     }
 
+                    $roomDamages = $openDamageByRoom->get($room['id'], collect());
+                    $roomTempHolds = $activeTemporaryHoldsByRoom->get($room['id'], collect());
+
                     $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['requires_go_inspection'] = $buildingRequiresGo;
                     $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['pending_checkout_count'] = $roomCheckouts->count();
                     $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['needs_go_inspection'] = $needsGo;
@@ -1360,7 +1499,38 @@ class RolePageController extends Controller
                         ->unique()
                         ->values()
                         ->all();
-                    $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['open_damage_count'] = (int) ($openDamageByRoom[$room['id']] ?? 0);
+                    $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['open_damage_count'] = $roomDamages->count();
+                    $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['open_damage_reports'] = $roomDamages
+                        ->map(fn (LaporanKerusakan $rep): array => [
+                            'id' => $rep->id,
+                            'nomor_tiket' => $rep->nomor_tiket,
+                            'status' => $rep->status instanceof \BackedEnum ? $rep->status->value : (string) $rep->status,
+                            'deskripsi' => $rep->deskripsi,
+                            'aset_nama' => $rep->aset?->nama_aset,
+                            'pelapor_nama' => $rep->pelapor?->nama,
+                            'teknisi_nama' => $rep->teknisi?->nama,
+                            'tanggal_lapor' => $rep->tanggal_lapor?->toIso8601String(),
+                            'items' => $rep->items->map(fn (DamageReportItem $item): array => [
+                                'id' => $item->id,
+                                'description' => $item->description,
+                                'location_label' => $item->location_label,
+                                'completed' => $item->completed_at !== null,
+                            ])->values()->all(),
+                        ])
+                        ->values()
+                        ->all();
+                    $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['temporary_stay_hold'] = $roomTempHolds->first() !== null
+                        ? [
+                            'stay_kind' => $roomTempHolds->first()->stay_kind,
+                            'guest_name' => $roomTempHolds->first()->studentProfile?->user?->nama,
+                            'institution' => $roomTempHolds->first()->application?->institution,
+                            'starts_at' => $roomTempHolds->first()->starts_at?->toDateString(),
+                            'ends_at' => $roomTempHolds->first()->ends_at?->toDateString(),
+                        ]
+                        : null;
+                    if ($roomTempHolds->isNotEmpty() && ($room['status'] ?? '') !== 'maintenance') {
+                        $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['status'] = 'penuh';
+                    }
                 }
             }
         }
@@ -1728,20 +1898,23 @@ class RolePageController extends Controller
         $user = $request->user();
         $profile = $user?->mahasiswaProfil;
         $placements = PenempatanKamar::with('kamar.lantai.gedung')
+            ->where('status', 'aktif')
             ->whereHas('mahasiswa', fn ($q) => $q->where('user_id', $user?->id))
-            ->orderByRaw("CASE WHEN status = 'aktif' THEN 0 ELSE 1 END")
             ->latest()
             ->get();
 
-        $hasActivePlacement = $placements->contains(fn (PenempatanKamar $p): bool => $p->status === 'aktif');
+        $hasActivePlacement = $placements->isNotEmpty();
         $items = $placements->map(fn (PenempatanKamar $p): array => $p->toArray())->values()->all();
 
-        if (! $hasActivePlacement && $profile) {
+        if (! $hasActivePlacement && $profile && $profile->status_huni !== 'keluar') {
             $activeReg = ResidenceRegistration::with(['reservedRoom.lantai.gedung', 'tagihan.pembayaran'])
                 ->where('student_profile_id', $profile->id)
                 ->whereNotNull('reserved_room_id')
+                ->whereNull('ended_at')
                 ->whereNull('keys_returned_at')
+                ->where('allocation_status', '!=', 'released')
                 ->whereNotIn('status', ['draft', 'rejected', 'cancelled'])
+                ->whereDoesntHave('placement', fn ($q) => $q->where('status', '!=', 'aktif'))
                 ->latest()
                 ->first();
 
@@ -1780,7 +1953,10 @@ class RolePageController extends Controller
 
                 $registeredUsers = ResidenceRegistration::with('studentProfile.user')
                     ->where('reserved_room_id', $roomId)
+                    ->where('stay_kind', 'regular')
+                    ->whereNull('ended_at')
                     ->whereNull('keys_returned_at')
+                    ->where('allocation_status', '!=', 'released')
                     ->whereNotIn('status', ['draft', 'rejected', 'cancelled'])
                     ->get()
                     ->map(fn (ResidenceRegistration $r) => $r->studentProfile?->user)
@@ -1809,6 +1985,7 @@ class RolePageController extends Controller
             'penempatan' => $items,
             'can_continue_period' => $canContinue,
             'active_period_name' => $activePeriodName,
+            'is_asn' => $user?->client_profile_category === ClientProfileCategory::Asn,
         ];
     }
 
@@ -1831,7 +2008,7 @@ class RolePageController extends Controller
         $activePlacementsByRoom = $allRoomIds->isEmpty()
             ? collect()
             : PenempatanKamar::query()
-                ->with(['mahasiswa.user:id,nama,nim_nip,email'])
+                ->with(['mahasiswa.user:id,nama,nim_nip,email,gender,client_profile_category', 'registration:id,penempatan_kamar_id,billing_basis,rate_unit,stay_kind,room_contract_id', 'registration.roomContract:id,members'])
                 ->whereIn('kamar_id', $allRoomIds)
                 ->where('status', 'aktif')
                 ->get()
@@ -1840,7 +2017,7 @@ class RolePageController extends Controller
         $waitingPlacementsByRoom = $allRoomIds->isEmpty()
             ? collect()
             : PendingRoomPlacement::query()
-                ->with(['matchedUser:id,nama,nim_nip,email'])
+                ->with(['matchedUser:id,nama,nim_nip,email,gender'])
                 ->whereIn('kamar_id', $allRoomIds)
                 ->where('status', PendingRoomPlacement::STATUS_WAITING)
                 ->get()
@@ -1848,6 +2025,7 @@ class RolePageController extends Controller
 
         $reservations = app(RoomReservations::class);
         $rooms = [];
+        $activeResidents = [];
         foreach ($buildings as $building) {
             foreach ($building->lantai as $floor) {
                 foreach ($floor->kamar as $room) {
@@ -1857,20 +2035,46 @@ class RolePageController extends Controller
                     $waiting = $waitingRows->count();
                     $reserved = $reservations->count($room);
                     $available = max(0, (int) $room->kapasitas - $active - $waiting - $reserved);
+                    $roomGender = RoomEligibility::roomGender($building, $room->tipe_kamar);
 
                     $occupants = [];
                     foreach ($activeRows as $placement) {
                         $occupantUser = $placement->mahasiswa?->user;
                         $nim = $occupantUser !== null && ! $occupantUser->hasPendingNim() ? (string) $occupantUser->nim_nip : '';
                         $email = (string) ($occupantUser?->email ?? '');
+                        $reg = $placement->registration;
+                        $groupCount = $reg?->roomContract !== null ? count($reg->roomContract->members ?? []) : 0;
+
                         $occupants[] = [
                             'kind' => 'active',
                             'id' => $placement->id,
                             'nama' => (string) ($occupantUser?->nama ?? 'Penghuni Aktif'),
                             'nim_nip' => $nim,
                             'email' => $email,
+                            'gender' => $occupantUser?->gender,
                             'identifier' => $nim !== '' ? $nim : $email,
                             'catatan' => $placement->catatan,
+                        ];
+
+                        $activeResidents[] = [
+                            'placement_id' => $placement->id,
+                            'mahasiswa_id' => $placement->mahasiswa_id,
+                            'nama' => (string) ($occupantUser?->nama ?? 'Penghuni Aktif'),
+                            'nim_nip' => $nim,
+                            'email' => $email,
+                            'gender' => $occupantUser?->gender,
+                            'client_profile_category' => $occupantUser?->getRawOriginal('client_profile_category'),
+                            'current_room_id' => $room->id,
+                            'current_room_nomor' => $room->nomor_kamar,
+                            'current_room_type' => $room->tipe_kamar,
+                            'current_gedung_id' => $building->id,
+                            'current_gedung_nama' => $building->nama_gedung,
+                            'current_lantai_nama' => $floor->nama_lantai ?? 'Lantai '.$floor->nomor_lantai,
+                            'billing_basis' => $reg?->billing_basis ?? 'person',
+                            'rate_unit' => $reg?->rate_unit ?? 'year',
+                            'stay_kind' => $reg?->stay_kind ?? 'regular',
+                            'has_registration' => $reg !== null,
+                            'group_member_count' => $groupCount,
                         ];
                     }
                     foreach ($waitingRows as $waitRow) {
@@ -1880,6 +2084,7 @@ class RolePageController extends Controller
                             'nama' => (string) ($waitRow->matchedUser?->nama ?? 'Antrean Pra-Daftar'),
                             'nim_nip' => (string) ($waitRow->matchedUser?->nim_nip ?? ''),
                             'email' => (string) ($waitRow->matchedUser?->email ?? ''),
+                            'gender' => $waitRow->matchedUser?->gender,
                             'identifier' => (string) $waitRow->identifier,
                             'catatan' => $waitRow->catatan,
                         ];
@@ -1888,6 +2093,9 @@ class RolePageController extends Controller
                     $rooms[] = [
                         'id' => $room->id,
                         'nomor_kamar' => $room->nomor_kamar,
+                        'tipe_kamar' => $room->tipe_kamar,
+                        'room_gender' => $roomGender,
+                        'gedung_id' => $building->id,
                         'gedung_nama' => $building->nama_gedung,
                         'lantai_nama' => $floor->nama_lantai ?? 'Lantai '.$floor->nomor_lantai,
                         'kapasitas' => (int) $room->kapasitas,
@@ -1902,6 +2110,8 @@ class RolePageController extends Controller
             }
         }
 
+        usort($activeResidents, fn (array $a, array $b): int => strcasecmp($a['nama'], $b['nama']));
+
         $pendingPlacements = PendingRoomPlacement::query()
             ->with(['gedung:id,kode_gedung,nama_gedung', 'kamar:id,nomor_kamar', 'matchedUser:id,nama,nim_nip,email'])
             ->when($buildingIds !== null, fn ($q) => $q->whereIn('gedung_id', $buildingIds))
@@ -1912,8 +2122,10 @@ class RolePageController extends Controller
 
         return [
             'rooms' => $rooms,
+            'active_residents' => $activeResidents,
             'pending_placements' => $pendingPlacements,
             'building_label' => $buildingLabel !== '' ? $buildingLabel : 'Asrama Penugasan',
+            'is_asn_building' => $buildings->isNotEmpty() && $buildings->every(fn (Gedung $b): bool => $b->isAsnBuilding()),
         ];
     }
 
@@ -1926,6 +2138,21 @@ class RolePageController extends Controller
         $hasPendingRoomPlacement = $role === 'mahasiswa'
             && $user->mahasiswaProfil?->status_huni !== 'aktif'
             && app(ApplyPendingRoomPlacement::class)->findMatchingPending($user) !== null;
+
+        $assignedBuildingIsAsn = false;
+        $assignedBuildingSupportsBinaan = true;
+        $assignedBuildingRequiresGo = true;
+        if ($role === 'fasilitator') {
+            $assignedIds = ResidenceBuildingAccess::ids($user);
+            if ($assignedIds !== []) {
+                $assignedBuildings = Gedung::whereIn('id', $assignedIds)->get(['id', 'kode_gedung', 'allowed_categories']);
+                if ($assignedBuildings->isNotEmpty()) {
+                    $assignedBuildingIsAsn = $assignedBuildings->every(fn (Gedung $b): bool => $b->isAsnBuilding());
+                    $assignedBuildingSupportsBinaan = $assignedBuildings->contains(fn (Gedung $b): bool => $b->supportsStudentCoaching());
+                    $assignedBuildingRequiresGo = $assignedBuildings->contains(fn (Gedung $b): bool => $b->requiresGoInspection());
+                }
+            }
+        }
 
         return [
             'id' => $user->id,
@@ -1960,6 +2187,9 @@ class RolePageController extends Controller
             'is_non_muslim' => $user->mahasiswaProfil?->isNonMuslim() ?? false,
             'client_profile_category' => $user->client_profile_category?->value,
             'attendance_eligible' => $user->mahasiswaProfil && app(AttendanceEligibility::class)->isEligible($user->mahasiswaProfil, now()),
+            'assigned_building_is_asn' => $assignedBuildingIsAsn,
+            'assigned_building_supports_binaan' => $assignedBuildingSupportsBinaan,
+            'assigned_building_requires_go' => $assignedBuildingRequiresGo,
         ];
     }
 }

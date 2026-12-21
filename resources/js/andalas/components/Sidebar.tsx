@@ -545,6 +545,9 @@ interface SidebarProps {
     role: UserRole;
     attendanceEligible?: boolean;
     activeResident?: boolean;
+    isAsn?: boolean;
+    isAsnBuilding?: boolean;
+    supportsBinaan?: boolean;
     currentPage: string;
     setPage: (p: string) => void;
     onClose?: () => void;
@@ -557,9 +560,13 @@ export function canAccessNavItem(
     {
         attendanceEligible = false,
         activeResident = false,
+        isAsnBuilding = false,
+        supportsBinaan = true,
     }: {
         attendanceEligible?: boolean;
         activeResident?: boolean;
+        isAsnBuilding?: boolean;
+        supportsBinaan?: boolean;
     } = {},
 ): boolean {
     if (['audit-log', 'dev-tools'].includes(page) && role !== 'superadmin') {
@@ -577,6 +584,14 @@ export function canAccessNavItem(
     ) {
         return false;
     }
+    if (role === 'fasilitator') {
+        if (['jadwal-kegiatan', 'perizinan'].includes(page) && !supportsBinaan) {
+            return false;
+        }
+        if (page === 'temporary-stays' && isAsnBuilding) {
+            return false;
+        }
+    }
     if (role === 'mahasiswa') {
         if (['absensi', 'perizinan'].includes(page) && !attendanceEligible) {
             return false;
@@ -588,6 +603,33 @@ export function canAccessNavItem(
     return true;
 }
 
+export function navItemLabel(
+    role: UserRole,
+    item: NavItem,
+    {
+        isAsn = false,
+        isAsnBuilding = false,
+    }: { isAsn?: boolean; isAsnBuilding?: boolean } = {},
+): string {
+    if (role === 'mahasiswa' && isAsn) {
+        if (item.page === 'registration') {
+            return 'Pendaftaran Rusun ASN';
+        }
+        if (item.page === 'detail-kamar') {
+            return 'Unit Saya';
+        }
+    }
+    if (role === 'fasilitator' && isAsnBuilding) {
+        if (item.page === 'pemetaan-kamar') {
+            return 'Monitoring Unit';
+        }
+        if (item.page === 'kelola-aset') {
+            return 'Aset per Unit';
+        }
+    }
+    return item.label;
+}
+
 export default function Sidebar({
     role,
     currentPage,
@@ -596,16 +638,26 @@ export default function Sidebar({
     collapsed = false,
     attendanceEligible = false,
     activeResident = false,
+    isAsn = false,
+    isAsnBuilding = false,
+    supportsBinaan = true,
 }: SidebarProps) {
     const groups = (NAV_MAP[role] ?? [])
         .map((group) => ({
             ...group,
-            items: group.items.filter((item) =>
-                canAccessNavItem(role, item.page, {
-                    attendanceEligible,
-                    activeResident,
-                }),
-            ),
+            items: group.items
+                .filter((item) =>
+                    canAccessNavItem(role, item.page, {
+                        attendanceEligible,
+                        activeResident,
+                        isAsnBuilding,
+                        supportsBinaan,
+                    }),
+                )
+                .map((item) => ({
+                    ...item,
+                    label: navItemLabel(role, item, { isAsn, isAsnBuilding }),
+                })),
         }))
         .filter((group) => group.items.length > 0);
 

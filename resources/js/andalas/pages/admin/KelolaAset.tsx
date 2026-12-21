@@ -284,11 +284,19 @@ export default function KelolaAset({
         },
     ];
 
+    const isAsnOnly =
+        gedung.length > 0 &&
+        gedung.every((g) => g.kode_gedung?.toUpperCase() === 'ASN');
+
     return (
         <div className="space-y-4">
             <PageHeader
-                title="Kelola Aset"
-                subtitle="Inventaris aset asrama"
+                title={isAsnOnly ? 'Aset per Unit' : 'Kelola Aset'}
+                subtitle={
+                    isAsnOnly
+                        ? 'Inventaris aset unit Rusun ASN'
+                        : 'Inventaris aset gedung & kamar'
+                }
                 actions={
                     <div className="flex items-center gap-2">
                         <Button

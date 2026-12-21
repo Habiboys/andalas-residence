@@ -775,6 +775,7 @@ class ResidenceWorkflowController extends Controller
             }
 
             $fromStatus = $r->status;
+            $releasedRoomId = $r->reserved_room_id;
             $r->update([
                 'status' => 'cancelled',
                 'allocation_status' => 'released',
@@ -797,6 +798,13 @@ class ResidenceWorkflowController extends Controller
 
             if ($contractToRebalance !== null) {
                 app(ResidenceWorkflow::class)->rebalanceContractAfterMemberLeft($contractToRebalance, $r);
+            }
+
+            if ($releasedRoomId !== null) {
+                $releasedRoom = Kamar::query()->lockForUpdate()->find($releasedRoomId);
+                if ($releasedRoom !== null) {
+                    app(RoomReservations::class)->syncRoomStatus($releasedRoom, $r->id);
+                }
             }
 
             AuditLogService::log($request->user(), 'residence_registration_cancelled_by_student', $r);

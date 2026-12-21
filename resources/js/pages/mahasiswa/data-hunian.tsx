@@ -293,11 +293,12 @@ export default function DataHunian({
                         <strong>Penempatan otomatis aktif:</strong> Fasilitator
                         telah mendaftarkan Anda sebagai penghuni di{' '}
                         <strong>
-                            {pending_room_placement.gedung_nama} · Kamar{' '}
+                            {pending_room_placement.gedung_nama} ·{' '}
+                            {isAsn ? 'Unit' : 'Kamar'}{' '}
                             {pending_room_placement.kamar_nomor}
                         </strong>
-                        . Lengkapi dan simpan data diri di bawah agar kamar Anda
-                        langsung aktif otomatis.
+                        . Lengkapi dan simpan data diri di bawah agar{' '}
+                        {isAsn ? 'unit' : 'kamar'} Anda langsung aktif otomatis.
                     </span>
                 </div>
             )}
@@ -308,10 +309,9 @@ export default function DataHunian({
                     className="alert alert-warning border-warning/40 text-sm shadow-xs"
                 >
                     <span>
-                        Data hunian dikunci sementara karena Anda memiliki
-                        pendaftaran asrama yang sedang diproses atau sedang
-                        menghuni kamar aktif. Perubahan hanya dapat diajukan
-                        melalui pengelola asrama.
+                        {isAsn
+                            ? 'Data hunian dikunci sementara karena Anda memiliki pendaftaran Rusun ASN yang sedang diproses atau sedang menghuni unit aktif. Perubahan hanya dapat diajukan melalui pengelola Rusun ASN.'
+                            : 'Data hunian dikunci sementara karena Anda memiliki pendaftaran asrama yang sedang diproses atau sedang menghuni kamar aktif. Perubahan hanya dapat diajukan melalui pengelola asrama.'}
                     </span>
                 </div>
             )}
@@ -347,15 +347,14 @@ export default function DataHunian({
                             {identity.nim_pending && (
                                 <div className="border-warning/40 bg-warning/10 space-y-2 rounded-xl border p-3.5 sm:col-span-2">
                                     <p className="text-sm font-semibold">
-                                        Pengingat: NIM Resmi Belum Dilengkapi
+                                        {isAsn
+                                            ? 'Pengingat: NIP Resmi Belum Dilengkapi'
+                                            : 'Pengingat: NIM Resmi Belum Dilengkapi'}
                                     </p>
                                     <p className="text-base-content/75 text-xs leading-relaxed">
-                                        Anda tetap dapat melanjutkan pengisian
-                                        data hunian dan memilih kamar tanpa
-                                        mengisi NIM terlebih dahulu. Jika NIM
-                                        resmi sudah terbit, isi di bawah ini
-                                        atau lengkapi nanti melalui menu Profil
-                                        Saya.
+                                        {isAsn
+                                            ? 'Anda tetap dapat melanjutkan pengisian data hunian dan memilih unit Rusun ASN tanpa mengisi NIP terlebih dahulu. Jika NIP resmi sudah tersedia, isi di bawah ini atau lengkapi nanti melalui menu Profil Saya.'
+                                            : 'Anda tetap dapat melanjutkan pengisian data hunian dan memilih kamar tanpa mengisi NIM terlebih dahulu. Jika NIM resmi sudah terbit, isi di bawah ini atau lengkapi nanti melalui menu Profil Saya.'}
                                     </p>
                                     <label className="block space-y-1.5 text-sm font-medium">
                                         <span>

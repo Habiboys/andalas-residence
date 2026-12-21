@@ -57,13 +57,17 @@ class AllocateResidenceRoom
                             ->get(['id'])
                             ->all());
                         $held = app(RoomReservations::class)->count($room, $r->id);
-                        if ($occupied + $held >= $room->kapasitas || ($isFullRoomBasis && $occupied + $held > 0)) {
+                        $isTemporaryExclusive = in_array($r->stay_kind, ['non_student', 'summer_course'], true);
+                        if ($occupied + $held >= $room->kapasitas || (($isFullRoomBasis || $isTemporaryExclusive) && $occupied + $held > 0)) {
                             continue;
                         }
                         $initialAllocationStatus = ($r->is_kipk || $r->funding === 'sponsor')
                             ? 'admin_occupied'
                             : 'held';
                         $r->update(['reserved_room_id' => $room->id, 'allocation_status' => $initialAllocationStatus]);
+                        if ($isTemporaryExclusive && $room->status !== 'maintenance') {
+                            $room->update(['status' => 'penuh']);
+                        }
                         if ($isFullRoomBasis) {
                             if (! $r->room_contract_id) {
                                 $contract = RoomContract::create([

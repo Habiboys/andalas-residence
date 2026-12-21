@@ -177,3 +177,37 @@ it('exposes Data Penghuni and Penempatan Penghuni for fasilitator and Riwayat Pe
     );
     expect(pimpinanHtml).toContain('Riwayat Penghuni');
 });
+
+it('tailors sidebar menus and labels for ASN residents and ASN building facilitators', () => {
+    const asnResidentHtml = renderToStaticMarkup(
+        <Sidebar
+            role="mahasiswa"
+            currentPage="registration"
+            setPage={() => {}}
+            isAsn
+            activeResident
+        />,
+    );
+    expect(asnResidentHtml).toContain('Pendaftaran Rusun ASN');
+    expect(asnResidentHtml).toContain('Unit Saya');
+    expect(asnResidentHtml).not.toContain('Pendaftaran Asrama');
+    expect(asnResidentHtml).not.toContain('Kamar Saya');
+    expect(asnResidentHtml).not.toContain('Scan QR / Absensi');
+
+    const asnFasHtml = renderToStaticMarkup(
+        <Sidebar
+            role="fasilitator"
+            currentPage="dashboard"
+            setPage={() => {}}
+            isAsnBuilding
+            supportsBinaan={false}
+        />,
+    );
+    expect(asnFasHtml).toContain('Monitoring Unit');
+    expect(asnFasHtml).toContain('Aset per Unit');
+    expect(asnFasHtml).toContain('Data Penghuni');
+    expect(asnFasHtml).toContain('Penempatan Penghuni');
+    expect(asnFasHtml).not.toContain('Kegiatan &amp; Absensi');
+    expect(asnFasHtml).not.toContain('Monitoring Perizinan');
+    expect(asnFasHtml).not.toContain('Sewa Umum &amp; Summer Course');
+});

@@ -138,13 +138,15 @@ function calculateStudentDailyTotal(days: number, dailyRate: number): number {
 function LinearStepper({
     activeStep,
     kipk,
+    isAsn = false,
 }: {
     activeStep: number;
     kipk: boolean;
+    isAsn?: boolean;
 }) {
     const labels = [
         'Rencana hunian',
-        kipk ? 'Alokasi kamar' : 'Pilih kamar',
+        kipk ? 'Alokasi kamar' : isAsn ? 'Pilih unit' : 'Pilih kamar',
         'Upload berkas',
         kipk ? 'Pembiayaan KIP-K' : 'Pembayaran',
         'Check-in (Verifikasi)',
@@ -209,7 +211,9 @@ export default function Registration({
 }: Props) {
     const periods = periode.filter((p) => p.status === 'aktif');
     const kipk = initialUser?.is_kipk === true;
-    const isAsnInit = initialUser?.client_profile_category === 'asn';
+    const isAsnInit =
+        initialUser?.client_profile_category === 'asn' ||
+        policy_category === 'asn';
     const canContinue = Boolean(continuation?.eligible);
     const [step, setStep] = useState(kipk ? 2 : 0);
     const [stepPreview, setStepPreview] = useState<number | null>(null);
@@ -257,7 +261,9 @@ export default function Registration({
     });
     const selectedPeriod =
         periods.find((p) => p.id === form.data.periode_id) ?? periods[0];
-    const isAsn = initialUser?.client_profile_category === 'asn';
+    const isAsn =
+        initialUser?.client_profile_category === 'asn' ||
+        policy_category === 'asn';
     const isExternalCampus = Boolean(
         (initialUser as { is_external_campus?: boolean } | undefined)
             ?.is_external_campus,
@@ -289,7 +295,7 @@ export default function Registration({
         isInternationalOrPostgrad ||
         isSeniorMonthlyEligible ||
         (policy_monthly_allowed && !isMaba);
-    const canSelectDaily = !isMaba;
+    const canSelectDaily = true;
     const allowedUnits = [
         'year',
         ...(canSelectSemester ? ['semester'] : []),
@@ -455,8 +461,12 @@ export default function Registration({
     return (
         <div className="space-y-5">
             <PageHeader
-                title="Pendaftaran Asrama"
-                subtitle="Pilih kamar, unggah berkas, selesaikan pembayaran, dan lakukan verifikasi berkas saat check-in dalam satu alur."
+                title={isAsn ? 'Pendaftaran Rusun ASN' : 'Pendaftaran Asrama'}
+                subtitle={
+                    isAsn
+                        ? 'Pilih unit Rusun ASN, unggah berkas, selesaikan pembayaran, dan lakukan verifikasi saat check-in dalam satu alur.'
+                        : 'Pilih kamar, unggah berkas, selesaikan pembayaran, dan lakukan verifikasi berkas saat check-in dalam satu alur.'
+                }
             />
             {!pending_room_placement && !policy_open && (
                 <div className="alert alert-warning block space-y-1 text-sm">
@@ -491,7 +501,9 @@ export default function Registration({
                         <p>
                             {kipk
                                 ? 'Terdaftar sebagai pendaftar KIP-K. Sistem menempatkan kamar sesuai prioritas dan kapasitas.'
-                                : `${initialUser?.student_stage ? `${initialUser.student_stage}. ` : ''}Pilih kamar yang tersedia sesuai kategori Anda.`}
+                                : isAsn
+                                  ? 'Penghuni ASN / Dosen. Pilih unit Rusun ASN yang tersedia sesuai kategori Anda.'
+                                  : `${initialUser?.student_stage ? `${initialUser.student_stage}. ` : ''}Pilih kamar yang tersedia sesuai kategori Anda.`}
                         </p>
                     )}
                 {initialUser?.inactive_reason === 'letter_issued' && (
@@ -606,6 +618,7 @@ export default function Registration({
                                         stepPreview ?? computedActiveStep
                                     }
                                     kipk={kipk}
+                                    isAsn={isAsn}
                                 />
                                 {showTopPendingSummary && (
                                     <div className="border-base-300 bg-base-200/40 rounded-xl border p-3 text-sm sm:p-4">
@@ -648,6 +661,7 @@ export default function Registration({
                     }
 
                     if (pending_room_placement) {
+                        const roomUnitWord = isAsn ? 'Unit' : 'Kamar';
                         return (
                             <div className="space-y-3 rounded-xl border border-emerald-300 bg-emerald-50/70 p-4 sm:p-5">
                                 <div className="flex items-start gap-3">
@@ -659,16 +673,13 @@ export default function Registration({
                                             Anda sudah terdaftar &amp;
                                             ditempatkan di{' '}
                                             {pending_room_placement.gedung_nama}{' '}
-                                            · Kamar{' '}
+                                            · {roomUnitWord}{' '}
                                             {pending_room_placement.kamar_nomor}
                                         </p>
                                         <p className="text-sm text-emerald-900/85">
-                                            Fasilitator asrama telah mencatat
-                                            penempatan kamar Anda. Anda tidak
-                                            perlu memilih kamar lagi — silakan
-                                            lengkapi data diri Anda sekarang
-                                            agar penempatan kamar langsung aktif
-                                            otomatis.
+                                            {isAsn
+                                                ? 'Fasilitator Rusun ASN telah mencatat penempatan unit Anda. Anda tidak perlu memilih unit lagi — silakan lengkapi data diri Anda sekarang agar penempatan unit langsung aktif otomatis.'
+                                                : 'Fasilitator asrama telah mencatat penempatan kamar Anda. Anda tidak perlu memilih kamar lagi — silakan lengkapi data diri Anda sekarang agar penempatan kamar langsung aktif otomatis.'}
                                         </p>
                                     </div>
                                 </div>
@@ -688,6 +699,7 @@ export default function Registration({
                     }
 
                     if (initialUser?.status_huni === 'aktif' && !canContinue) {
+                        const roomUnitWord = isAsn ? 'Unit' : 'Kamar';
                         if (!housingProfileReady && housingProfileUrl) {
                             return (
                                 <div className="space-y-3 rounded-xl border border-emerald-300 bg-emerald-50/70 p-4 sm:p-5">
@@ -695,14 +707,15 @@ export default function Registration({
                                         <p className="text-base font-bold text-emerald-950">
                                             Anda sudah ditempatkan di{' '}
                                             {active_room_placement
-                                                ? `${active_room_placement.gedung_nama} · Kamar ${active_room_placement.kamar_nomor}`
-                                                : 'asrama'}
+                                                ? `${active_room_placement.gedung_nama} · ${roomUnitWord} ${active_room_placement.kamar_nomor}`
+                                                : isAsn
+                                                  ? 'Rusun ASN'
+                                                  : 'asrama'}
                                         </p>
                                         <p className="text-sm text-emerald-900/85">
-                                            Penempatan kamar Anda sudah tercatat
-                                            aktif. Silakan lengkapi data diri
-                                            Anda terlebih dahulu agar data
-                                            penghuni lengkap.
+                                            {isAsn
+                                                ? 'Penempatan unit Anda sudah tercatat aktif. Silakan lengkapi data diri Anda terlebih dahulu agar data penghuni lengkap.'
+                                                : 'Penempatan kamar Anda sudah tercatat aktif. Silakan lengkapi data diri Anda terlebih dahulu agar data penghuni lengkap.'}
                                         </p>
                                     </div>
                                     <div>
@@ -722,8 +735,10 @@ export default function Registration({
                                 <p className="font-semibold">
                                     Anda sudah terdaftar dan masih menghuni{' '}
                                     {active_room_placement
-                                        ? `${active_room_placement.gedung_nama} · Kamar ${active_room_placement.kamar_nomor}`
-                                        : 'asrama'}
+                                        ? `${active_room_placement.gedung_nama} · ${roomUnitWord} ${active_room_placement.kamar_nomor}`
+                                        : isAsn
+                                          ? 'Rusun ASN'
+                                          : 'asrama'}
                                     .
                                 </p>
                                 <p className="text-base-content/75">
@@ -737,8 +752,9 @@ export default function Registration({
                         return (
                             <div className="space-y-3">
                                 <p>
-                                    Lengkapi identitas, data akademik, dan
-                                    alamat sebelum memilih hunian.
+                                    {isAsn
+                                        ? 'Lengkapi identitas, unit kerja, dan alamat sebelum memilih unit Rusun ASN.'
+                                        : 'Lengkapi identitas, data akademik, dan alamat sebelum memilih hunian.'}
                                 </p>
                                 <Link
                                     href={housingProfileUrl}
@@ -804,10 +820,9 @@ export default function Registration({
                                 <div className="border-primary/35 bg-primary/5 space-y-2 rounded-xl border p-4 text-sm">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <p className="text-primary font-semibold">
-                                            Lanjut Hunian Tahun Ajaran Baru (
-                                            {continuation.to_period ??
-                                                'Periode Baru'}
-                                            ) — Mahasiswa Hunian
+                                            {isAsn
+                                                ? `Lanjut Hunian Periode Baru (${continuation.to_period ?? 'Periode Baru'}) — Penghuni Rusun ASN`
+                                                : `Lanjut Hunian Tahun Ajaran Baru (${continuation.to_period ?? 'Periode Baru'}) — Mahasiswa Hunian`}
                                         </p>
                                         <span className="badge badge-primary badge-sm">
                                             Tanpa Check-Out Fisik
@@ -825,23 +840,42 @@ export default function Registration({
                                                 continuation.current_room
                                                     .lantai_nama
                                             }{' '}
-                                            · Kamar{' '}
+                                            · {isAsn ? 'Unit' : 'Kamar'}{' '}
                                             {
                                                 continuation.current_room
                                                     .nomor_kamar
                                             }
                                         </strong>
-                                        . Untuk tahun ajaran baru, status Anda
-                                        berlanjut menjadi{' '}
-                                        <strong>Mahasiswa Hunian</strong>{' '}
-                                        (berlaku sampai check-out). Anda dapat
-                                        tetap di kamar saat ini, pindah gedung /
-                                        tipe kamar, serta memilih skema
-                                        pembayaran yang sesuai tahun studi Anda.
+                                        .{' '}
+                                        {isAsn ? (
+                                            <>
+                                                Anda dapat melanjutkan masa huni
+                                                di unit saat ini atau memilih
+                                                unit Rusun ASN lain sesuai
+                                                kebutuhan periode baru.
+                                            </>
+                                        ) : (
+                                            <>
+                                                Untuk tahun ajaran baru, status
+                                                Anda berlanjut menjadi{' '}
+                                                <strong>
+                                                    Mahasiswa Hunian
+                                                </strong>{' '}
+                                                (berlaku sampai check-out). Anda
+                                                dapat tetap di kamar saat ini,
+                                                pindah gedung / tipe kamar,
+                                                serta memilih skema pembayaran
+                                                yang sesuai tahun studi Anda.
+                                            </>
+                                        )}
                                     </p>
                                 </div>
                             )}
-                            <LinearStepper activeStep={step} kipk={kipk} />
+                            <LinearStepper
+                                activeStep={step}
+                                kipk={kipk}
+                                isAsn={isAsn}
+                            />
                             {step === 0 &&
                                 pendingIncomingInvitations.length > 0 && (
                                     <div className="border-primary/40 bg-primary/5 space-y-3 rounded-xl border p-4 text-sm">
@@ -1046,9 +1080,9 @@ export default function Registration({
                                                 {isMaba && (
                                                     <p className="text-base-content/65 text-xs">
                                                         Mahasiswa baru (binaan)
-                                                        otomatis menggunakan
-                                                        satuan tarif 1 tahun
-                                                        akademik.
+                                                        dapat memilih satuan
+                                                        tarif Per tahun (1 tahun
+                                                        akademik) atau Per hari.
                                                     </p>
                                                 )}
                                             </fieldset>
@@ -1208,8 +1242,9 @@ export default function Registration({
                                                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50/70 p-4 text-sm dark:border-emerald-800 dark:bg-emerald-950/25">
                                                         <div>
                                                             <p className="font-semibold text-emerald-900 dark:text-emerald-200">
-                                                                Tetap di Kamar
-                                                                Saat Ini
+                                                                {isAsn
+                                                                    ? 'Tetap di Unit Saat Ini'
+                                                                    : 'Tetap di Kamar Saat Ini'}
                                                             </p>
                                                             <p className="text-base-content/75 text-xs">
                                                                 {
@@ -1223,7 +1258,10 @@ export default function Registration({
                                                                         .current_room
                                                                         .lantai_nama
                                                                 }{' '}
-                                                                · Kamar{' '}
+                                                                ·{' '}
+                                                                {isAsn
+                                                                    ? 'Unit'
+                                                                    : 'Kamar'}{' '}
                                                                 {
                                                                     continuation
                                                                         .current_room
@@ -1232,11 +1270,10 @@ export default function Registration({
                                                                 (otomatis lanjut
                                                                 tanpa serah
                                                                 kunci ulang) —
-                                                                atau pilih kamar
-                                                                lain di bawah
-                                                                jika ingin
-                                                                pindah gedung /
-                                                                tipe kamar.
+                                                                atau pilih{' '}
+                                                                {isAsn
+                                                                    ? 'unit lain di bawah jika ingin pindah unit.'
+                                                                    : 'kamar lain di bawah jika ingin pindah gedung / tipe kamar.'}
                                                             </p>
                                                         </div>
                                                         <Button
@@ -1252,15 +1289,18 @@ export default function Registration({
                                                                                     continuation
                                                                                         .current_room
                                                                                         .id,
-                                                                                notes: 'Lanjut di kamar saat ini',
+                                                                                notes: isAsn
+                                                                                    ? 'Lanjut di unit saat ini'
+                                                                                    : 'Lanjut di kamar saat ini',
                                                                             },
                                                                         ],
                                                                 });
                                                                 goToStep(2);
                                                             }}
                                                         >
-                                                            Lanjut di Kamar Ini
-                                                            →
+                                                            {isAsn
+                                                                ? 'Lanjut di Unit Ini →'
+                                                                : 'Lanjut di Kamar Ini →'}
                                                         </Button>
                                                     </div>
                                                 )}
@@ -1320,7 +1360,9 @@ export default function Registration({
                                                     <div>
                                                         <span className="badge badge-primary badge-outline mb-2 text-xs font-semibold capitalize">
                                                             {room?.tipe_kamar ??
-                                                                'Kamar'}
+                                                                (isAsn
+                                                                    ? 'Unit'
+                                                                    : 'Kamar')}
                                                         </span>
                                                         <h2 className="text-xl font-bold">
                                                             {
@@ -1328,7 +1370,10 @@ export default function Registration({
                                                                     ?.gedung
                                                                     ?.nama_gedung
                                                             }{' '}
-                                                            · Kamar{' '}
+                                                            ·{' '}
+                                                            {isAsn
+                                                                ? 'Unit'
+                                                                : 'Kamar'}{' '}
                                                             {room?.nomor_kamar}
                                                         </h2>
                                                         <p className="text-base-content/70 text-sm">
@@ -1338,15 +1383,20 @@ export default function Registration({
                                                             · Kapasitas{' '}
                                                             {room?.kapasitas ??
                                                                 '—'}{' '}
-                                                            orang
+                                                            {isAsn ||
+                                                            room?.capacity_unit ===
+                                                                'keluarga'
+                                                                ? 'keluarga'
+                                                                : 'orang'}
                                                         </p>
                                                     </div>
                                                 </div>
                                                 <div className="bg-base-200/50 grid gap-3 rounded-xl p-3.5 text-sm sm:grid-cols-2">
                                                     <div>
                                                         <span className="text-base-content/60 block text-xs">
-                                                            Skema &amp; dasar
-                                                            tarif
+                                                            {isAsn
+                                                                ? 'Satuan tarif'
+                                                                : 'Skema & dasar tarif'}
                                                         </span>
                                                         <strong>
                                                             {form.data
@@ -1363,15 +1413,17 @@ export default function Registration({
                                                                     ? 'Per 6 bulan'
                                                                     : 'Per tahun'}{' '}
                                                             ·{' '}
-                                                            {form.data
-                                                                .billing_basis ===
-                                                            'room'
-                                                                ? 'Per Kamar'
+                                                            {isAsn
+                                                                ? '1 Keluarga'
                                                                 : form.data
                                                                         .billing_basis ===
-                                                                    'group'
-                                                                  ? 'Per Grup'
-                                                                  : 'Per Penghuni'}
+                                                                    'room'
+                                                                  ? 'Per Kamar'
+                                                                  : form.data
+                                                                          .billing_basis ===
+                                                                      'group'
+                                                                    ? 'Per Grup'
+                                                                    : 'Per Penghuni'}
                                                         </strong>
                                                     </div>
                                                     <div>
@@ -1400,8 +1452,8 @@ export default function Registration({
                                                 <p className="text-base-content/70 text-xs">
                                                     {form.data.rate_unit ===
                                                     'day'
-                                                        ? 'Alokasi kamar sewa harian dipertahankan hingga batas waktu pembayaran (H-1 masa sewa). Pemeriksaan bukti bayar dilakukan petugas gedung saat check-in.'
-                                                        : 'Alokasi kamar dipertahankan selama proses administrasi berjalan. Status hunian aktif tercatat setelah pembayaran diunggah, dan verifikasi berkas asli dilakukan saat check-in.'}
+                                                        ? `Alokasi ${isAsn ? 'unit' : 'kamar'} sewa harian dipertahankan hingga batas waktu pembayaran (H-1 masa sewa). Pemeriksaan bukti bayar dilakukan petugas gedung saat check-in.`
+                                                        : `Alokasi ${isAsn ? 'unit' : 'kamar'} dipertahankan selama proses administrasi berjalan. Status hunian aktif tercatat setelah pembayaran diunggah, dan verifikasi berkas asli dilakukan saat check-in.`}
                                                 </p>
                                                 {form.data.billing_basis ===
                                                     'group' && (
@@ -1635,10 +1687,9 @@ export default function Registration({
                                                                             aria-hidden="true"
                                                                         />
                                                                         <span>
-                                                                            Foto
-                                                                            kamar
-                                                                            belum
-                                                                            tersedia
+                                                                            {isAsn
+                                                                                ? 'Foto unit belum tersedia'
+                                                                                : 'Foto kamar belum tersedia'}
                                                                         </span>
                                                                     </div>
                                                                 )}
@@ -1779,7 +1830,10 @@ export default function Registration({
                                                         </p>
                                                         <p className="text-base-content/75 text-xs">
                                                             Surat perjanjian
-                                                            penghuni asrama
+                                                            penghuni{' '}
+                                                            {isAsn
+                                                                ? 'Rusun ASN'
+                                                                : 'asrama'}{' '}
                                                             tidak perlu diunggah
                                                             sebagai berkas PDF.
                                                             Popup pernyataan
@@ -2098,7 +2152,9 @@ export default function Registration({
                                         {step === 0
                                             ? kipk
                                                 ? 'Lanjut ke alokasi kamar'
-                                                : 'Lanjut ke pilihan kamar'
+                                                : isAsn
+                                                  ? 'Lanjut ke pilihan unit'
+                                                  : 'Lanjut ke pilihan kamar'
                                             : effectiveRequiredDocs.length > 0
                                               ? 'Lanjut ke upload berkas'
                                               : 'Lanjut ke konfirmasi & persetujuan'}
@@ -2183,7 +2239,7 @@ export default function Registration({
                                             )?.nama_periode ?? '-'}
                                         </strong>
                                         {!kipk && room
-                                            ? ` · Kamar ${room.nomor_kamar}`
+                                            ? ` · ${isAsn ? 'Unit' : 'Kamar'} ${room.nomor_kamar}`
                                             : ''}
                                         {groupInvites.length > 0
                                             ? ` · Mengundang teman (${groupInvites.join(', ')})`

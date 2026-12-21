@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Enums\ClientProfileCategory;
 use App\Models\Pembayaran;
 use App\Services\LandingContentService;
 use Illuminate\Bus\Queueable;
@@ -244,7 +245,11 @@ class PaymentReceiptMail extends Mailable
             $customerPhone = $registration->application->applicant_phone;
         }
 
+        $isAsn = $user?->client_profile_category === ClientProfileCategory::Asn;
+        $roomPrefix = $isAsn ? 'Unit ' : 'Kamar ';
+
         return [
+            'is_asn' => $isAsn,
             'order_code' => $pembayaran->kode_transaksi,
             'invoice_number' => $receiptCode,
             'short_reference' => $shortQueueNumber,
@@ -255,10 +260,12 @@ class PaymentReceiptMail extends Mailable
             'phone' => (string) ($siteSettings['phone'] ?? '0811-6699-634'),
             'address' => (string) ($siteSettings['address'] ?? 'Gedung Asrama Roesma / M. Syaff, Kampus Limau Manis, Kec. Pauh, Kota Padang, Sumatera Barat 25163'),
             'amount_paid' => $amountPaid,
-            'customer_name' => $user !== null ? $user->nama : 'Penghuni Asrama',
+            'customer_name' => $user !== null ? $user->nama : ($isAsn ? 'Penghuni Rusun ASN' : 'Penghuni Asrama'),
             'identity_number' => $user !== null ? $user->nim_nip : '-',
             'customer_phone' => (string) ($customerPhone ?? '-'),
-            'room_label' => $roomLabel,
+            'room_label' => $isAsn && $room
+                ? trim(($building?->nama_gedung ? $building->nama_gedung.' · ' : '').$roomPrefix.$room->nomor_kamar)
+                : $roomLabel,
             'items' => $items,
             'items_qty_total' => $itemsQtyTotal,
             'items_subtotal' => $itemsSubtotal,

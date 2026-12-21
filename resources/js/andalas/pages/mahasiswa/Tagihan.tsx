@@ -324,7 +324,7 @@ export default function Tagihan({
                     searchKeys={['nomor', 'status']}
                     searchPlaceholder="Cari nomor invoice"
                     defaultPerPage={10}
-                    emptyMessage="Belum ada invoice. Invoice hunian diterbitkan saat pendaftaran asrama."
+                    emptyMessage="Belum ada invoice. Invoice hunian diterbitkan saat pendaftaran."
                 />
             </section>
             {selected && (

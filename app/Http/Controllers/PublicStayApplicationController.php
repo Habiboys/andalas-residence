@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\LandingContentService;
 use App\Services\PaymentReceiptMailer;
+use App\Services\PublicStaySchedule;
 use App\Services\ResidencePolicyService;
 use App\Services\ResidenceWorkflow;
 use App\Services\RoomEligibility;
@@ -60,6 +61,11 @@ class PublicStayApplicationController extends Controller
         $roomTypeNames = RoomType::pluck('name', 'code');
         $result = [];
 
+        $earliestDate = PublicStaySchedule::earliestCheckInDate();
+        $earliestStartsAt = $earliestDate->toDateString();
+        $defaultEndsAt = $earliestDate->copy()->addDay()->toDateString();
+        $workingHoursNote = PublicStaySchedule::workingHoursNote();
+
         foreach (['non_student', 'summer_course'] as $category) {
             $policy = $policyService->ensureAlwaysOpenPolicy($category)
                 ?? ResidencePolicy::where('category', $category)
@@ -75,6 +81,9 @@ class PublicStayApplicationController extends Controller
                     'open' => false,
                     'month_days' => 30,
                     'day_basis' => 'nights',
+                    'earliest_starts_at' => $earliestStartsAt,
+                    'default_ends_at' => $defaultEndsAt,
+                    'working_hours_note' => $workingHoursNote,
                     'rooms' => [],
                 ];
 
@@ -167,6 +176,9 @@ class PublicStayApplicationController extends Controller
                 'open' => true,
                 'month_days' => (int) ($policy->settings['month_days'] ?? 30),
                 'day_basis' => (string) ($policy->settings['day_basis'] ?? 'nights'),
+                'earliest_starts_at' => $earliestStartsAt,
+                'default_ends_at' => $defaultEndsAt,
+                'working_hours_note' => $workingHoursNote,
                 'rooms' => array_values($rooms),
             ];
         }
@@ -188,7 +200,7 @@ class PublicStayApplicationController extends Controller
             'kamar_ids' => ['required_without:kamar_id', 'nullable', 'array', 'min:1', 'max:20'],
             'kamar_ids.*' => ['required', 'uuid', 'exists:kamar,id', 'distinct'],
             'rate_unit' => ['required', 'in:day,month,semester,year'],
-            'starts_at' => ['required', 'date', 'after_or_equal:today'],
+            'starts_at' => ['required', 'date'],
             'ends_at' => ['required', 'date', 'after:starts_at'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ], [
@@ -196,6 +208,8 @@ class PublicStayApplicationController extends Controller
             'ends_at.after' => 'Tanggal keluar harus setelah tanggal masuk.',
             'kamar_ids.required_without' => 'Pilih minimal satu kamar kosong terlebih dahulu.',
         ]);
+
+        PublicStaySchedule::validateCheckInDate((string) $data['starts_at']);
 
         /** @var list<string> $roomIds */
         $roomIds = ! empty($data['kamar_ids'])

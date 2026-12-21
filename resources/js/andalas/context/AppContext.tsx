@@ -52,6 +52,9 @@ export interface User {
     is_non_muslim?: boolean;
     client_profile_category?: string | null;
     attendance_eligible?: boolean;
+    assigned_building_is_asn?: boolean;
+    assigned_building_supports_binaan?: boolean;
+    assigned_building_requires_go?: boolean;
     foto_profil?: string;
 }
 

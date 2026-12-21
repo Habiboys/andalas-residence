@@ -77,3 +77,28 @@ it('omits dormitory total occupancy info from the resident dashboard', () => {
     expect(html).not.toContain('Okupansi asrama');
     expect(html).not.toContain('798 kamar total');
 });
+
+it('tailors dashboard copy and account summary for ASN residents without student wording', () => {
+    const html = renderToStaticMarkup(
+        <AuthProvider
+            initialUser={{
+                nim: '198001012010121001',
+                nama: 'Dr. Budi ASN',
+                role: 'mahasiswa',
+                client_profile_category: 'asn',
+                unit_kerja: 'Fakultas Kedokteran',
+                status_huni: 'calon',
+                needs_service_selection: true,
+            }}
+        >
+            <Dashboard />
+        </AuthProvider>,
+    );
+    expect(html).toContain('Rusun ASN');
+    expect(html).toContain('NIP');
+    expect(html).toContain('Fakultas Kedokteran');
+    expect(html).not.toContain('KIP-K');
+    expect(html).not.toContain('clearing UKT');
+    expect(html).not.toContain('teman sekamar');
+    expect(html).not.toContain('Angkatan');
+});

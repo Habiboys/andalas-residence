@@ -37,6 +37,29 @@ class Gedung extends BaseModel
         return in_array(strtoupper(trim((string) $this->kode_gedung)), self::GO_INSPECTION_CODES, true);
     }
 
+    public function isAsnBuilding(): bool
+    {
+        if (strtoupper(trim((string) $this->kode_gedung)) === 'ASN') {
+            return true;
+        }
+
+        if (is_array($this->allowed_categories) && $this->allowed_categories !== []) {
+            $normalized = array_values(array_unique(array_map(
+                fn (mixed $cat): string => strtolower(trim((string) $cat)),
+                $this->allowed_categories,
+            )));
+
+            return $normalized === ['asn'];
+        }
+
+        return false;
+    }
+
+    public function supportsStudentCoaching(): bool
+    {
+        return $this->requiresGoInspection();
+    }
+
     /**
      * @param  Builder<Gedung>  $query
      * @return Builder<Gedung>

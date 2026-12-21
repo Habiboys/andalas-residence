@@ -89,8 +89,10 @@ class PlaceResidenceRegistration
             throw ValidationException::withMessages(['kamar_id' => 'Kamar sudah penuh.']);
         }
         $isFullRoomBasis = in_array($registration->billing_basis, ['room', 'group'], true);
-        if ($isFullRoomBasis && ! $registration->room_contract_id && ($occupancy > 0 || app(RoomReservations::class)->count($room, $registration->id) > 0)) {
-            throw ValidationException::withMessages(['kamar_id' => 'Sewa per kamar membutuhkan seluruh kamar yang kosong.']);
+        $isTemporaryExclusive = in_array($registration->stay_kind, ['non_student', 'summer_course'], true);
+        $isExclusiveRoom = $isFullRoomBasis || $isTemporaryExclusive;
+        if ($isExclusiveRoom && ! $registration->room_contract_id && ($occupancy > 0 || app(RoomReservations::class)->count($room, $registration->id) > 0)) {
+            throw ValidationException::withMessages(['kamar_id' => 'Sewa kamar eksklusif membutuhkan seluruh kamar yang kosong.']);
         }
 
         $placement = PenempatanKamar::query()->create([
@@ -102,7 +104,7 @@ class PlaceResidenceRegistration
             'diproses_oleh' => $officerId,
         ]);
 
-        $room->update(['status' => $isFullRoomBasis || $occupancy + 1 >= $room->kapasitas ? 'penuh' : 'terisi_sebagian']);
+        $room->update(['status' => $isExclusiveRoom || $occupancy + 1 >= $room->kapasitas ? 'penuh' : 'terisi_sebagian']);
         $registration->studentProfile()->update(['periode_id' => $registration->periode_id]);
 
         return $placement;
