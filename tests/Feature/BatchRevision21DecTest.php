@@ -652,3 +652,35 @@ test('fasilitator and admin can adjust resident tariff scheme or cancel stay aft
         ->and($invoice->fresh()->status)->toBe(TagihanStatus::Batal)
         ->and((float) $refund->fresh()->amount)->toBe(5000000.0);
 });
+
+test('housing profile and settings profile return clean validation error when NIK already belongs to another account', function () {
+    rev21Fixture();
+    $prodiId = workflowTestProgram();
+    [, $existingProfile] = rev21Student('Pemilik NIK', '2611520070', 'perempuan', 2026);
+    withHousingIdentity($existingProfile);
+    $existingProfile->update(['nik' => '1231231231231231', 'prodi_id' => $prodiId]);
+
+    [$secondUser] = rev21Student('Akun Kedua', '2611520071', 'perempuan', 2026);
+
+    $this->actingAs($secondUser)
+        ->post(route('residence.housing-profile'), [
+            'nama' => 'Akun Kedua',
+            'gender' => 'perempuan',
+            'agama' => 'islam',
+            'prodi_id' => $prodiId,
+            'no_hp' => '081234567890',
+            'no_hp_orang_tua' => '081234567891',
+            'nik' => '1231231231231231',
+            'city_id' => $existingProfile->city_id,
+            'alamat' => 'Jl. Pengujian No. 2',
+        ])
+        ->assertSessionHasErrors('nik');
+
+    $this->actingAs($secondUser)
+        ->patch(route('profile.update'), [
+            'nama' => 'Akun Kedua',
+            'email' => $secondUser->email,
+            'nik' => '1231231231231231',
+        ])
+        ->assertSessionHasErrors('nik');
+});

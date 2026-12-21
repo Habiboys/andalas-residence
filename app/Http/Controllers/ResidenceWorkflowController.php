@@ -350,6 +350,10 @@ class ResidenceWorkflowController extends Controller
             FILTER_VALIDATE_BOOLEAN,
         );
 
+        if ($request->filled('nik')) {
+            $request->merge(['nik' => trim((string) $request->input('nik'))]);
+        }
+
         $data = $request->validate([
             'nim_nip' => $needsNim ? ['nullable', 'string', 'max:50', Rule::unique('users', 'nim_nip')->ignore($user->id)] : ['nullable', 'string', 'max:50'],
             'gender' => ['required', 'in:laki_laki,perempuan'],
@@ -375,9 +379,12 @@ class ResidenceWorkflowController extends Controller
             ],
             ...($housing ? [
                 'nama' => ['required', 'string', 'max:255'],
-                'nik' => $isInterOrPostgrad
-                    ? ['required', 'string', 'min:5', 'max:50']
-                    : ['required', 'digits:16'],
+                'nik' => [
+                    ...($isInterOrPostgrad
+                        ? ['required', 'string', 'min:5', 'max:50']
+                        : ['required', 'digits:16']),
+                    Rule::unique('mahasiswa_profil', 'nik')->ignore($existingProfile->id),
+                ],
                 'city_id' => $isInternational
                     ? ['nullable', 'uuid', 'exists:cities,id']
                     : ['required', 'uuid', 'exists:cities,id'],
@@ -389,6 +396,10 @@ class ResidenceWorkflowController extends Controller
                     : ['nullable', 'string', 'max:120'],
                 'alamat' => ['required', 'string', 'max:500'],
             ] : []),
+        ], [
+            'nik.unique' => 'NIK / Nomor Paspor ini sudah terdaftar pada akun lain. Periksa kembali nomor identitas Anda.',
+            'email_pribadi.unique' => 'Email pribadi ini sudah terdaftar pada akun lain.',
+            'nim_nip.unique' => 'NIM / NIP ini sudah terdaftar pada akun lain.',
         ]);
         DB::transaction(function () use ($request, $data, $isSso, $needsNim, $isAsn, $isExternalCampus, $isInternational): void {
             $user = $request->user();

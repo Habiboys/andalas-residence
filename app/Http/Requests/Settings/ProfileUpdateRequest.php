@@ -32,6 +32,9 @@ class ProfileUpdateRequest extends FormRequest
                 $this->offsetUnset('nim_nip');
             }
         }
+        if ($this->filled('nik')) {
+            $this->merge(['nik' => trim((string) $this->input('nik'))]);
+        }
     }
 
     /**
@@ -71,9 +74,12 @@ class ProfileUpdateRequest extends FormRequest
                 Rule::unique('mahasiswa_profil', 'email_pribadi')->ignore($student?->id),
                 Rule::unique('users', 'email')->ignore($user->id),
             ],
-            'nik' => $isInterOrPostgrad
-                ? ['nullable', 'string', 'min:5', 'max:50']
-                : ['nullable', 'digits:16'],
+            'nik' => [
+                ...($isInterOrPostgrad
+                    ? ['nullable', 'string', 'min:5', 'max:50']
+                    : ['nullable', 'digits:16']),
+                Rule::unique('mahasiswa_profil', 'nik')->ignore($student?->id),
+            ],
             'prodi_id' => ['nullable', 'uuid', 'exists:prodi,id'],
             'is_external_campus' => ['sometimes', 'boolean'],
             'is_international' => ['sometimes', 'boolean'],
@@ -85,6 +91,16 @@ class ProfileUpdateRequest extends FormRequest
             'origin_country' => ['nullable', 'string', 'max:100'],
             'origin_city' => ['nullable', 'string', 'max:120'],
             'alamat' => ['nullable', 'string', 'max:500'],
+        ];
+    }
+
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return [
+            'nik.unique' => 'NIK / Nomor Paspor ini sudah terdaftar pada akun lain. Periksa kembali nomor identitas Anda.',
+            'email_pribadi.unique' => 'Email pribadi ini sudah terdaftar pada akun lain.',
+            'nim_nip.unique' => 'NIM / NIP ini sudah terdaftar pada akun lain.',
         ];
     }
 }
