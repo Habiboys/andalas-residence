@@ -6,6 +6,7 @@ import PasswordInput from '@/components/password-input';
 import UserProfileDetails, {
     type ProfileSummary,
 } from '../../components/UserProfileDetails';
+import { PhoneInput } from '../../components/PhoneInput';
 import { useMemo, useState } from 'react';
 import { Link, useForm, router } from '@inertiajs/react';
 import {
@@ -854,21 +855,29 @@ export default function DataMahasiswa({
                             </p>
                         )}
                     </FormField>
+                    <FormField label="No. HP / WhatsApp">
+                        <PhoneInput
+                            aria-label="No. HP / WhatsApp"
+                            value={data.no_hp}
+                            onChange={(val) => setData('no_hp', val)}
+                            placeholder="81234567890"
+                        />
+                        {errors.no_hp && (
+                            <p className="text-error mt-1 text-sm">
+                                {errors.no_hp}
+                            </p>
+                        )}
+                    </FormField>
                     {!isNonAcademicCategory && (
                         <>
                             <FormField label="No. HP / WA Orang Tua / Wali">
-                                <input
-                                    type="tel"
-                                    maxLength={20}
-                                    className={inputClass}
+                                <PhoneInput
+                                    aria-label="No. HP / WA Orang Tua / Wali"
                                     value={data.no_hp_orang_tua}
-                                    onChange={(e) =>
-                                        setData(
-                                            'no_hp_orang_tua',
-                                            e.target.value,
-                                        )
+                                    onChange={(val) =>
+                                        setData('no_hp_orang_tua', val)
                                     }
-                                    placeholder="Contoh: 081234567890"
+                                    placeholder="81234567890"
                                 />
                                 {errors.no_hp_orang_tua && (
                                     <p className="text-error mt-1 text-sm">

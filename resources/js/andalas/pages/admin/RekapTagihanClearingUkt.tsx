@@ -21,6 +21,7 @@ import {
     inputClass,
 } from '../../components/ui';
 import { formatRupiah } from '../../lib/format';
+import { toWhatsappDigits } from '../../components/PhoneInput';
 
 type InvoiceSummary = {
     id: string;
@@ -68,15 +69,10 @@ type RecapStats = {
 };
 
 function whatsappLink(phone?: string | null, row?: RecapRow): string | null {
-    const digits = (phone ?? '').replace(/\D/g, '');
-    if (!digits) {
+    const normalized = toWhatsappDigits(phone);
+    if (!normalized) {
         return null;
     }
-    const normalized = digits.startsWith('0')
-        ? `62${digits.slice(1)}`
-        : digits.startsWith('62')
-          ? digits
-          : `62${digits}`;
     const text = row
         ? `Halo ${row.nama} (${row.nim_nip}), kami dari Bagian Keuangan Andalas Residence UNAND menginformasikan masih terdapat sisa tagihan asrama sebesar ${formatRupiah(row.sisa_tunggakan)} untuk keperluan clearing UKT. Mohon segera menyelesaikan pembayaran atau menghubungi pengelola.`
         : '';

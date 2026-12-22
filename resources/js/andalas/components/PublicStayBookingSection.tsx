@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useMemo } from 'react';
 import { formatRupiah } from '../lib/format';
+import { PhoneInput } from './PhoneInput';
 import { PublicStayRoomPicker } from './PublicStayRoomPicker';
 import { FormField, inputClass, selectClass } from './ui';
 
@@ -431,16 +432,13 @@ export function PublicStayBookingSection({
                                     label="Nomor WhatsApp / HP"
                                     error={form.errors.no_hp}
                                 >
-                                    <input
+                                    <PhoneInput
                                         required
-                                        className={inputClass}
-                                        placeholder="Contoh: 081234567890"
+                                        aria-label="Nomor WhatsApp / HP"
+                                        placeholder="81234567890"
                                         value={form.data.no_hp}
-                                        onChange={(e) =>
-                                            form.setData(
-                                                'no_hp',
-                                                e.target.value,
-                                            )
+                                        onChange={(val) =>
+                                            form.setData('no_hp', val)
                                         }
                                     />
                                 </FormField>

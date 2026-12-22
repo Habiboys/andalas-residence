@@ -13,6 +13,7 @@ import {
     AuthSubmitButton,
     authInputClass,
 } from '@/andalas/components/AndalasAuthShell';
+import { PhoneInput } from '@/andalas/components/PhoneInput';
 
 type RegisterProps = AcademicOptions & {
     initialCategory?: string;
@@ -417,11 +418,14 @@ export default function Register({
                             : 'Gunakan email berdomain @unand.ac.id atau akun Google (@gmail.com).'}
                     </p>
                 </AuthField>
-                <AuthField label="Nomor telepon" error={form.errors.no_hp}>
-                    <input
-                        className={authInputClass}
+                <AuthField label="Nomor telepon / WhatsApp" error={form.errors.no_hp}>
+                    <PhoneInput
+                        id="register-no-hp"
+                        name="no_hp"
+                        aria-label="Nomor telepon"
+                        placeholder="81234567890"
                         value={form.data.no_hp}
-                        onChange={(e) => form.setData('no_hp', e.target.value)}
+                        onChange={(val) => form.setData('no_hp', val)}
                     />
                 </AuthField>
                 <AuthField label="Password" error={form.errors.password}>

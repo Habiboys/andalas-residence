@@ -22,6 +22,7 @@ import { useAuth } from '../../context/AppContext';
 import UserProfileDetails, {
     type ProfileSummary,
 } from '../../components/UserProfileDetails';
+import { PhoneInput } from '../../components/PhoneInput';
 
 type UserRow = {
     profile_summary?: ProfileSummary;
@@ -337,12 +338,11 @@ export default function AkunInternal({ users, roles, gedung = [] }: Props) {
                         )}
                     </FormField>
                     <FormField label="No. HP (opsional)">
-                        <input
-                            type="tel"
-                            className={inputClass}
+                        <PhoneInput
+                            aria-label="No. HP"
                             value={data.no_hp}
-                            onChange={(e) => setData('no_hp', e.target.value)}
-                            placeholder="Contoh: 081234567890"
+                            onChange={(val) => setData('no_hp', val)}
+                            placeholder="81234567890"
                         />
                         {errors.no_hp && (
                             <p className="text-error mt-1 text-sm">

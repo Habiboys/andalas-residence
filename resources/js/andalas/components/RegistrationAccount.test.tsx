@@ -21,6 +21,8 @@ it('creates an account without assuming the visitor is registering for a room', 
     expect(html).toContain('value="local_student"');
     expect(html).not.toContain('value="local_kipk"');
     expect(html).not.toContain('value="international_free_facility"');
+    expect(html).toContain('ID +62 — Indonesia');
+    expect(html).toContain('MY +60 — Malaysia');
 });
 
 it('shows pending NIM reminder without requiring NIM and supports passport + custom religion on DataHunian', () => {

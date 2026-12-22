@@ -141,6 +141,8 @@ it('switches rows into inline editable fields when editing is active and keeps r
     expect(html).toContain('Simpan perubahan');
     expect(html).toContain('Batal');
     expect(html).toContain('Nomor telepon');
+    expect(html).toContain('ID +62 — Indonesia');
+    expect(html).toContain('value="8131231234"');
     expect(html).toContain('Jenis kelamin');
     expect(html).toContain('Email pribadi');
     expect(html).toContain('NIK');

@@ -15,6 +15,7 @@ import {
     type PublicBookingRoom,
 } from './PublicStayBookingSection';
 import { PublicStayRoomPicker } from './PublicStayRoomPicker';
+import { PhoneInput } from './PhoneInput';
 import { FormField, inputClass, selectClass } from './ui';
 
 const UNIT_LABELS: Record<string, string> = {
@@ -338,13 +339,11 @@ export function OfficerPublicStayForm({
                             label="Nomor WhatsApp / HP (Opsional)"
                             error={form.errors.no_hp}
                         >
-                            <input
-                                className={inputClass}
-                                placeholder="Contoh: 081234567890"
+                            <PhoneInput
+                                aria-label="Nomor WhatsApp / HP"
+                                placeholder="81234567890"
                                 value={form.data.no_hp}
-                                onChange={(e) =>
-                                    form.setData('no_hp', e.target.value)
-                                }
+                                onChange={(val) => form.setData('no_hp', val)}
                             />
                         </FormField>
                         <FormField

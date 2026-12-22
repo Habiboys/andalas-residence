@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
 import type { AcademicOptions } from '@/andalas/components/AcademicFields';
 import SettingsNav from '@/andalas/components/SettingsNav';
+import { PhoneInput } from '@/andalas/components/PhoneInput';
 import { Card } from '@/andalas/components/ui';
 import UserProfileDetails, {
     type ProfileSummary,
@@ -468,18 +469,16 @@ export default function Profile({
                                     htmlFor="no_hp"
                                     error={form.errors.no_hp}
                                 >
-                                    <input
+                                    <PhoneInput
                                         id="no_hp"
                                         name="no_hp"
-                                        className="input input-bordered w-full max-w-md"
+                                        className="max-w-md"
+                                        aria-label="Nomor telepon"
                                         value={form.data.no_hp}
-                                        onChange={(e) =>
-                                            form.setData(
-                                                'no_hp',
-                                                e.target.value,
-                                            )
+                                        onChange={(val) =>
+                                            form.setData('no_hp', val)
                                         }
-                                        placeholder="Contoh: 081234567890"
+                                        placeholder="81234567890"
                                     />
                                 </ProfileFieldRow>
 
@@ -490,22 +489,21 @@ export default function Profile({
                                             htmlFor="no_hp_orang_tua"
                                             error={form.errors.no_hp_orang_tua}
                                         >
-                                            <input
+                                            <PhoneInput
                                                 id="no_hp_orang_tua"
                                                 name="no_hp_orang_tua"
-                                                type="tel"
-                                                maxLength={20}
-                                                className="input input-bordered w-full max-w-md"
+                                                className="max-w-md"
+                                                aria-label="No. HP / WA Orang Tua / Wali"
                                                 value={
                                                     form.data.no_hp_orang_tua
                                                 }
-                                                onChange={(e) =>
+                                                onChange={(val) =>
                                                     form.setData(
                                                         'no_hp_orang_tua',
-                                                        e.target.value,
+                                                        val,
                                                     )
                                                 }
-                                                placeholder="Contoh: 081234567890"
+                                                placeholder="81234567890"
                                             />
                                         </ProfileFieldRow>
                                     )}

@@ -1,5 +1,6 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { useState } from 'react';
+import { PhoneInput } from '@/andalas/components/PhoneInput';
 
 type Option = { id: string; name: string };
 type Program = Option & {
@@ -427,36 +428,44 @@ export default function DataHunian({
                                 />
                             </label>
 
-                            <label className="block space-y-1.5 text-sm font-medium">
-                                <span>Nomor telepon / WA aktif</span>
-                                <input
-                                    className={control}
-                                    type="tel"
-                                    maxLength={20}
-                                    placeholder="Contoh: 081234567890"
+                            <div className="space-y-1.5 text-sm font-medium">
+                                <label
+                                    htmlFor="housing-no-hp"
+                                    className="block"
+                                >
+                                    Nomor telepon / WA aktif
+                                </label>
+                                <PhoneInput
+                                    id="housing-no-hp"
+                                    name="no_hp"
+                                    aria-label="Nomor telepon / WA aktif"
+                                    placeholder="81234567890"
                                     value={form.data.no_hp}
-                                    onChange={(e) =>
-                                        form.setData('no_hp', e.target.value)
+                                    onChange={(val) =>
+                                        form.setData('no_hp', val)
                                     }
                                 />
-                            </label>
+                            </div>
 
                             {!isAsn && (
-                                <label className="block space-y-1.5 text-sm font-medium sm:col-span-2">
-                                    <span>
+                                <div className="space-y-1.5 text-sm font-medium sm:col-span-2">
+                                    <label
+                                        htmlFor="housing-no-hp-orang-tua"
+                                        className="block"
+                                    >
                                         Nomor HP / WA Orang Tua atau Wali
-                                    </span>
-                                    <input
+                                    </label>
+                                    <PhoneInput
+                                        id="housing-no-hp-orang-tua"
+                                        name="no_hp_orang_tua"
                                         required
-                                        className={control}
-                                        type="tel"
-                                        maxLength={20}
-                                        placeholder="Contoh: 081234567890"
+                                        aria-label="Nomor HP / WA Orang Tua atau Wali"
+                                        placeholder="81234567890"
                                         value={form.data.no_hp_orang_tua}
-                                        onChange={(e) =>
+                                        onChange={(val) =>
                                             form.setData(
                                                 'no_hp_orang_tua',
-                                                e.target.value,
+                                                val,
                                             )
                                         }
                                     />
@@ -465,7 +474,7 @@ export default function DataHunian({
                                         koordinasi pengelola/fasilitator asrama
                                         dengan orang tua atau wali mahasiswa.
                                     </span>
-                                </label>
+                                </div>
                             )}
 
                             <label className="block space-y-1.5 text-sm font-medium">
