@@ -4,10 +4,12 @@ use App\Enums\ClientProfileCategory;
 use App\Enums\LaporanKerusakanStatus;
 use App\Enums\TagihanStatus;
 use App\Models\Aset;
+use App\Models\AttendanceSession;
 use App\Models\DamageReportItem;
 use App\Models\FasilitatorWilayah;
 use App\Models\Gedung;
 use App\Models\Kamar;
+use App\Models\Kegiatan;
 use App\Models\Lantai;
 use App\Models\LaporanKerusakan;
 use App\Models\MahasiswaProfil;
@@ -508,7 +510,33 @@ test('attendance recap spreadsheet saves batch Muslim and Non-Muslim edits and r
         $prof->update(['status_huni' => 'aktif']);
     }
 
-    // Save batch Muslim edits (H, S, P)
+    foreach (['2026-12-10', '2026-12-11', '2026-12-12'] as $sessionDate) {
+        $opensLocal = Carbon::parse($sessionDate.' 05:00:00', config('residence.timezone'));
+        $kegiatan = Kegiatan::create([
+            'judul' => 'Shalat Subuh',
+            'lokasi' => $fx['building']->nama_gedung,
+            'tanggal_mulai' => $opensLocal,
+            'tanggal_selesai' => $opensLocal->copy()->addMinutes(30),
+            'dibuat_oleh' => $fx['fasilitator']->id,
+            'gedung_id' => $fx['building']->id,
+        ]);
+        $token = Str::random(32);
+        AttendanceSession::create([
+            'kegiatan_id' => $kegiatan->id,
+            'facilitator_id' => $fx['fasilitator']->id,
+            'qr_token' => $token,
+            'qr_token_hash' => hash('sha256', $token),
+            'opens_at' => $opensLocal->copy()->utc(),
+            'expires_at' => $opensLocal->copy()->addMinutes(30)->utc(),
+            'closed_at' => $opensLocal->copy()->addMinutes(30)->utc(),
+            'anchor_latitude' => -0.9145,
+            'anchor_longitude' => 100.4662,
+            'radius_meters' => 100,
+            'maximum_accuracy_meters' => 100,
+        ]);
+    }
+
+    // Save batch Muslim edits (H, S, P) on existing session dates
     $this->actingAs($fx['fasilitator'])
         ->postJson(route('andalas.absensi.rekap.spreadsheet'), [
             'gedung_id' => $fx['building']->id,

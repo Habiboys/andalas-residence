@@ -623,17 +623,28 @@ class ResidencePolicyService
     public function validateRoom(ResidencePolicy $policy, Kamar $room, MahasiswaProfil $student): void
     {
         $building = $room->lantai->gedung;
+        if (! RoomEligibility::allowsRoomTypeForCategory($policy->category, $room->tipe_kamar)) {
+            throw ValidationException::withMessages(['kamar_id' => 'Tipe kamar Umum tidak tersedia untuk pendaftaran mahasiswa.']);
+        }
         if (! in_array($room->lantai->gedung_id, $policy->settings['building_ids'], true)
             || ! in_array(RoomEligibility::buildingGender($building), ['campur', $student->user->gender], true)
             || ! RoomEligibility::allowsRoomGender($building, $room->tipe_kamar, $student->user->gender)
             || ! RoomEligibility::allowsCanonicalBuilding($policy->category, $building, $student->user->gender)) {
             throw ValidationException::withMessages(['kamar_id' => 'Gedung atau tipe kamar tidak sesuai kebijakan kategori dan jenis kelamin.']);
         }
+        $lifecycle = app(ResidenceLifecycle::class);
+        $isFreshmanUndergraduate = ($lifecycle->isMaba($student, $policy->periode) || $lifecycle->isBinaan($student))
+            && ! in_array($student->prodi?->jenjang, ['S2', 'S3'], true);
+        if (RoomEligibility::isStudentCategory($policy->category)
+            && RoomEligibility::isNakesBuilding($building)
+            && $isFreshmanUndergraduate) {
+            throw ValidationException::withMessages(['kamar_id' => 'Rusun Nakes hanya diperuntukkan bagi mahasiswa semester 3 ke atas (bukan mahasiswa baru).']);
+        }
         if ($policy->category === 'local_non_kipk'
             && is_array($building->allowed_categories)
             && ! in_array('local_non_kipk', $building->allowed_categories, true)
             && in_array('student', $building->allowed_categories, true)
-            && app(ResidenceLifecycle::class)->isBinaan($student)) {
+            && $lifecycle->isBinaan($student)) {
             throw ValidationException::withMessages(['kamar_id' => 'Gedung ini hanya tersedia untuk mahasiswa non-Maba (S1 senior) atau penyewa umum.']);
         }
     }
@@ -731,17 +742,26 @@ class ResidencePolicyService
             ->get()
             ->filter(function (Kamar $room) use ($student, $policy, $currentRoomId, $fallbackRateFacilities): bool {
                 $building = $room->lantai->gedung;
-                if (! in_array(RoomEligibility::buildingGender($building), ['campur', $student->user->gender], true)
+                if (! RoomEligibility::allowsRoomTypeForCategory($policy->category, $room->tipe_kamar)
+                    || ! in_array(RoomEligibility::buildingGender($building), ['campur', $student->user->gender], true)
                     || ! RoomEligibility::allowsRoomGender($building, $room->tipe_kamar, $student->user->gender)
                     || ! RoomEligibility::allowsCanonicalBuilding($policy->category, $building, $student->user->gender)
                     || ! RoomEligibility::allowsType($building, $room->tipe_kamar, $room->kapasitas)) {
+                    return false;
+                }
+                $lifecycle = app(ResidenceLifecycle::class);
+                $isFreshmanUndergraduate = ($lifecycle->isMaba($student, $policy->periode) || $lifecycle->isBinaan($student))
+                    && ! in_array($student->prodi?->jenjang, ['S2', 'S3'], true);
+                if (RoomEligibility::isStudentCategory($policy->category)
+                    && RoomEligibility::isNakesBuilding($building)
+                    && $isFreshmanUndergraduate) {
                     return false;
                 }
                 if ($policy->category === 'local_non_kipk'
                     && is_array($building->allowed_categories)
                     && ! in_array('local_non_kipk', $building->allowed_categories, true)
                     && in_array('student', $building->allowed_categories, true)
-                    && app(ResidenceLifecycle::class)->isBinaan($student)) {
+                    && $lifecycle->isBinaan($student)) {
                     return false;
                 }
                 $occupied = $room->penempatanKamar()

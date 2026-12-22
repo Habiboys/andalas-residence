@@ -9,14 +9,18 @@ use App\Jobs\GenerateBillingDocument;
 use App\Models\CheckoutRequest;
 use App\Models\Gedung;
 use App\Models\Kamar;
+use App\Models\MahasiswaProfil;
 use App\Models\PendingRoomPlacement;
 use App\Models\PenempatanKamar;
 use App\Models\Periode;
 use App\Models\ResidenceCashRefund;
+use App\Models\ResidenceRate;
 use App\Models\ResidenceRegistration;
+use App\Models\Tagihan;
 use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\ResidenceBuildingAccess;
+use App\Services\ResidenceLifecycle;
 use App\Services\ResidencePolicyService;
 use App\Services\ResidenceWorkflow;
 use App\Services\RoomEligibility;
@@ -329,6 +333,7 @@ class PendingRoomPlacementController extends Controller
             'target_kamar_id' => ['required', 'uuid', 'exists:kamar,id'],
             'reason' => ['nullable', 'string', 'max:1000'],
             'old_room_condition' => ['nullable', 'in:ready,damaged'],
+            'custom_total' => ['nullable', 'numeric', 'min:0', 'max:500000000'],
         ], [
             'placement_id.required' => 'Pilih penghuni yang akan dipindahkan.',
             'target_kamar_id.required' => 'Pilih kamar tujuan pemindahan.',
@@ -338,8 +343,10 @@ class PendingRoomPlacementController extends Controller
             ? trim((string) $validated['reason'])
             : 'Pemindahan kamar oleh petugas gedung.';
         $oldRoomCondition = (string) ($validated['old_room_condition'] ?? 'ready');
+        $hasCustomTotal = $request->filled('custom_total');
+        $customTotal = $hasCustomTotal ? round((float) $validated['custom_total'], 2) : null;
 
-        $result = DB::transaction(function () use ($user, $validated, $reason, $oldRoomCondition): array {
+        $result = DB::transaction(function () use ($user, $validated, $reason, $oldRoomCondition, $hasCustomTotal, $customTotal): array {
             $placement = PenempatanKamar::query()
                 ->with(['kamar.lantai.gedung', 'mahasiswa.user', 'registration.policy', 'registration.tagihan.items', 'registration.roomContract'])
                 ->where('id', $validated['placement_id'])
@@ -362,9 +369,9 @@ class PendingRoomPlacementController extends Controller
                 ]);
             }
 
+            // Fasilitator gedung asal diperbolehkan memindahkan penghuni ke kamar lain di gedung sendiri maupun lintas gedung yang kompatibel.
             if ($user->hasRole('fasilitator') && ! $user->hasRole('superadmin')) {
                 abort_unless(ResidenceBuildingAccess::allows($user, $fromRoom->lantai->gedung_id), 403);
-                abort_unless(ResidenceBuildingAccess::allows($user, $toRoom->lantai->gedung_id), 403);
             }
 
             Gedung::whereIn('id', array_unique([$fromRoom->lantai->gedung_id, $toRoom->lantai->gedung_id]))
@@ -398,16 +405,26 @@ class PendingRoomPlacementController extends Controller
                 ]);
             }
 
-            if (! RoomEligibility::allowsRoomGender($toRoom->lantai->gedung, $toRoom->tipe_kamar, $residentUser->gender)) {
-                $roomGender = RoomEligibility::roomGender($toRoom->lantai->gedung, $toRoom->tipe_kamar);
-                $roomGenderLabel = $roomGender === 'laki_laki' ? 'Laki-laki (Putra)' : 'Perempuan (Putri)';
-
+            $targetBuilding = $toRoom->lantai->gedung;
+            $residentIsAsn = $residentUser->client_profile_category === ClientProfileCategory::Asn;
+            if ($residentIsAsn !== $targetBuilding->isAsnBuilding()) {
                 throw ValidationException::withMessages([
-                    'target_kamar_id' => "Jenis kelamin {$residentUser->nama} tidak sesuai dengan peruntukan {$toRoom->lantai->gedung->nama_gedung} · Kamar {$toRoom->nomor_kamar} ({$roomGenderLabel}).",
+                    'target_kamar_id' => $residentIsAsn
+                        ? "Penghuni ASN / Dosen hanya dapat dipindahkan ke gedung Rusun ASN ({$targetBuilding->nama_gedung} bukan Rusun ASN)."
+                        : "Penghuni non-ASN tidak dapat dipindahkan ke gedung Rusun ASN ({$targetBuilding->nama_gedung}).",
                 ]);
             }
 
-            if (! RoomEligibility::allowsType($toRoom->lantai->gedung, $toRoom->tipe_kamar, $toRoom->kapasitas)) {
+            if (! RoomEligibility::allowsRoomGender($targetBuilding, $toRoom->tipe_kamar, $residentUser->gender)) {
+                $roomGender = RoomEligibility::roomGender($targetBuilding, $toRoom->tipe_kamar);
+                $roomGenderLabel = $roomGender === 'laki_laki' ? 'Laki-laki (Putra)' : 'Perempuan (Putri)';
+
+                throw ValidationException::withMessages([
+                    'target_kamar_id' => "Jenis kelamin {$residentUser->nama} tidak sesuai dengan peruntukan {$targetBuilding->nama_gedung} · Kamar {$toRoom->nomor_kamar} ({$roomGenderLabel}).",
+                ]);
+            }
+
+            if (! RoomEligibility::allowsType($targetBuilding, $toRoom->tipe_kamar, $toRoom->kapasitas)) {
                 throw ValidationException::withMessages([
                     'target_kamar_id' => 'Tipe atau kapasitas kamar tujuan tidak aktif pada gedung ini.',
                 ]);
@@ -423,6 +440,22 @@ class PendingRoomPlacementController extends Controller
                     ->latest()
                     ->first();
 
+            $stayKind = $registration?->stay_kind ?? 'regular';
+            $isRegularStudent = $stayKind === 'regular' && ! $residentIsAsn && $residentUser->client_profile_category !== ClientProfileCategory::NonStudent;
+            if ($isRegularStudent && in_array(strtolower(trim((string) $toRoom->tipe_kamar)), ['umum', 'umum_vip'], true)) {
+                throw ValidationException::withMessages([
+                    'target_kamar_id' => 'Tipe kamar Umum / Umum VIP hanya diperuntukkan bagi penyewa umum, bukan penghuni mahasiswa.',
+                ]);
+            }
+
+            $isNakesBuilding = strtoupper(trim((string) $targetBuilding->kode_gedung)) === 'NAKES'
+                || stripos((string) $targetBuilding->nama_gedung, 'nakes') !== false;
+            if ($isRegularStudent && $isNakesBuilding && app(ResidenceLifecycle::class)->isMaba($studentProfile)) {
+                throw ValidationException::withMessages([
+                    'target_kamar_id' => 'Rusun Nakes hanya diperuntukkan bagi mahasiswa semester 3 ke atas (non-Maba).',
+                ]);
+            }
+
             $activeTarget = PenempatanKamar::query()
                 ->where('kamar_id', $toRoom->id)
                 ->where('status', 'aktif')
@@ -437,7 +470,7 @@ class PendingRoomPlacementController extends Controller
 
             $billingBasis = $registration?->billing_basis ?? 'person';
             $isExclusiveStay = in_array($billingBasis, ['room', 'group'], true)
-                || in_array($registration?->stay_kind, ['non_student', 'summer_course'], true);
+                || in_array($stayKind, ['non_student', 'summer_course'], true);
 
             if ($billingBasis === 'group' && $registration?->roomContract !== null && count($registration->roomContract->members ?? []) > 1) {
                 throw ValidationException::withMessages([
@@ -457,96 +490,129 @@ class PendingRoomPlacementController extends Controller
                 ]);
             }
 
-            if ($registration !== null && $registration->workflow_version === 2 && $registration->policy !== null) {
-                app(ResidencePolicyService::class)->validateRoom($registration->policy, $toRoom, $studentProfile);
-            } elseif (! RoomEligibility::allows($toRoom->lantai->gedung, $residentUser)) {
-                throw ValidationException::withMessages([
-                    'target_kamar_id' => "Kategori penghuni {$residentUser->nama} tidak diperbolehkan pada gedung {$toRoom->lantai->gedung->nama_gedung}.",
-                ]);
-            }
+            $invoice = ($registration?->tagihan !== null && $registration->tagihan->status !== TagihanStatus::Batal)
+                ? $registration->tagihan()->lockForUpdate()->first()
+                : Tagihan::query()
+                    ->where('mahasiswa_id', $studentProfile->id)
+                    ->where('status', '!=', TagihanStatus::Batal)
+                    ->latest()
+                    ->lockForUpdate()
+                    ->first();
 
             $refundCreated = false;
-            if ($registration !== null && $registration->tagihan !== null && $registration->tagihan->status !== TagihanStatus::Batal) {
-                $invoice = $registration->tagihan()->lockForUpdate()->firstOrFail();
-                $policyService = app(ResidencePolicyService::class);
-                $newRate = $policyService->rate($registration, $toRoom);
-                $isFullRoomBasis = in_array($registration->billing_basis, ['room', 'group'], true);
-                $newUnitAmount = $isFullRoomBasis
-                    ? (! empty($newRate['room_amount']) && (float) $newRate['room_amount'] > 0
-                        ? (float) $newRate['room_amount']
-                        : (float) ($newRate['amount'] ?? 0) * max(1, (int) $toRoom->kapasitas))
-                    : (float) ($newRate['amount'] ?? 0);
+            $refundAmount = 0.0;
+            $additionalDue = 0.0;
 
-                if ($newUnitAmount <= 0) {
-                    throw ValidationException::withMessages([
-                        'target_kamar_id' => 'Tarif untuk tipe kamar tujuan belum ditetapkan pada satuan tarif penghuni ini.',
-                    ]);
+            if ($invoice !== null) {
+                $isFullRoomBasis = in_array($billingBasis, ['room', 'group'], true);
+                $rateUnit = $registration !== null
+                    ? ($registration->rate_unit === 'period' ? 'year' : ($registration->rate_unit ?: 'year'))
+                    : 'year';
+
+                if ($hasCustomTotal && $customTotal !== null) {
+                    $gross = $customTotal;
+                    $newUnitAmount = $customTotal;
+                } else {
+                    $newUnitAmount = $this->resolveMoveTargetUnitTariff(
+                        registration: $registration,
+                        studentProfile: $studentProfile,
+                        toRoom: $toRoom,
+                        rateUnit: $rateUnit,
+                        isFullRoomBasis: $isFullRoomBasis,
+                    );
+
+                    if ($newUnitAmount <= 0) {
+                        throw ValidationException::withMessages([
+                            'target_kamar_id' => 'Tarif untuk tipe kamar tujuan belum ditetapkan. Isi Nominal Tagihan Khusus atau atur Harga Gedung terlebih dahulu.',
+                        ]);
+                    }
+
+                    $quantity = $isFullRoomBasis ? 1.0 : max(1.0, (float) $invoice->items()->sum('kuantitas'));
+                    $gross = round($newUnitAmount * $quantity, 2);
                 }
 
-                $quantity = $isFullRoomBasis ? 1.0 : max(1.0, (float) $invoice->items()->sum('kuantitas'));
-                $gross = round($newUnitAmount * $quantity, 2);
                 if ($gross < (float) $invoice->sponsor_total) {
                     throw ValidationException::withMessages([
                         'target_kamar_id' => 'Tarif kamar tujuan berada di bawah komitmen sponsor. Sesuaikan melalui Pengelola terlebih dahulu.',
                     ]);
                 }
 
-                if ($isFullRoomBasis && $registration->roomContract !== null) {
+                if ($isFullRoomBasis && $registration?->roomContract !== null) {
                     $registration->roomContract->update([
                         'kamar_id' => $toRoom->id,
                         'total' => $newUnitAmount,
                     ]);
                 }
 
-                $newTarget = max(0.0, round($gross - (float) $invoice->sponsor_total, 2));
+                $newTarget = $hasCustomTotal ? $gross : max(0.0, round($gross - (float) $invoice->sponsor_total, 2));
                 $delta = round($newTarget - (float) $invoice->total, 2);
                 $amendmentId = (string) Str::uuid();
 
                 if ($delta !== 0.0) {
+                    $moveKindLabel = $delta > 0 ? 'Upgrade kamar' : 'Downgrade kamar';
                     $invoice->penyesuaian()->create([
                         'sumber' => 'manual',
-                        'deskripsi' => 'Mutasi kamar ('.$fromRoom->nomor_kamar.' → '.$toRoom->nomor_kamar.'): '.$reason,
+                        'deskripsi' => "{$moveKindLabel} ({$fromRoom->lantai->gedung->nama_gedung} {$fromRoom->nomor_kamar} → {$targetBuilding->nama_gedung} {$toRoom->nomor_kamar}): {$reason}",
                         'jumlah' => $delta,
                         'metadata' => ['amendment_id' => $amendmentId],
                     ]);
                 }
 
                 $paid = (float) $invoice->total_dibayar;
+                $remainingDue = max(0.0, round($newTarget - $paid, 2));
+                $additionalDue = $remainingDue;
+                $snapshot = is_array($invoice->residence_snapshot) ? $invoice->residence_snapshot : [];
+
                 $invoice->update([
                     'total' => $newTarget,
                     'total_penyesuaian' => (float) $invoice->penyesuaian()->sum('jumlah'),
-                    'amount_due_now' => max(0.0, round($newTarget - $paid, 2)),
+                    'amount_due_now' => $remainingDue,
                     'status' => $paid >= $newTarget
                         ? TagihanStatus::Lunas
                         : ($paid > 0 ? TagihanStatus::Sebagian : TagihanStatus::Terbit),
+                    'residence_snapshot' => [
+                        ...$snapshot,
+                        'building' => $targetBuilding->nama_gedung,
+                        'room' => $toRoom->nomor_kamar,
+                        'type' => $toRoom->tipe_kamar,
+                        'amount' => $newTarget,
+                    ],
                 ]);
 
                 if ($paid > $newTarget) {
-                    $overpaid = round($paid - $newTarget, 2);
+                    $refundAmount = round($paid - $newTarget, 2);
                     ResidenceCashRefund::updateOrCreate(
                         [
-                            'residence_registration_id' => $registration->id,
+                            'residence_registration_id' => $registration?->id,
                             'tagihan_id' => $invoice->id,
                             'status' => 'due',
                         ],
                         [
                             'amendment_id' => $amendmentId,
-                            'amount' => $overpaid,
-                            'notes' => "Kelebihan bayar akibat pindah kamar ({$fromRoom->nomor_kamar} → {$toRoom->nomor_kamar}): {$reason}",
+                            'amount' => $refundAmount,
+                            'recipient_name' => $residentUser->nama,
+                            'notes' => "Kelebihan bayar akibat pindah kamar ({$fromRoom->lantai->gedung->nama_gedung} {$fromRoom->nomor_kamar} → {$targetBuilding->nama_gedung} {$toRoom->nomor_kamar}): {$reason}",
                         ],
                     );
                     $refundCreated = true;
+                } else {
+                    ResidenceCashRefund::query()
+                        ->where('tagihan_id', $invoice->id)
+                        ->where('status', 'due')
+                        ->delete();
                 }
 
-                $invoice->dokumen()->delete();
-                GenerateBillingDocument::dispatch($invoice->id, 'invoice')->afterCommit();
+                if ($invoice->items()->exists()) {
+                    $invoice->dokumen()->delete();
+                    GenerateBillingDocument::dispatch($invoice->id, 'invoice')->afterCommit();
+                }
             }
 
             $placement->update([
                 'status' => 'berakhir',
                 'relocated_at' => now(),
                 'tanggal_selesai' => today(),
-                'catatan' => trim(($placement->catatan ? $placement->catatan.' · ' : '')."Dipindahkan ke Kamar {$toRoom->nomor_kamar}: {$reason}"),
+                'catatan' => trim(($placement->catatan ? $placement->catatan.' · ' : '')."Dipindahkan ke {$targetBuilding->nama_gedung} Kamar {$toRoom->nomor_kamar}: {$reason}"),
             ]);
 
             $newPlacement = PenempatanKamar::create([
@@ -557,7 +623,7 @@ class PendingRoomPlacementController extends Controller
                 'tanggal_selesai' => $placement->tanggal_selesai,
                 'status' => 'aktif',
                 'diproses_oleh' => $user->id,
-                'catatan' => "Pindahan dari Kamar {$fromRoom->nomor_kamar}: {$reason}",
+                'catatan' => "Pindahan dari {$fromRoom->lantai->gedung->nama_gedung} Kamar {$fromRoom->nomor_kamar}: {$reason}",
             ]);
 
             if ($registration !== null) {
@@ -592,41 +658,140 @@ class PendingRoomPlacementController extends Controller
             }
 
             AuditLogService::log($user, 'room_placement_moved', $newPlacement, [
+                'from_gedung' => $fromRoom->lantai->gedung->nama_gedung,
                 'from_kamar_id' => $fromRoom->id,
                 'from_kamar_nomor' => $fromRoom->nomor_kamar,
             ], [
+                'to_gedung' => $targetBuilding->nama_gedung,
                 'to_kamar_id' => $toRoom->id,
                 'to_kamar_nomor' => $toRoom->nomor_kamar,
                 'reason' => $reason,
                 'refund_created' => $refundCreated,
+                'refund_amount' => $refundAmount,
+                'additional_due' => $additionalDue,
             ]);
 
             if ($registration !== null) {
                 app(ResidenceWorkflow::class)->evaluate($registration->fresh());
-                app(ResidenceWorkflow::class)->notify(
-                    $registration->fresh(),
-                    'Pemindahan kamar selesai',
-                    "Kamar Anda dipindahkan dari {$fromRoom->lantai->gedung->nama_gedung} / {$fromRoom->nomor_kamar} ke {$toRoom->lantai->gedung->nama_gedung} / {$toRoom->nomor_kamar}.",
-                );
+                $notifText = "Kamar Anda dipindahkan dari {$fromRoom->lantai->gedung->nama_gedung} / {$fromRoom->nomor_kamar} ke {$targetBuilding->nama_gedung} / {$toRoom->nomor_kamar}.";
+                if ($refundCreated && $refundAmount > 0) {
+                    $notifText .= ' Kelebihan bayar Rp '.number_format($refundAmount, 0, ',', '.').' tercatat untuk pengembalian dana (Refund).';
+                } elseif ($additionalDue > 0) {
+                    $notifText .= ' Sisa penyesuaian tagihan yang perlu dilunasi sebesar Rp '.number_format($additionalDue, 0, ',', '.').'.';
+                }
+                app(ResidenceWorkflow::class)->notify($registration->fresh(), 'Pemindahan kamar selesai', $notifText);
             }
 
             return [
                 'resident_name' => $residentUser->nama,
+                'from_building' => $fromRoom->lantai->gedung->nama_gedung,
                 'from_room' => $fromRoom->nomor_kamar,
+                'to_building' => $targetBuilding->nama_gedung,
                 'to_room' => $toRoom->nomor_kamar,
+                'cross_building' => $fromRoom->lantai->gedung_id !== $targetBuilding->id,
                 'refund_created' => $refundCreated,
+                'refund_amount' => $refundAmount,
+                'additional_due' => $additionalDue,
             ];
         }, 3);
 
-        $message = "{$result['resident_name']} berhasil dipindahkan dari Kamar {$result['from_room']} ke Kamar {$result['to_room']}.";
-        if ($result['refund_created']) {
-            $message .= ' Kelebihan bayar otomatis dicatat pada daftar Pengembalian Dana (Refund).';
+        $message = $result['cross_building']
+            ? "{$result['resident_name']} berhasil dipindahkan lintas gedung dari {$result['from_building']} Kamar {$result['from_room']} ke {$result['to_building']} Kamar {$result['to_room']}."
+            : "{$result['resident_name']} berhasil dipindahkan dari Kamar {$result['from_room']} ke Kamar {$result['to_room']}.";
+        if ($result['refund_created'] && $result['refund_amount'] > 0) {
+            $message .= ' Kelebihan bayar Rp '.number_format($result['refund_amount'], 0, ',', '.').' otomatis dicatat pada daftar Pengembalian Dana (Refund).';
+        } elseif ($result['additional_due'] > 0) {
+            $message .= ' Sisa tagihan penyesuaian: Rp '.number_format($result['additional_due'], 0, ',', '.').'.';
         }
 
         return back()->with('toast', [
             'type' => 'success',
             'message' => $message,
         ]);
+    }
+
+    private function resolveMoveTargetUnitTariff(
+        ?ResidenceRegistration $registration,
+        MahasiswaProfil $studentProfile,
+        Kamar $toRoom,
+        string $rateUnit,
+        bool $isFullRoomBasis,
+    ): float {
+        if ($registration !== null && $registration->policy !== null) {
+            try {
+                $newRate = app(ResidencePolicyService::class)->rate($registration, $toRoom);
+                $amt = $isFullRoomBasis
+                    ? (! empty($newRate['room_amount']) && (float) $newRate['room_amount'] > 0
+                        ? (float) $newRate['room_amount']
+                        : (float) ($newRate['amount'] ?? 0) * max(1, (int) $toRoom->kapasitas))
+                    : (float) ($newRate['amount'] ?? 0);
+                if ($amt > 0) {
+                    return $amt;
+                }
+            } catch (ValidationException) {
+                // Cross-building move may target a building outside the original policy snapshot; fall back to master ResidenceRate.
+            }
+        }
+
+        $category = $registration?->policy?->category
+            ?? app(ResidencePolicyService::class)->category($studentProfile, $registration?->stay_kind ?? 'regular');
+
+        $rate = ResidenceRate::query()
+            ->where('gedung_id', $toRoom->lantai->gedung_id)
+            ->where('tipe_kamar', $toRoom->tipe_kamar)
+            ->where('unit', $rateUnit)
+            ->whereIn('category', [$category, ResidenceRate::DEFAULT_CATEGORY])
+            ->orderByRaw('CASE WHEN category = ? THEN 0 ELSE 1 END', [$category])
+            ->first();
+
+        $derivedHalf = false;
+        if ($rate === null && $rateUnit === 'semester') {
+            $rate = ResidenceRate::query()
+                ->where('gedung_id', $toRoom->lantai->gedung_id)
+                ->where('tipe_kamar', $toRoom->tipe_kamar)
+                ->where('unit', 'year')
+                ->whereIn('category', [$category, ResidenceRate::DEFAULT_CATEGORY])
+                ->orderByRaw('CASE WHEN category = ? THEN 0 ELSE 1 END', [$category])
+                ->first();
+            $derivedHalf = $rate !== null;
+        }
+
+        if ($rate === null && $rateUnit === 'day') {
+            $rate = ResidenceRate::query()
+                ->where('gedung_id', $toRoom->lantai->gedung_id)
+                ->where('tipe_kamar', 'umum')
+                ->where('unit', 'day')
+                ->whereIn('category', [$category, ResidenceRate::DEFAULT_CATEGORY])
+                ->orderByRaw('CASE WHEN category = ? THEN 0 ELSE 1 END', [$category])
+                ->first();
+        }
+
+        if ($rate !== null) {
+            $personAmt = ($rateUnit === 'day' && $category !== 'non_student' && (float) ($rate->student_amount ?? 0) > 0)
+                ? (float) $rate->student_amount
+                : (float) $rate->amount;
+            $roomAmt = (float) ($rate->room_amount ?? 0);
+            if ($derivedHalf) {
+                $personAmt = round($personAmt / 2);
+                $roomAmt = round($roomAmt / 2);
+            }
+
+            if ($isFullRoomBasis) {
+                return $roomAmt > 0 ? $roomAmt : ($personAmt * max(1, (int) $toRoom->kapasitas));
+            }
+
+            return $personAmt;
+        }
+
+        if (in_array($rateUnit, ['year', 'semester'], true) && (float) $toRoom->tarif_per_periode > 0) {
+            $base = $rateUnit === 'semester'
+                ? round((float) $toRoom->tarif_per_periode / 2)
+                : (float) $toRoom->tarif_per_periode;
+
+            return $isFullRoomBasis ? ($base * max(1, (int) $toRoom->kapasitas)) : $base;
+        }
+
+        return 0.0;
     }
 
     private function findMatchedUser(string $normalized): ?User

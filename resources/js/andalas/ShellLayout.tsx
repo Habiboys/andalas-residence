@@ -206,9 +206,11 @@ function ShellInner({
     const nav = (slug: string) => {
         if (slug === 'kelola-kamar') {
             router.visit(
-                role === 'admin_aset'
-                    ? '/admin_aset/kelola-kamar'
-                    : '/admin/kelola-kamar',
+                role === 'fasilitator'
+                    ? fasilitatorRoutes.kelolaKamar.url()
+                    : role === 'admin_aset'
+                      ? adminAsetRoutes.kelolaKamar.url()
+                      : adminRoutes.kelolaKamar.url(),
             );
             return;
         }

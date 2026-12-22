@@ -84,6 +84,7 @@ const FASILITATOR_PAGES: Record<string, string> = {
     'kelola-aset': 'Aset per Kamar',
     'jadwal-kegiatan': 'Kegiatan & Absensi',
     dashboard: 'Dashboard',
+    'kelola-kamar': 'Kelola Kamar',
     'pemetaan-kamar': 'Monitoring Kamar',
     'monitoring-kamar': 'Monitoring Kamar',
     'checkout-approval': 'Finalisasi Check-out',
@@ -183,6 +184,9 @@ export function pageTitle(
         if (slug === 'layanan') return 'Pilih Layanan Rusun ASN';
     }
     if (role === 'fasilitator' && options.isAsnBuilding) {
+        if (slug === 'kelola-kamar') {
+            return 'Kelola Unit';
+        }
         if (slug === 'pemetaan-kamar' || slug === 'monitoring-kamar') {
             return 'Monitoring Unit';
         }

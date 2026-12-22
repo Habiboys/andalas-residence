@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\StatusIzinPulang;
+use App\Models\AttendanceMonthlyStatusOverride;
 use App\Models\AttendanceParticipant;
 use App\Models\AttendanceSession;
 use App\Models\Gedung;
@@ -160,6 +161,8 @@ class MonthlyAttendanceRecapService
                 recordsBySunday: $records,
                 rowNumber: 1,
             );
+            $studentOverride = $this->findStudentStatusOverride($student->id, $gedung?->id, $period['month'], 'non_muslim');
+            $evaluated = $this->applyStatusOverride($evaluated, $studentOverride, isNonMuslim: true);
 
             $windowStatus = $this->weekendWindow->status($at);
             $activeSubmission = $windowStatus['current_sunday'] !== null
@@ -269,6 +272,8 @@ class MonthlyAttendanceRecapService
             room: $placement !== null ? ($placement->kamar->nomor_kamar ?? '-') : '-',
             dayCodes: $dayStatuses,
         );
+        $studentOverride = $this->findStudentStatusOverride($student->id, $gedung?->id, $period['month'], 'muslim');
+        $row = $this->applyStatusOverride($row, $studentOverride, isNonMuslim: false);
 
         return [
             ...$period,
@@ -405,6 +410,12 @@ class MonthlyAttendanceRecapService
             fn (array $a, array $b): int => $this->sortKey($a['floor'], $a['room'], $a['nama']) <=> $this->sortKey($b['floor'], $b['room'], $b['nama']),
         );
 
+        $statusOverrides = AttendanceMonthlyStatusOverride::query()
+            ->where('gedung_id', $gedung->id)
+            ->where('month', $period['month'])
+            ->where('mode', 'muslim')
+            ->pluck('status_key', 'mahasiswa_id');
+
         $rows = [];
         $rewardCount = 0;
         $bebasIqobCount = 0;
@@ -430,6 +441,8 @@ class MonthlyAttendanceRecapService
                 room: $info['room'],
                 dayCodes: $dayCodes,
             );
+            $overrideKey = $statusOverrides->get($info['mahasiswa_id']);
+            $row = $this->applyStatusOverride($row, is_string($overrideKey) ? $overrideKey : null, isNonMuslim: false);
 
             match ($row['status_key']) {
                 'reward' => $rewardCount++,
@@ -516,6 +529,12 @@ class MonthlyAttendanceRecapService
             })
             ->values();
 
+        $statusOverrides = AttendanceMonthlyStatusOverride::query()
+            ->where('gedung_id', $gedung->id)
+            ->where('month', $period['month'])
+            ->where('mode', 'non_muslim')
+            ->pluck('status_key', 'mahasiswa_id');
+
         $rows = [];
         $bebasIqobCount = 0;
         $dapatIqobCount = 0;
@@ -532,6 +551,8 @@ class MonthlyAttendanceRecapService
                 recordsBySunday: $studentRecords,
                 rowNumber: $index + 1,
             );
+            $overrideKey = $statusOverrides->get($student->id);
+            $row = $this->applyStatusOverride($row, is_string($overrideKey) ? $overrideKey : null, isNonMuslim: true);
 
             match ($row['status_key']) {
                 'dapat_iqob' => $dapatIqobCount++,
@@ -785,6 +806,62 @@ class MonthlyAttendanceRecapService
             'corrected_at' => $item->corrected_at?->toIso8601String(),
             'correction_reason' => $item->correction_reason,
         ];
+    }
+
+    private function findStudentStatusOverride(string $mahasiswaId, ?string $gedungId, string $month, string $mode): ?string
+    {
+        $query = AttendanceMonthlyStatusOverride::query()
+            ->where('mahasiswa_id', $mahasiswaId)
+            ->where('month', $month)
+            ->where('mode', $mode);
+
+        if ($gedungId !== null) {
+            $scoped = (clone $query)->where('gedung_id', $gedungId)->value('status_key');
+            if (is_string($scoped) && $scoped !== '') {
+                return $scoped;
+            }
+        }
+
+        $fallback = $query->latest('updated_at')->value('status_key');
+
+        return is_string($fallback) && $fallback !== '' ? $fallback : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function applyStatusOverride(array $row, ?string $overrideKey, bool $isNonMuslim = false): array
+    {
+        $autoKey = (string) ($row['status_key'] ?? 'belum_ada_sesi');
+        $autoLabel = (string) ($row['status_label'] ?? 'Belum Ada Sesi');
+
+        $row['auto_status_key'] = $autoKey;
+        $row['auto_status_label'] = $autoLabel;
+        $row['manual_status_key'] = null;
+
+        $normalized = is_string($overrideKey) ? trim($overrideKey) : '';
+        $validKeys = $isNonMuslim
+            ? ['bebas_iqob', 'dapat_iqob', 'belum_ada_sesi']
+            : ['reward', 'bebas_iqob', 'dapat_iqob', 'belum_ada_sesi'];
+
+        if ($normalized === '' || ! in_array($normalized, $validKeys, true)) {
+            return $row;
+        }
+
+        $meta = match ($normalized) {
+            'reward' => ['label' => 'Reward', 'color' => 'green'],
+            'dapat_iqob' => ['label' => 'Menerima Iqob', 'color' => 'red'],
+            'bebas_iqob' => ['label' => 'Bebas Iqob', 'color' => 'blue'],
+            default => ['label' => $isNonMuslim ? 'Belum Ada Rekap' : 'Belum Ada Sesi', 'color' => 'gray'],
+        };
+
+        $row['manual_status_key'] = $normalized;
+        $row['status_key'] = $normalized;
+        $row['status_label'] = $meta['label'];
+        $row['badge_color'] = $meta['color'];
+
+        return $row;
     }
 
     private function sortKey(string $floor, string $room, string $name): string

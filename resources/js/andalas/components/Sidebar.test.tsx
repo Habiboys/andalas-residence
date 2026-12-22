@@ -160,12 +160,13 @@ it('merges facilitator Pemetaan Kamar into a single Monitoring Kamar item and re
     expect(mhsHtml).not.toContain('>Jadwal<');
 });
 
-it('exposes Data Penghuni and Penempatan Penghuni for fasilitator and Riwayat Penghuni for admin and pimpinan', () => {
+it('exposes Data Penghuni, Penempatan Penghuni, and Kelola Kamar for fasilitator and Riwayat Penghuni for admin and pimpinan', () => {
     const fasHtml = renderToStaticMarkup(
-        <Sidebar role="fasilitator" currentPage="dashboard" setPage={() => {}} />,
+        <Sidebar role="fasilitator" currentPage="kelola-kamar" setPage={() => {}} />,
     );
     expect(fasHtml).toContain('Data Penghuni');
     expect(fasHtml).toContain('Penempatan Penghuni');
+    expect(fasHtml).toMatch(/aria-current="page"[^>]*>[\s\S]*?Kelola Kamar/);
 
     const adminHtml = renderToStaticMarkup(
         <Sidebar role="superadmin" currentPage="dashboard" setPage={() => {}} />,
@@ -203,6 +204,7 @@ it('tailors sidebar menus and labels for ASN residents and ASN building facilita
             supportsBinaan={false}
         />,
     );
+    expect(asnFasHtml).toContain('Kelola Unit');
     expect(asnFasHtml).toContain('Monitoring Unit');
     expect(asnFasHtml).toContain('Aset per Unit');
     expect(asnFasHtml).toContain('Data Penghuni');

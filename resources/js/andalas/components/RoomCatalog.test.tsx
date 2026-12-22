@@ -156,6 +156,68 @@ it('renders a direct next-step button in the top selection bar when onReview is 
     expect(html).toContain('Lanjut ke Tahap Selanjutnya');
 });
 
+it('hides Umum rooms for student roles and never shows daily tariff fallback when yearly rate is selected', () => {
+    const umumRoom: CatalogRoom = {
+        ...room,
+        id: 'room-umum',
+        nomor_kamar: 'NK.102',
+        tipe_kamar: 'umum',
+        tarif_per_periode: '250000',
+        lantai: {
+            id: 'floor-nk',
+            gedung_id: 'building-nk',
+            nama_lantai: 'Lantai 1',
+            gedung: { nama_gedung: 'Rusun Nakes' },
+        },
+    };
+    const dailyOnlyRoom: CatalogRoom = {
+        ...room,
+        id: 'room-daily-only',
+        nomor_kamar: '202',
+        tipe_kamar: 'medium',
+        tarif_per_periode: '250000',
+        lantai: {
+            id: 'floor-2',
+            gedung_id: 'building-2',
+            nama_lantai: 'Lantai 1',
+            gedung: { nama_gedung: 'Gedung B' },
+        },
+    };
+    const rates = [
+        {
+            gedung_id: 'building-1',
+            tipe_kamar: 'standar',
+            unit: 'year',
+            amount: '2500000',
+        },
+        {
+            gedung_id: 'building-2',
+            tipe_kamar: 'medium',
+            unit: 'day',
+            amount: '250000',
+        },
+    ];
+
+    expect(roomPrice(dailyOnlyRoom, rates, 'year', 'person', true)).toBe(0);
+    expect(roomPrice(dailyOnlyRoom, rates, 'day', 'person', true)).toBe(250000);
+
+    const html = renderToStaticMarkup(
+        <RoomCatalog
+            rooms={[umumRoom, dailyOnlyRoom, room]}
+            rates={rates}
+            selected=""
+            onSelect={() => {}}
+            unit="year"
+            basis="person"
+            isStudent={true}
+        />,
+    );
+    expect(html).not.toContain('NK.102');
+    expect(html).toContain('Kamar 101');
+    expect(html).toContain('2.500.000');
+    expect(html).not.toContain('250.000');
+});
+
 it('uses a submit action when saving room photos for the catalog', () => {
     const html = renderToStaticMarkup(
         <RoomPhotoEditor room={{ id: room.id, foto: room.foto }} initialOpen />,

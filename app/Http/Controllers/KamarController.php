@@ -86,10 +86,21 @@ class KamarController extends Controller
         ]);
     }
 
+    private function authorizeRoomManagement(Request $request, string $gedungId): void
+    {
+        $user = $request->user();
+        if ($user->can('gedung.manage')) {
+            return;
+        }
+        if ($user->hasRole('fasilitator') && ResidenceBuildingAccess::allows($user, $gedungId)) {
+            return;
+        }
+
+        abort(403, 'Anda tidak memiliki izin mengelola kamar pada gedung ini.');
+    }
+
     public function store(Request $request): RedirectResponse
     {
-        $this->authorizePermission($request, 'gedung.manage');
-
         $validated = $request->validate([
             ...app(ResidencePhotoGallery::class)->rules(),
             'lantai_id' => 'required|uuid|exists:lantai,id',
@@ -102,6 +113,7 @@ class KamarController extends Controller
         ]);
 
         $building = Lantai::findOrFail($validated['lantai_id'])->gedung;
+        $this->authorizeRoomManagement($request, $building->id);
         if (! RoomEligibility::allowsType($building, $validated['tipe_kamar'] ?? 'standar', (int) $validated['kapasitas'])) {
             throw ValidationException::withMessages(['tipe_kamar' => 'Tipe tidak aktif atau kapasitas melebihi batas master tipe gedung.']);
         }
@@ -120,7 +132,7 @@ class KamarController extends Controller
 
     public function update(Request $request, Kamar $kamar): RedirectResponse
     {
-        $this->authorizePermission($request, 'gedung.manage');
+        $this->authorizeRoomManagement($request, $kamar->lantai->gedung_id);
 
         $validated = $request->validate([
             ...app(ResidencePhotoGallery::class)->rules(),
@@ -149,7 +161,7 @@ class KamarController extends Controller
 
     public function destroy(Request $request, Kamar $kamar): RedirectResponse
     {
-        $this->authorizePermission($request, 'gedung.manage');
+        $this->authorizeRoomManagement($request, $kamar->lantai->gedung_id);
 
         if ($kamar->penempatanKamar()->exists()) {
             return redirect()->back()->with('toast', [
@@ -160,6 +172,13 @@ class KamarController extends Controller
 
         $floorId = $kamar->lantai_id;
         $kamar->delete();
+
+        if ($request->user()->hasRole('fasilitator') && ! $request->user()->can('gedung.manage')) {
+            return redirect()->route('fasilitator.kelola-kamar')->with('toast', [
+                'type' => 'success',
+                'message' => 'Kamar dihapus.',
+            ]);
+        }
 
         return redirect()->route('andalas.lantai.show', $floorId)->with('toast', [
             'type' => 'success',

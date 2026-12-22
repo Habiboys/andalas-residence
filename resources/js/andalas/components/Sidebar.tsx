@@ -233,6 +233,7 @@ const FASILITATOR_NAV: NavGroup[] = [
     },
     {
         items: [
+            { label: 'Kelola Kamar', page: 'kelola-kamar', icon: BedDouble },
             { label: 'Monitoring Kamar', page: 'pemetaan-kamar', icon: Map },
             { label: 'Monitoring Perizinan', page: 'perizinan', icon: Inbox },
             { label: 'Aset per Kamar', page: 'kelola-aset', icon: Package },
@@ -620,6 +621,9 @@ export function navItemLabel(
         }
     }
     if (role === 'fasilitator' && isAsnBuilding) {
+        if (item.page === 'kelola-kamar') {
+            return 'Kelola Unit';
+        }
         if (item.page === 'pemetaan-kamar') {
             return 'Monitoring Unit';
         }

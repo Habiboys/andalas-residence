@@ -1347,8 +1347,9 @@ export default function Registration({
                                                 basis={form.data.billing_basis}
                                                 allowedUnits={allowedUnits}
                                                 isStudent={
+                                                    !isAsn &&
                                                     initialUser?.client_profile_category !==
-                                                    'non_student'
+                                                        'non_student'
                                                 }
                                             />
                                         </div>

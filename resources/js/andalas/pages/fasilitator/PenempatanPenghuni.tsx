@@ -2,8 +2,12 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { router, useForm } from '@inertiajs/react';
 import {
     AlertTriangle,
+    ArrowDownRight,
     ArrowLeftRight,
+    ArrowRight,
+    ArrowUpRight,
     Building2,
+    Check,
     CheckCircle2,
     Clock,
     DoorOpen,
@@ -13,6 +17,7 @@ import {
     Trash2,
     UserCheck,
     UserPlus,
+    Wrench,
 } from 'lucide-react';
 import {
     store as storePendingPlacement,
@@ -32,7 +37,7 @@ import {
     inputClass,
     type DataColumn,
 } from '../../components/ui';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, formatRupiah } from '../../lib/format';
 
 type RoomOccupant = {
     kind: 'active' | 'waiting';
@@ -51,8 +56,13 @@ type RoomOption = {
     tipe_kamar?: string;
     room_gender?: string;
     gedung_id?: string;
+    gedung_kode?: string;
     gedung_nama: string;
+    is_own_building?: boolean;
+    is_asn_building?: boolean;
+    is_nakes_building?: boolean;
     lantai_nama: string;
+    nomor_lantai?: number;
     kapasitas: number;
     active_count: number;
     waiting_count: number;
@@ -60,6 +70,7 @@ type RoomOption = {
     available_slots: number;
     status: string;
     occupants?: RoomOccupant[];
+    tarif_estimates?: Record<string, number>;
 };
 
 type ActiveResidentRow = {
@@ -70,6 +81,7 @@ type ActiveResidentRow = {
     email: string;
     gender?: string | null;
     client_profile_category?: string | null;
+    is_maba?: boolean;
     current_room_id: string;
     current_room_nomor: string;
     current_room_type?: string | null;
@@ -81,6 +93,9 @@ type ActiveResidentRow = {
     stay_kind?: string | null;
     has_registration?: boolean;
     group_member_count: number;
+    tagihan_total?: number;
+    tagihan_dibayar?: number;
+    tagihan_status?: string | null;
 };
 
 type PendingPlacementRow = {
@@ -98,6 +113,7 @@ type PendingPlacementRow = {
 
 type Props = {
     rooms?: RoomOption[];
+    move_target_rooms?: RoomOption[];
     pending_placements?: PendingPlacementRow[];
     active_residents?: ActiveResidentRow[];
     building_label?: string;
@@ -127,24 +143,59 @@ const BASIS_LABEL: Record<string, string> = {
 
 const RATE_UNIT_LABEL: Record<string, string> = {
     year: 'Per Tahun',
+    period: 'Per Tahun',
     semester: 'Per 6 Bulan',
     month: 'Per Bulan',
     day: 'Per Hari',
 };
 
+function initialsOf(name: string): string {
+    return (
+        name
+            .trim()
+            .split(/\s+/)
+            .slice(0, 2)
+            .map((p) => p[0]?.toUpperCase() ?? '')
+            .join('') || 'P'
+    );
+}
+
+function estimateTargetTariff(
+    room: RoomOption,
+    resident: ActiveResidentRow,
+): number {
+    const estimates = room.tarif_estimates ?? {};
+    const unit =
+        resident.rate_unit === 'period' || !resident.rate_unit
+            ? 'year'
+            : resident.rate_unit;
+    const isFullRoom =
+        resident.billing_basis === 'room' || resident.billing_basis === 'group';
+    const key = `${unit}_${isFullRoom ? 'room' : 'person'}`;
+
+    return Number(estimates[key] ?? 0);
+}
+
 export default function PenempatanPenghuni({
     rooms = [],
+    move_target_rooms,
     pending_placements = [],
     active_residents = [],
     building_label = 'Asrama Penugasan',
     is_asn_building = false,
 }: Props) {
+    const targetRoomsPool =
+        move_target_rooms && move_target_rooms.length > 0
+            ? move_target_rooms
+            : rooms;
+
     const unitTitle = is_asn_building ? 'Unit' : 'Kamar';
     const unitLower = is_asn_building ? 'unit' : 'kamar';
     const idLabel = is_asn_building
         ? 'NIP / Email / Akun SSO'
         : 'NIM / Email / Akun SSO';
     const idShort = is_asn_building ? 'NIP' : 'NIM';
+
     const [activeTab, setActiveTab] = useState<'preplacement' | 'move'>(
         'preplacement',
     );
@@ -153,7 +204,12 @@ export default function PenempatanPenghuni({
         useState<PendingPlacementRow | null>(null);
     const [cancelling, setCancelling] = useState(false);
     const [fullRoomModal, setFullRoomModal] = useState<RoomOption | null>(null);
+
+    // Visual picker filters for Pindah Kamar
     const [residentSearch, setResidentSearch] = useState('');
+    const [targetBuildingId, setTargetBuildingId] = useState('');
+    const [targetFloorName, setTargetFloorName] = useState('');
+    const [targetRoomSearch, setTargetRoomSearch] = useState('');
 
     const form = useForm({
         identifier: '',
@@ -174,6 +230,7 @@ export default function PenempatanPenghuni({
         target_kamar_id: '',
         reason: '',
         old_room_condition: 'ready' as 'ready' | 'damaged',
+        custom_total: '',
     });
 
     const selectedRoom = useMemo(
@@ -191,7 +248,8 @@ export default function PenempatanPenghuni({
                 r.nama.toLowerCase().includes(q) ||
                 r.nim_nip.toLowerCase().includes(q) ||
                 r.email.toLowerCase().includes(q) ||
-                r.current_room_nomor.toLowerCase().includes(q),
+                r.current_room_nomor.toLowerCase().includes(q) ||
+                (r.current_room_type ?? '').toLowerCase().includes(q),
         );
     }, [active_residents, residentSearch]);
 
@@ -202,6 +260,221 @@ export default function PenempatanPenghuni({
             ) ?? null,
         [active_residents, moveForm.data.placement_id],
     );
+
+    const evaluateMoveTarget = (
+        room: RoomOption,
+        resident: ActiveResidentRow | null,
+    ): { allowed: boolean; note: string } => {
+        if (!resident) {
+            return { allowed: false, note: 'Pilih penghuni' };
+        }
+        if (room.id === resident.current_room_id) {
+            return { allowed: false, note: `${unitTitle} saat ini` };
+        }
+        if (room.status === 'maintenance') {
+            return { allowed: false, note: 'Maintenance' };
+        }
+        const residentIsAsn = resident.client_profile_category === 'asn';
+        if (
+            typeof room.is_asn_building === 'boolean' &&
+            residentIsAsn !== room.is_asn_building
+        ) {
+            return {
+                allowed: false,
+                note: room.is_asn_building ? 'Khusus ASN' : 'Bukan Rusun ASN',
+            };
+        }
+        const isRegularStudent =
+            (resident.stay_kind ?? 'regular') === 'regular' &&
+            !residentIsAsn &&
+            resident.client_profile_category !== 'non_student';
+        if (
+            isRegularStudent &&
+            ['umum', 'umum_vip'].includes(
+                (room.tipe_kamar ?? '').toLowerCase(),
+            )
+        ) {
+            return { allowed: false, note: 'Khusus Umum' };
+        }
+        if (isRegularStudent && resident.is_maba && room.is_nakes_building) {
+            return { allowed: false, note: 'Khusus Smtr 3+' };
+        }
+        if (
+            room.room_gender &&
+            room.room_gender !== 'campur' &&
+            resident.gender &&
+            room.room_gender !== resident.gender
+        ) {
+            return {
+                allowed: false,
+                note: `Khusus ${GENDER_LABEL[room.room_gender] ?? room.room_gender}`,
+            };
+        }
+        const isExclusive =
+            resident.billing_basis === 'room' ||
+            resident.billing_basis === 'group' ||
+            resident.stay_kind === 'non_student' ||
+            resident.stay_kind === 'summer_course';
+        const used =
+            room.active_count + room.waiting_count + room.reserved_count;
+        if (isExclusive && used > 0) {
+            return { allowed: false, note: 'Harus kosong (eksklusif)' };
+        }
+        if (room.available_slots <= 0) {
+            return { allowed: false, note: 'Penuh' };
+        }
+
+        return {
+            allowed: true,
+            note: `Sisa ${room.available_slots}/${room.kapasitas}`,
+        };
+    };
+
+    // Compatible buildings for the currently selected resident
+    const availableTargetBuildings = useMemo(() => {
+        if (!selectedResident) {
+            return [];
+        }
+        const map = new Map<
+            string,
+            {
+                id: string;
+                nama: string;
+                isOwn: boolean;
+                availableRoomsCount: number;
+            }
+        >();
+
+        for (const room of targetRoomsPool) {
+            const bid = room.gedung_id ?? '';
+            if (!bid) {
+                continue;
+            }
+            const check = evaluateMoveTarget(room, selectedResident);
+            if (!check.allowed) {
+                continue;
+            }
+            const existing = map.get(bid);
+            if (existing) {
+                existing.availableRoomsCount += 1;
+            } else {
+                map.set(bid, {
+                    id: bid,
+                    nama: room.gedung_nama,
+                    isOwn:
+                        room.is_own_building ??
+                        bid === selectedResident.current_gedung_id,
+                    availableRoomsCount: 1,
+                });
+            }
+        }
+
+        return Array.from(map.values()).sort((a, b) => {
+            if (a.id === selectedResident.current_gedung_id) return -1;
+            if (b.id === selectedResident.current_gedung_id) return 1;
+            if (a.isOwn !== b.isOwn) return a.isOwn ? -1 : 1;
+
+            return a.nama.localeCompare(b.nama);
+        });
+    }, [targetRoomsPool, selectedResident]);
+
+    const effectiveTargetBuildingId = useMemo(() => {
+        if (!selectedResident) {
+            return '';
+        }
+        if (
+            targetBuildingId &&
+            availableTargetBuildings.some((b) => b.id === targetBuildingId)
+        ) {
+            return targetBuildingId;
+        }
+
+        return (
+            availableTargetBuildings[0]?.id ??
+            selectedResident.current_gedung_id
+        );
+    }, [selectedResident, targetBuildingId, availableTargetBuildings]);
+
+    const candidateRoomsInBuilding = useMemo(() => {
+        if (!selectedResident || !effectiveTargetBuildingId) {
+            return [];
+        }
+        return targetRoomsPool.filter((room) => {
+            if (room.gedung_id !== effectiveTargetBuildingId) {
+                return false;
+            }
+            return evaluateMoveTarget(room, selectedResident).allowed;
+        });
+    }, [targetRoomsPool, selectedResident, effectiveTargetBuildingId]);
+
+    const floorTabs = useMemo(() => {
+        const seen = new Map<string, number>();
+        for (const room of candidateRoomsInBuilding) {
+            if (!seen.has(room.lantai_nama)) {
+                seen.set(room.lantai_nama, room.nomor_lantai ?? 0);
+            }
+        }
+        return Array.from(seen.entries())
+            .sort((a, b) => a[1] - b[1])
+            .map(([label]) => label);
+    }, [candidateRoomsInBuilding]);
+
+    const visibleTargetRooms = useMemo(() => {
+        const q = targetRoomSearch.trim().toLowerCase();
+        return candidateRoomsInBuilding.filter((room) => {
+            if (targetFloorName && room.lantai_nama !== targetFloorName) {
+                return false;
+            }
+            if (
+                q &&
+                !`${room.nomor_kamar} ${room.tipe_kamar ?? ''} ${room.lantai_nama}`
+                    .toLowerCase()
+                    .includes(q)
+            ) {
+                return false;
+            }
+            return true;
+        });
+    }, [candidateRoomsInBuilding, targetFloorName, targetRoomSearch]);
+
+    const selectedTargetRoom = useMemo(
+        () =>
+            targetRoomsPool.find(
+                (r) => r.id === moveForm.data.target_kamar_id,
+            ) ?? null,
+        [targetRoomsPool, moveForm.data.target_kamar_id],
+    );
+
+    const billingPreview = useMemo(() => {
+        if (!selectedResident || !selectedTargetRoom) {
+            return null;
+        }
+        const oldTotal = Number(selectedResident.tagihan_total ?? 0);
+        const paid = Number(selectedResident.tagihan_dibayar ?? 0);
+        const estimatedNew = estimateTargetTariff(
+            selectedTargetRoom,
+            selectedResident,
+        );
+        const customProvided = moveForm.data.custom_total.trim() !== '';
+        const effectiveNew = customProvided
+            ? Math.max(0, Number(moveForm.data.custom_total) || 0)
+            : estimatedNew;
+        const hasPrice = effectiveNew > 0 || customProvided;
+        const delta = hasPrice ? effectiveNew - oldTotal : 0;
+        const additionalDue = hasPrice ? Math.max(0, effectiveNew - paid) : 0;
+        const refundDue = hasPrice ? Math.max(0, paid - effectiveNew) : 0;
+
+        return {
+            oldTotal,
+            paid,
+            estimatedNew,
+            effectiveNew,
+            hasPrice,
+            delta,
+            additionalDue,
+            refundDue,
+        };
+    }, [selectedResident, selectedTargetRoom, moveForm.data.custom_total]);
 
     const openFullRoomCorrection = (room: RoomOption) => {
         const firstOccupant = room.occupants?.[0] ?? null;
@@ -235,67 +508,6 @@ export default function PenempatanPenghuni({
         return Array.from(map.entries());
     }, [rooms]);
 
-    const evaluateMoveTarget = (
-        room: RoomOption,
-        resident: ActiveResidentRow | null,
-    ): { allowed: boolean; note: string } => {
-        if (!resident) {
-            return { allowed: true, note: '' };
-        }
-        if (room.id === resident.current_room_id) {
-            return { allowed: false, note: `${unitTitle} saat ini` };
-        }
-        if (room.status === 'maintenance') {
-            return { allowed: false, note: 'Sedang maintenance' };
-        }
-        if (
-            room.room_gender &&
-            room.room_gender !== 'campur' &&
-            resident.gender &&
-            room.room_gender !== resident.gender
-        ) {
-            return {
-                allowed: false,
-                note: `Khusus ${GENDER_LABEL[room.room_gender] ?? room.room_gender}`,
-            };
-        }
-        const isExclusive =
-            resident.billing_basis === 'room' ||
-            resident.billing_basis === 'group' ||
-            resident.stay_kind === 'non_student' ||
-            resident.stay_kind === 'summer_course';
-        const used =
-            room.active_count + room.waiting_count + room.reserved_count;
-        if (isExclusive && used > 0) {
-            return {
-                allowed: false,
-                note: 'Harus kosong (tarif eksklusif)',
-            };
-        }
-        if (room.available_slots <= 0) {
-            return { allowed: false, note: 'Penuh' };
-        }
-        if (
-            resident.current_room_type &&
-            room.tipe_kamar &&
-            resident.current_room_type !== room.tipe_kamar
-        ) {
-            return {
-                allowed: true,
-                note: `Tipe ${room.tipe_kamar} · tarif menyesuaikan`,
-            };
-        }
-        return {
-            allowed: true,
-            note: `Tipe ${room.tipe_kamar ?? 'Standar'} · sisa ${room.available_slots}`,
-        };
-    };
-
-    const selectedTargetRoom = useMemo(
-        () => rooms.find((r) => r.id === moveForm.data.target_kamar_id) ?? null,
-        [rooms, moveForm.data.target_kamar_id],
-    );
-
     const filteredRows = useMemo(
         () =>
             statusFilter === 'all'
@@ -315,6 +527,19 @@ export default function PenempatanPenghuni({
         }),
         [pending_placements],
     );
+
+    function handleSelectResidentForMove(resident: ActiveResidentRow) {
+        moveForm.clearErrors();
+        moveForm.setData({
+            ...moveForm.data,
+            placement_id: resident.placement_id,
+            target_kamar_id: '',
+            custom_total: '',
+        });
+        setTargetBuildingId(resident.current_gedung_id);
+        setTargetFloorName('');
+        setTargetRoomSearch('');
+    }
 
     function handleSubmit(event: FormEvent) {
         event.preventDefault();
@@ -346,6 +571,8 @@ export default function PenempatanPenghuni({
             preserveScroll: true,
             onSuccess: () => {
                 moveForm.reset();
+                setTargetFloorName('');
+                setTargetRoomSearch('');
             },
         });
     }
@@ -460,7 +687,7 @@ export default function PenempatanPenghuni({
         <div className="space-y-5">
             <PageHeader
                 title="Penempatan Penghuni"
-                subtitle={`Kelola penempatan pra-sistem dan pemindahan ${unitLower} penghuni aktif di ${building_label}.`}
+                subtitle={`Kelola penempatan pra-sistem dan pemindahan ${unitLower} penghuni aktif di ${building_label} (termasuk upgrade, downgrade, dan pindah lintas gedung).`}
             />
 
             {/* Mode Tabs */}
@@ -726,362 +953,726 @@ export default function PenempatanPenghuni({
                     />
                 </>
             ) : (
-                <div className="space-y-4">
+                <form onSubmit={handleMoveSubmit} className="space-y-4">
                     <div className="border-info/40 bg-info/10 flex items-start gap-2.5 rounded-2xl border p-4 text-xs sm:text-sm">
                         <Info className="text-info mt-0.5 size-4 shrink-0" />
                         <p>
-                            Pindahkan penghuni aktif ke {unitLower} lain pada
-                            gedung kewenangan Anda. Sistem memeriksa kesesuaian{' '}
-                            <strong>jenis kelamin</strong>,{' '}
-                            <strong>tipe {unitLower}</strong>,{' '}
-                            <strong>dasar tarif (sharing / eksklusif)</strong>,
-                            dan menyesuaikan tagihan (termasuk pencatatan{' '}
-                            <strong>refund</strong> otomatis jika tarif baru
-                            lebih rendah dari pembayaran terverifikasi).
+                            Pilih penghuni di sebelah kiri lalu pilih gedung dan{' '}
+                            {unitLower} tujuan di sebelah kanan (mendukung{' '}
+                            <strong>pindah lintas gedung</strong>,{' '}
+                            <strong>upgrade</strong>, maupun{' '}
+                            <strong>downgrade</strong>). Tagihan otomatis
+                            menyesuaikan harga yang telah dibayar, termasuk
+                            pencatatan <strong>refund otomatis</strong> jika
+                            tarif baru lebih rendah.
                         </p>
                     </div>
 
-                    <Card className="p-5">
-                        <h2 className="mb-4 flex items-center gap-2 text-base font-bold">
-                            <ArrowLeftRight className="text-primary size-4" />
-                            Form Pemindahan {unitTitle} Penghuni
-                        </h2>
+                    {(moveForm.errors.placement_id ||
+                        moveForm.errors.target_kamar_id) && (
+                        <div
+                            role="alert"
+                            className="alert alert-error rounded-2xl text-sm"
+                        >
+                            <AlertTriangle className="size-4 shrink-0" />
+                            <span>
+                                {moveForm.errors.placement_id ||
+                                    moveForm.errors.target_kamar_id}
+                            </span>
+                        </div>
+                    )}
 
-                        {active_residents.length === 0 ? (
-                            <p className="text-muted py-6 text-center text-sm">
+                    {active_residents.length === 0 ? (
+                        <Card className="p-8 text-center">
+                            <p className="text-muted text-sm">
                                 Belum ada penghuni aktif di {building_label}{' '}
                                 yang dapat dipindahkan.
                             </p>
-                        ) : (
-                            <form
-                                onSubmit={handleMoveSubmit}
-                                className="space-y-4"
-                            >
-                                <div className="grid gap-4 md:grid-cols-2">
-                                    <div className="space-y-2">
-                                        <label className="text-xs font-semibold">
-                                            Cari & Pilih Penghuni Aktif *
-                                        </label>
-                                        <div className="relative">
-                                            <Search className="text-muted pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
-                                            <input
-                                                type="text"
-                                                className={`${inputClass} pl-9`}
-                                                placeholder={`Filter nama, ${idShort}, atau nomor ${unitLower}...`}
-                                                value={residentSearch}
-                                                onChange={(e) =>
-                                                    setResidentSearch(
-                                                        e.target.value,
-                                                    )
-                                                }
-                                            />
-                                        </div>
-                                        <FormField
-                                            label=""
-                                            error={moveForm.errors.placement_id}
-                                        >
-                                            <select
-                                                required
-                                                className={inputClass}
-                                                value={
-                                                    moveForm.data.placement_id
-                                                }
-                                                onChange={(e) => {
-                                                    moveForm.setData({
-                                                        ...moveForm.data,
-                                                        placement_id:
-                                                            e.target.value,
-                                                        target_kamar_id: '',
-                                                    });
-                                                }}
-                                            >
-                                                <option value="">
-                                                    -- Pilih Penghuni (
-                                                    {filteredResidents.length}{' '}
-                                                    tersedia) --
-                                                </option>
-                                                {filteredResidents.map((r) => (
-                                                    <option
-                                                        key={r.placement_id}
-                                                        value={r.placement_id}
-                                                    >
-                                                        {r.nama} (
-                                                        {r.nim_nip || r.email})
-                                                        — {unitTitle}{' '}
-                                                        {r.current_room_nomor}
-                                                        {r.current_room_type
-                                                            ? ` · ${r.current_room_type}`
-                                                            : ''}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </FormField>
-                                    </div>
-
+                        </Card>
+                    ) : (
+                        <div className="grid gap-4 lg:grid-cols-12">
+                            {/* Left Column: Visual Resident Picker */}
+                            <Card className="flex flex-col p-4 lg:col-span-5">
+                                <div className="mb-3 flex items-center justify-between gap-2">
                                     <div>
-                                        <FormField
-                                            label={`Pilih ${unitTitle} Tujuan *`}
-                                            error={
-                                                moveForm.errors.target_kamar_id
-                                            }
-                                        >
-                                            <select
-                                                required
-                                                disabled={!selectedResident}
-                                                className={inputClass}
-                                                value={
-                                                    moveForm.data
-                                                        .target_kamar_id
-                                                }
-                                                onChange={(e) =>
-                                                    moveForm.setData(
-                                                        'target_kamar_id',
-                                                        e.target.value,
-                                                    )
-                                                }
-                                            >
-                                                <option value="">
-                                                    {selectedResident
-                                                        ? `-- Pilih ${unitTitle} Tujuan --`
-                                                        : '-- Pilih penghuni terlebih dahulu --'}
-                                                </option>
-                                                {groupedRooms.map(
-                                                    ([groupLabel, list]) => (
-                                                        <optgroup
-                                                            key={groupLabel}
-                                                            label={groupLabel}
+                                        <span className="text-primary text-[11px] font-bold tracking-wider uppercase">
+                                            Langkah 1
+                                        </span>
+                                        <h2 className="text-sm font-bold sm:text-base">
+                                            Pilih Penghuni Aktif
+                                        </h2>
+                                    </div>
+                                    <Badge color="gray">
+                                        {filteredResidents.length} penghuni
+                                    </Badge>
+                                </div>
+
+                                <div className="relative mb-3">
+                                    <Search className="text-muted pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+                                    <input
+                                        type="search"
+                                        className={`${inputClass} pl-9`}
+                                        placeholder={`Cari nama, ${idShort}, nomor ${unitLower}...`}
+                                        value={residentSearch}
+                                        onChange={(e) =>
+                                            setResidentSearch(e.target.value)
+                                        }
+                                    />
+                                </div>
+
+                                <div className="max-h-[440px] space-y-2 overflow-y-auto pr-1">
+                                    {filteredResidents.length === 0 ? (
+                                        <p className="text-muted py-8 text-center text-xs">
+                                            Tidak ada penghuni yang cocok dengan
+                                            pencarian.
+                                        </p>
+                                    ) : (
+                                        filteredResidents.map((res) => {
+                                            const active =
+                                                moveForm.data.placement_id ===
+                                                res.placement_id;
+                                            return (
+                                                <button
+                                                    key={res.placement_id}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        handleSelectResidentForMove(
+                                                            res,
+                                                        )
+                                                    }
+                                                    className={`w-full rounded-xl border p-3 text-left transition ${
+                                                        active
+                                                            ? 'border-primary bg-primary/5 ring-primary/20 ring-2'
+                                                            : 'border-base-300 bg-base-100 hover:border-primary/40 hover:bg-base-200/40'
+                                                    }`}
+                                                >
+                                                    <div className="flex items-start gap-3">
+                                                        <div
+                                                            className={`flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                                                                active
+                                                                    ? 'bg-primary text-primary-content'
+                                                                    : 'bg-primary/10 text-primary'
+                                                            }`}
                                                         >
-                                                            {list.map(
-                                                                (room) => {
-                                                                    const check =
-                                                                        evaluateMoveTarget(
-                                                                            room,
-                                                                            selectedResident,
-                                                                        );
-                                                                    return (
-                                                                        <option
-                                                                            key={
-                                                                                room.id
-                                                                            }
-                                                                            value={
-                                                                                room.id
-                                                                            }
-                                                                            disabled={
-                                                                                !check.allowed
-                                                                            }
-                                                                        >
-                                                                            {
-                                                                                unitTitle
-                                                                            }{' '}
+                                                            {active ? (
+                                                                <Check className="size-4" />
+                                                            ) : (
+                                                                initialsOf(
+                                                                    res.nama,
+                                                                )
+                                                            )}
+                                                        </div>
+                                                        <div className="min-w-0 flex-1 space-y-1">
+                                                            <div className="flex flex-wrap items-center justify-between gap-1">
+                                                                <p className="truncate text-sm font-semibold">
+                                                                    {res.nama}
+                                                                </p>
+                                                                <span className="bg-base-200 text-identifier rounded px-1.5 py-0.5 text-[11px] font-semibold">
+                                                                    {unitTitle}{' '}
+                                                                    {
+                                                                        res.current_room_nomor
+                                                                    }
+                                                                </span>
+                                                            </div>
+                                                            <p className="text-muted truncate text-xs">
+                                                                {res.nim_nip ||
+                                                                    res.email}{' '}
+                                                                ·{' '}
+                                                                <span className="capitalize">
+                                                                    {(
+                                                                        res.current_room_type ??
+                                                                        'Standar'
+                                                                    ).replaceAll(
+                                                                        '_',
+                                                                        ' ',
+                                                                    )}
+                                                                </span>
+                                                            </p>
+                                                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                                                {res.gender && (
+                                                                    <span className="badge badge-ghost badge-xs">
+                                                                        {GENDER_LABEL[
+                                                                            res
+                                                                                .gender
+                                                                        ] ??
+                                                                            res.gender}
+                                                                    </span>
+                                                                )}
+                                                                <span className="badge badge-outline badge-xs">
+                                                                    {RATE_UNIT_LABEL[
+                                                                        res.rate_unit ??
+                                                                            'year'
+                                                                    ] ??
+                                                                        res.rate_unit}
+                                                                </span>
+                                                                {(res.tagihan_dibayar ??
+                                                                    0) > 0 && (
+                                                                    <span className="text-success font-semibold">
+                                                                        Dibayar:{' '}
+                                                                        {formatRupiah(
+                                                                            res.tagihan_dibayar ??
+                                                                                0,
+                                                                        )}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </button>
+                                            );
+                                        })
+                                    )}
+                                </div>
+                            </Card>
+
+                            {/* Right Column: Visual Building + Room Grid Picker */}
+                            <Card className="flex flex-col p-4 lg:col-span-7">
+                                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <span className="text-primary text-[11px] font-bold tracking-wider uppercase">
+                                            Langkah 2
+                                        </span>
+                                        <h2 className="text-sm font-bold sm:text-base">
+                                            Pilih Gedung &amp; {unitTitle}{' '}
+                                            Tujuan
+                                        </h2>
+                                    </div>
+                                    {selectedResident && (
+                                        <Badge color="blue">
+                                            {candidateRoomsInBuilding.length}{' '}
+                                            {unitLower} tersedia
+                                        </Badge>
+                                    )}
+                                </div>
+
+                                {!selectedResident ? (
+                                    <div className="border-base-300 bg-base-200/30 flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed py-16 text-center">
+                                        <ArrowLeftRight className="text-base-content/30 mb-2 size-10" />
+                                        <p className="text-sm font-medium">
+                                            Pilih penghuni terlebih dahulu di
+                                            panel sebelah kiri
+                                        </p>
+                                        <p className="text-muted mt-1 text-xs">
+                                            Daftar gedung &amp; {unitLower}{' '}
+                                            kompatibel (termasuk lintas gedung)
+                                            akan ditampilkan otomatis.
+                                        </p>
+                                    </div>
+                                ) : selectedResident.billing_basis ===
+                                      'group' &&
+                                  selectedResident.group_member_count > 1 ? (
+                                    <div className="border-warning/50 bg-warning/10 flex items-start gap-2.5 rounded-xl border p-4 text-xs">
+                                        <AlertTriangle className="text-warning mt-0.5 size-4 shrink-0" />
+                                        <span>
+                                            Penghuni ini tergabung dalam kontrak{' '}
+                                            <strong>
+                                                Per Grup (
+                                                {
+                                                    selectedResident.group_member_count
+                                                }{' '}
+                                                anggota)
+                                            </strong>
+                                            . Ubah skema dasar tarif penghuni
+                                            terlebih dahulu di menu{' '}
+                                            <strong>Data Penghuni</strong>{' '}
+                                            sebelum memindahkan ke {unitLower}{' '}
+                                            terpisah.
+                                        </span>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-3">
+                                        {/* Building Pills (supports cross-building move!) */}
+                                        <div className="space-y-1.5">
+                                            <p className="text-muted text-[11px] font-semibold uppercase">
+                                                Gedung Tujuan (Bisa Lintas
+                                                Gedung)
+                                            </p>
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {availableTargetBuildings.map(
+                                                    (b) => {
+                                                        const active =
+                                                            effectiveTargetBuildingId ===
+                                                            b.id;
+                                                        const isCross =
+                                                            b.id !==
+                                                            selectedResident.current_gedung_id;
+                                                        return (
+                                                            <button
+                                                                key={b.id}
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setTargetBuildingId(
+                                                                        b.id,
+                                                                    );
+                                                                    setTargetFloorName(
+                                                                        '',
+                                                                    );
+                                                                    moveForm.setData(
+                                                                        'target_kamar_id',
+                                                                        '',
+                                                                    );
+                                                                }}
+                                                                className={`btn btn-xs gap-1 rounded-full ${
+                                                                    active
+                                                                        ? 'btn-primary'
+                                                                        : 'btn-outline'
+                                                                }`}
+                                                            >
+                                                                <Building2 className="size-3" />
+                                                                <span>
+                                                                    {b.nama}
+                                                                </span>
+                                                                {isCross && (
+                                                                    <span className="opacity-75">
+                                                                        · Lintas
+                                                                    </span>
+                                                                )}
+                                                                <span className="opacity-75">
+                                                                    (
+                                                                    {
+                                                                        b.availableRoomsCount
+                                                                    }
+                                                                    )
+                                                                </span>
+                                                            </button>
+                                                        );
+                                                    },
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {/* Floor Pills + Room Search */}
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <div className="flex flex-wrap gap-1">
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setTargetFloorName('')
+                                                    }
+                                                    className={`btn btn-xs rounded-lg ${
+                                                        targetFloorName === ''
+                                                            ? 'btn-neutral'
+                                                            : 'btn-ghost'
+                                                    }`}
+                                                >
+                                                    Semua Lantai
+                                                </button>
+                                                {floorTabs.map((fl) => (
+                                                    <button
+                                                        key={fl}
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setTargetFloorName(
+                                                                fl,
+                                                            )
+                                                        }
+                                                        className={`btn btn-xs rounded-lg ${
+                                                            targetFloorName ===
+                                                            fl
+                                                                ? 'btn-neutral'
+                                                                : 'btn-ghost'
+                                                        }`}
+                                                    >
+                                                        {fl}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            <div className="relative ml-auto min-w-40 flex-1 sm:flex-none">
+                                                <Search className="text-muted pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
+                                                <input
+                                                    type="search"
+                                                    className="input input-bordered input-xs w-full pl-8"
+                                                    placeholder={`Cari no. ${unitLower}/tipe...`}
+                                                    value={targetRoomSearch}
+                                                    onChange={(e) =>
+                                                        setTargetRoomSearch(
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                />
+                                            </div>
+                                        </div>
+
+                                        {/* Room Visual Cards Grid */}
+                                        <div className="grid max-h-[340px] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3">
+                                            {visibleTargetRooms.length === 0 ? (
+                                                <p className="text-muted col-span-full py-10 text-center text-xs">
+                                                    Tidak ada {unitLower}{' '}
+                                                    tersedia pada filter ini.
+                                                </p>
+                                            ) : (
+                                                visibleTargetRooms.map(
+                                                    (room) => {
+                                                        const active =
+                                                            moveForm.data
+                                                                .target_kamar_id ===
+                                                            room.id;
+                                                        const estTariff =
+                                                            estimateTargetTariff(
+                                                                room,
+                                                                selectedResident,
+                                                            );
+                                                        const oldTotal = Number(
+                                                            selectedResident.tagihan_total ??
+                                                                0,
+                                                        );
+                                                        const delta =
+                                                            estTariff > 0 &&
+                                                            oldTotal > 0
+                                                                ? estTariff -
+                                                                  oldTotal
+                                                                : 0;
+
+                                                        return (
+                                                            <button
+                                                                key={room.id}
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    moveForm.setData(
+                                                                        'target_kamar_id',
+                                                                        room.id,
+                                                                    )
+                                                                }
+                                                                className={`flex flex-col justify-between rounded-xl border p-3 text-left transition ${
+                                                                    active
+                                                                        ? 'border-primary bg-primary/10 ring-primary/25 ring-2'
+                                                                        : 'border-base-300 bg-base-100 hover:border-primary/50 hover:bg-base-200/40'
+                                                                }`}
+                                                            >
+                                                                <div className="space-y-1">
+                                                                    <div className="flex items-center justify-between gap-1">
+                                                                        <span className="text-identifier text-sm font-bold">
                                                                             {
                                                                                 room.nomor_kamar
-                                                                            }{' '}
-                                                                            —{' '}
-                                                                            {
-                                                                                room.active_count
                                                                             }
-                                                                            /
+                                                                        </span>
+                                                                        <span className="badge badge-success badge-xs">
+                                                                            Sisa{' '}
                                                                             {
-                                                                                room.kapasitas
-                                                                            }{' '}
-                                                                            [
-                                                                            {
-                                                                                check.note
+                                                                                room.available_slots
                                                                             }
-                                                                            ]
-                                                                        </option>
-                                                                    );
-                                                                },
-                                                            )}
-                                                        </optgroup>
-                                                    ),
-                                                )}
-                                            </select>
-                                        </FormField>
-                                    </div>
-                                </div>
-
-                                {selectedResident && (
-                                    <div className="border-base-300 bg-base-200/40 rounded-xl border p-3.5 text-xs">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div>
-                                                <p className="text-sm font-bold">
-                                                    {selectedResident.nama}
-                                                </p>
-                                                <p className="text-muted">
-                                                    {selectedResident.nim_nip ||
-                                                        '-'}{' '}
-                                                    · {selectedResident.email}
-                                                </p>
-                                            </div>
-                                            <div className="flex flex-wrap gap-1.5">
-                                                {selectedResident.gender && (
-                                                    <Badge color="blue">
-                                                        {GENDER_LABEL[
-                                                            selectedResident
-                                                                .gender
-                                                        ] ??
-                                                            selectedResident.gender}
-                                                    </Badge>
-                                                )}
-                                                <Badge color="gray">
-                                                    {
-                                                        selectedResident.current_gedung_nama
-                                                    }{' '}
-                                                    · {unitTitle}{' '}
-                                                    {
-                                                        selectedResident.current_room_nomor
-                                                    }{' '}
-                                                    (
-                                                    {selectedResident.current_room_type ??
-                                                        'Standar'}
-                                                    )
-                                                </Badge>
-                                                <Badge color="green">
-                                                    {BASIS_LABEL[
-                                                        selectedResident
-                                                            .billing_basis
-                                                    ] ??
-                                                        selectedResident.billing_basis}
-                                                    {selectedResident.rate_unit
-                                                        ? ` · ${RATE_UNIT_LABEL[selectedResident.rate_unit] ?? selectedResident.rate_unit}`
-                                                        : ''}
-                                                </Badge>
-                                            </div>
+                                                                        </span>
+                                                                    </div>
+                                                                    <p className="text-muted text-[11px] capitalize">
+                                                                        {
+                                                                            room.lantai_nama
+                                                                        }{' '}
+                                                                        ·{' '}
+                                                                        {(
+                                                                            room.tipe_kamar ??
+                                                                            'Standar'
+                                                                        ).replaceAll(
+                                                                            '_',
+                                                                            ' ',
+                                                                        )}
+                                                                    </p>
+                                                                </div>
+                                                                <div className="border-base-200 mt-2 space-y-1 border-t pt-2">
+                                                                    <p className="text-xs font-bold">
+                                                                        {estTariff >
+                                                                        0
+                                                                            ? formatRupiah(
+                                                                                  estTariff,
+                                                                              )
+                                                                            : 'Tarif khusus'}
+                                                                    </p>
+                                                                    {delta >
+                                                                        0 && (
+                                                                        <span className="text-warning inline-flex items-center gap-0.5 text-[10px] font-semibold">
+                                                                            <ArrowUpRight className="size-3" />
+                                                                            Upgrade
+                                                                            +
+                                                                            {formatRupiah(
+                                                                                delta,
+                                                                            )}
+                                                                        </span>
+                                                                    )}
+                                                                    {delta <
+                                                                        0 && (
+                                                                        <span className="text-success inline-flex items-center gap-0.5 text-[10px] font-semibold">
+                                                                            <ArrowDownRight className="size-3" />
+                                                                            Downgrade
+                                                                            -
+                                                                            {formatRupiah(
+                                                                                Math.abs(
+                                                                                    delta,
+                                                                                ),
+                                                                            )}
+                                                                        </span>
+                                                                    )}
+                                                                    {delta ===
+                                                                        0 &&
+                                                                        estTariff >
+                                                                            0 && (
+                                                                            <span className="text-muted block text-[10px]">
+                                                                                Tarif
+                                                                                sama
+                                                                            </span>
+                                                                        )}
+                                                                </div>
+                                                            </button>
+                                                        );
+                                                    },
+                                                )
+                                            )}
                                         </div>
-
-                                        {selectedResident.billing_basis ===
-                                            'group' &&
-                                            selectedResident.group_member_count >
-                                                1 && (
-                                                <div className="border-warning/50 bg-warning/10 mt-3 flex items-start gap-2 rounded-lg border p-2.5 text-xs">
-                                                    <AlertTriangle className="text-warning mt-0.5 size-4 shrink-0" />
-                                                    <span>
-                                                        Penghuni ini tergabung
-                                                        dalam kontrak{' '}
-                                                        <strong>
-                                                            Per Grup (
-                                                            {
-                                                                selectedResident.group_member_count
-                                                            }{' '}
-                                                            anggota)
-                                                        </strong>
-                                                        . Ubah skema dasar tarif
-                                                        penghuni terlebih dahulu
-                                                        di menu{' '}
-                                                        <strong>
-                                                            Data Penghuni
-                                                        </strong>{' '}
-                                                        sebelum memindahkan ke{' '}
-                                                        {unitLower} terpisah.
-                                                    </span>
-                                                </div>
-                                            )}
-
-                                        {selectedTargetRoom &&
-                                            selectedResident.current_room_type &&
-                                            selectedTargetRoom.tipe_kamar &&
-                                            selectedResident.current_room_type !==
-                                                selectedTargetRoom.tipe_kamar && (
-                                                <div className="border-info/40 bg-info/10 mt-3 flex items-start gap-2 rounded-lg border p-2.5 text-xs">
-                                                    <Info className="text-info mt-0.5 size-4 shrink-0" />
-                                                    <span>
-                                                        Tipe {unitLower} tujuan
-                                                        berbeda (
-                                                        <strong>
-                                                            {
-                                                                selectedResident.current_room_type
-                                                            }
-                                                        </strong>{' '}
-                                                        →{' '}
-                                                        <strong>
-                                                            {
-                                                                selectedTargetRoom.tipe_kamar
-                                                            }
-                                                        </strong>
-                                                        ). Tagihan akan otomatis
-                                                        disesuaikan dengan tarif{' '}
-                                                        {unitLower} tujuan.
-                                                    </span>
-                                                </div>
-                                            )}
                                     </div>
                                 )}
+                            </Card>
+                        </div>
+                    )}
 
-                                <div className="grid gap-4 md:grid-cols-2">
-                                    <FormField
-                                        label={`Kondisi ${unitTitle} Lama Setelah Ditinggalkan`}
-                                        error={
-                                            moveForm.errors.old_room_condition
-                                        }
-                                    >
-                                        <select
-                                            className={inputClass}
-                                            value={
-                                                moveForm.data.old_room_condition
-                                            }
-                                            onChange={(e) =>
+                    {/* Step 3: Confirmation & Upgrade/Downgrade Financial Preview */}
+                    {selectedResident && selectedTargetRoom && (
+                        <Card className="border-primary/40 space-y-4 p-5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <span className="text-primary text-[11px] font-bold tracking-wider uppercase">
+                                        Langkah 3 · Konfirmasi Pemindahan
+                                    </span>
+                                    <h3 className="text-base font-bold">
+                                        {selectedResident.nama}
+                                    </h3>
+                                </div>
+                                {selectedTargetRoom.gedung_id !==
+                                    selectedResident.current_gedung_id && (
+                                    <Badge color="yellow">
+                                        Pindah Lintas Gedung
+                                    </Badge>
+                                )}
+                            </div>
+
+                            {/* Origin -> Destination Banner */}
+                            <div className="bg-base-200/60 border-base-300 grid items-center gap-3 rounded-xl border p-3.5 sm:grid-cols-11">
+                                <div className="sm:col-span-5">
+                                    <p className="text-muted text-[11px] uppercase">
+                                        {unitTitle} Asal
+                                    </p>
+                                    <p className="text-sm font-bold">
+                                        {selectedResident.current_gedung_nama} ·{' '}
+                                        {unitTitle}{' '}
+                                        {selectedResident.current_room_nomor}
+                                    </p>
+                                    <p className="text-muted text-xs capitalize">
+                                        {(
+                                            selectedResident.current_room_type ??
+                                            'Standar'
+                                        ).replaceAll('_', ' ')}{' '}
+                                        ·{' '}
+                                        {BASIS_LABEL[
+                                            selectedResident.billing_basis
+                                        ] ?? selectedResident.billing_basis}
+                                    </p>
+                                </div>
+                                <div className="flex justify-center sm:col-span-1">
+                                    <ArrowRight className="text-primary size-5" />
+                                </div>
+                                <div className="sm:col-span-5">
+                                    <p className="text-muted text-[11px] uppercase">
+                                        {unitTitle} Tujuan
+                                    </p>
+                                    <p className="text-primary text-sm font-bold">
+                                        {selectedTargetRoom.gedung_nama} ·{' '}
+                                        {unitTitle}{' '}
+                                        {selectedTargetRoom.nomor_kamar}
+                                    </p>
+                                    <p className="text-muted text-xs capitalize">
+                                        {selectedTargetRoom.lantai_nama} ·{' '}
+                                        {(
+                                            selectedTargetRoom.tipe_kamar ??
+                                            'Standar'
+                                        ).replaceAll('_', ' ')}
+                                    </p>
+                                </div>
+                            </div>
+
+                            {/* Live Upgrade/Downgrade Financial Adjustment Card */}
+                            {billingPreview && (
+                                <div className="border-base-300 bg-base-100 grid grid-cols-2 gap-3 rounded-xl border p-3.5 text-xs sm:grid-cols-4">
+                                    <div>
+                                        <span className="text-muted block text-[11px]">
+                                            Tagihan Sebelumnya
+                                        </span>
+                                        <strong className="text-sm">
+                                            {formatRupiah(
+                                                billingPreview.oldTotal,
+                                            )}
+                                        </strong>
+                                    </div>
+                                    <div>
+                                        <span className="text-muted block text-[11px]">
+                                            Sudah Dibayar
+                                        </span>
+                                        <strong className="text-success text-sm">
+                                            {formatRupiah(billingPreview.paid)}
+                                        </strong>
+                                    </div>
+                                    <div>
+                                        <span className="text-muted block text-[11px]">
+                                            Tarif {unitTitle} Baru
+                                        </span>
+                                        <strong className="text-sm">
+                                            {billingPreview.hasPrice
+                                                ? formatRupiah(
+                                                      billingPreview.effectiveNew,
+                                                  )
+                                                : 'Isi manual'}
+                                        </strong>
+                                    </div>
+                                    <div>
+                                        {billingPreview.refundDue > 0 ? (
+                                            <>
+                                                <span className="text-success block text-[11px] font-semibold">
+                                                    Estimasi Refund (Downgrade)
+                                                </span>
+                                                <strong className="text-success text-sm">
+                                                    {formatRupiah(
+                                                        billingPreview.refundDue,
+                                                    )}
+                                                </strong>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <span className="text-muted block text-[11px]">
+                                                    Sisa Harus Dibayar
+                                                </span>
+                                                <strong
+                                                    className={`text-sm ${
+                                                        billingPreview.additionalDue >
+                                                        0
+                                                            ? 'text-warning'
+                                                            : ''
+                                                    }`}
+                                                >
+                                                    {formatRupiah(
+                                                        billingPreview.additionalDue,
+                                                    )}
+                                                </strong>
+                                            </>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="grid gap-4 md:grid-cols-3">
+                                <div className="space-y-1.5">
+                                    <span className="block text-xs font-semibold">
+                                        Kondisi {unitTitle} Lama
+                                    </span>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() =>
                                                 moveForm.setData(
                                                     'old_room_condition',
-                                                    e.target.value as
-                                                        | 'ready'
-                                                        | 'damaged',
+                                                    'ready',
                                                 )
                                             }
+                                            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                                                moveForm.data
+                                                    .old_room_condition ===
+                                                'ready'
+                                                    ? 'border-success bg-success/10 text-success'
+                                                    : 'border-base-300'
+                                            }`}
                                         >
-                                            <option value="ready">
-                                                Normal / Siap Dihuni Kembali
-                                            </option>
-                                            <option value="damaged">
-                                                Rusak / Tandai Maintenance (jika
-                                                kamar kosong)
-                                            </option>
-                                        </select>
-                                    </FormField>
-
-                                    <FormField
-                                        label="Alasan Pemindahan (opsional)"
-                                        error={moveForm.errors.reason}
-                                    >
-                                        <input
-                                            type="text"
-                                            className={inputClass}
-                                            placeholder={`Contoh: Permintaan pindah ${unitLower} / perbaikan fasilitas`}
-                                            value={moveForm.data.reason}
-                                            onChange={(e) =>
+                                            <CheckCircle2 className="size-3.5 shrink-0" />
+                                            Siap Dihuni
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
                                                 moveForm.setData(
-                                                    'reason',
-                                                    e.target.value,
+                                                    'old_room_condition',
+                                                    'damaged',
                                                 )
                                             }
-                                        />
-                                    </FormField>
+                                            className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                                                moveForm.data
+                                                    .old_room_condition ===
+                                                'damaged'
+                                                    ? 'border-warning bg-warning/15 text-warning-content'
+                                                    : 'border-base-300'
+                                            }`}
+                                        >
+                                            <Wrench className="size-3.5 shrink-0" />
+                                            Maintenance
+                                        </button>
+                                    </div>
                                 </div>
 
-                                <div className="flex justify-end">
-                                    <Button
-                                        type="submit"
-                                        disabled={
-                                            moveForm.processing ||
-                                            !moveForm.data.placement_id ||
-                                            !moveForm.data.target_kamar_id ||
-                                            (selectedResident?.billing_basis ===
-                                                'group' &&
-                                                (selectedResident?.group_member_count ??
-                                                    0) > 1)
+                                <FormField
+                                    label="Nominal Tagihan Khusus (opsional)"
+                                    error={moveForm.errors.custom_total}
+                                    hint="Kosongkan untuk pakai tarif otomatis."
+                                >
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        step={1000}
+                                        className={inputClass}
+                                        placeholder={
+                                            billingPreview &&
+                                            billingPreview.estimatedNew > 0
+                                                ? `Otomatis: ${Math.round(billingPreview.estimatedNew)}`
+                                                : 'Contoh: 3000000'
                                         }
-                                        className="gap-1.5"
-                                    >
-                                        <ArrowLeftRight className="size-4" />
-                                        {moveForm.processing
-                                            ? 'Memindahkan...'
-                                            : `Pindahkan ${unitTitle} Penghuni`}
-                                    </Button>
-                                </div>
-                            </form>
-                        )}
-                    </Card>
-                </div>
+                                        value={moveForm.data.custom_total}
+                                        onChange={(e) =>
+                                            moveForm.setData(
+                                                'custom_total',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                </FormField>
+
+                                <FormField
+                                    label="Alasan Pemindahan (opsional)"
+                                    error={moveForm.errors.reason}
+                                >
+                                    <input
+                                        type="text"
+                                        className={inputClass}
+                                        placeholder={`Contoh: Upgrade tipe / pindah gedung`}
+                                        value={moveForm.data.reason}
+                                        onChange={(e) =>
+                                            moveForm.setData(
+                                                'reason',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                </FormField>
+                            </div>
+
+                            <div className="flex justify-end gap-2 pt-1">
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    disabled={moveForm.processing}
+                                    onClick={() => moveForm.reset()}
+                                >
+                                    Reset Pilihan
+                                </Button>
+                                <Button
+                                    type="submit"
+                                    disabled={
+                                        moveForm.processing ||
+                                        !moveForm.data.placement_id ||
+                                        !moveForm.data.target_kamar_id
+                                    }
+                                    className="gap-1.5"
+                                >
+                                    <ArrowLeftRight className="size-4" />
+                                    {moveForm.processing
+                                        ? 'Memindahkan...'
+                                        : `Konfirmasi Pindah ${unitTitle}`}
+                                </Button>
+                            </div>
+                        </Card>
+                    )}
+                </form>
             )}
 
             <Modal

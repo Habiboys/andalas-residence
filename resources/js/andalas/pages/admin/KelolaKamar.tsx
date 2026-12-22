@@ -45,6 +45,13 @@ type KamarRow = KamarItem & {
 
 type Props = {
     gedung: Gedung[];
+    scoped_building_only?: boolean;
+    assigned_building?: {
+        id: string;
+        kode_gedung: string;
+        nama_gedung: string;
+        is_asn?: boolean;
+    } | null;
 };
 
 const kamarDefaults = {
@@ -58,7 +65,13 @@ const kamarDefaults = {
     ...photoFields(),
 };
 
-export default function KelolaKamar({ gedung }: Props) {
+export default function KelolaKamar({
+    gedung,
+    scoped_building_only = false,
+    assigned_building = null,
+}: Props) {
+    const isAsnBuilding = Boolean(assigned_building?.is_asn);
+    const roomWord = isAsnBuilding ? 'Unit' : 'Kamar';
     const catalog = useRoomTypeCatalog();
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [editingKamar, setEditingKamar] = useState<KamarRow | null>(null);
@@ -314,25 +327,31 @@ export default function KelolaKamar({ gedung }: Props) {
                 </div>
             ),
         },
-        {
-            key: 'gedung_id',
-            label: 'Gedung',
-            render: (row) => (
-                <div>
-                    <Link
-                        className="link link-hover font-medium"
-                        href={buildingShow.url(row.gedung_id)}
-                    >
-                        {row.gedung_nama}
-                    </Link>
-                    <div className="text-muted text-xs">{row.gedung_kode}</div>
-                </div>
-            ),
-            filter: {
-                type: 'select',
-                options: buildingOptions,
-            },
-        },
+        ...(buildingOptions.length > 1
+            ? [
+                  {
+                      key: 'gedung_id',
+                      label: 'Gedung',
+                      render: (row: KamarRow) => (
+                          <div>
+                              <Link
+                                  className="link link-hover font-medium"
+                                  href={buildingShow.url(row.gedung_id)}
+                              >
+                                  {row.gedung_nama}
+                              </Link>
+                              <div className="text-muted text-xs">
+                                  {row.gedung_kode}
+                              </div>
+                          </div>
+                      ),
+                      filter: {
+                          type: 'select' as const,
+                          options: buildingOptions,
+                      },
+                  },
+              ]
+            : []),
         {
             key: 'tipe_kamar',
             label: 'Tipe Kamar',
@@ -394,12 +413,16 @@ export default function KelolaKamar({ gedung }: Props) {
     return (
         <div className="space-y-5">
             <PageHeader
-                title="Kelola Kamar"
-                subtitle="Daftar seluruh kamar pada semua gedung asrama beserta tipe, kapasitas, foto, dan status ketersediaan."
+                title={`Kelola ${roomWord}`}
+                subtitle={
+                    scoped_building_only
+                        ? `Kelola daftar ${roomWord.toLowerCase()} pada ${assigned_building?.nama_gedung ?? 'gedung penugasan Anda'} beserta tipe, kapasitas, foto, dan status ketersediaan.`
+                        : 'Daftar seluruh kamar pada semua gedung asrama beserta tipe, kapasitas, foto, dan status ketersediaan.'
+                }
                 actions={
                     <Button type="button" onClick={openCreateDrawer}>
                         <Plus className="size-4" aria-hidden="true" />
-                        Tambah Kamar
+                        Tambah {roomWord}
                     </Button>
                 }
             />

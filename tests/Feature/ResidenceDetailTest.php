@@ -70,7 +70,7 @@ it('restricts facilitators to their assigned building and its occupants and asse
     }
     FasilitatorWilayah::create(['user_id' => $facilitator->id, 'gedung_id' => $f['building']->id]);
     foreach (['gedung' => 'building', 'lantai' => 'floor', 'kamar' => 'room', 'aset' => 'asset', 'mahasiswa' => 'student'] as $kind => $key) {
-        $this->get(route('andalas.'.$kind.'.show', $f[$key]))->assertOk()->assertInertia(fn (Assert $page) => $page->where('can_manage', false));
+        $this->get(route('andalas.'.$kind.'.show', $f[$key]))->assertOk()->assertInertia(fn (Assert $page) => $page->where('can_manage', $kind === 'kamar'));
     }
 });
 

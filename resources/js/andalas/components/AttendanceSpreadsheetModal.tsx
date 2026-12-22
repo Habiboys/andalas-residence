@@ -4,6 +4,7 @@ import {
     Download,
     Eraser,
     FileSpreadsheet,
+    Lock,
     Paintbrush,
     RotateCcw,
     Save,
@@ -45,6 +46,27 @@ const NON_MUSLIM_CODES = [
     { value: 'H', label: 'H — Hadir', short: 'H' },
     { value: 'A', label: 'A — Alfa', short: 'A' },
 ];
+
+const STATUS_LABELS: Record<string, string> = {
+    reward: 'Reward',
+    bebas_iqob: 'Bebas Iqob',
+    dapat_iqob: 'Menerima Iqob',
+    belum_ada_sesi: 'Belum Ada Sesi',
+};
+
+function statusSelectToneClass(statusKey: string): string {
+    if (statusKey === 'dapat_iqob') {
+        return 'border-error/50 bg-error/15 text-error font-semibold';
+    }
+    if (statusKey === 'reward') {
+        return 'border-success/50 bg-success/15 text-success font-semibold';
+    }
+    if (statusKey === 'bebas_iqob') {
+        return 'border-info/50 bg-info/15 text-info font-semibold';
+    }
+
+    return 'border-base-300 bg-base-200/80 text-base-content/70 font-medium';
+}
 
 function getCookie(name: string): string {
     if (typeof document === 'undefined') {
@@ -90,6 +112,7 @@ export function AttendanceSpreadsheetModal({
     onSaved,
 }: Props) {
     const [edits, setEdits] = useState<Record<string, string>>({});
+    const [statusEdits, setStatusEdits] = useState<Record<string, string>>({});
     const [brush, setBrush] = useState<BrushMode>('select');
     const [search, setSearch] = useState('');
     const [saving, setSaving] = useState(false);
@@ -99,10 +122,25 @@ export function AttendanceSpreadsheetModal({
     useEffect(() => {
         if (open) {
             setEdits({});
+            setStatusEdits({});
             setErrorMsg('');
             setSavedMsg('');
         }
     }, [open, recap?.month, recap?.gedung?.id, mode]);
+
+    const activeSessionDateSet = useMemo(() => {
+        const dates = new Set<string>();
+        if (!recap || mode !== 'muslim') {
+            return dates;
+        }
+        for (const dayMeta of recap.muslim.days) {
+            if (dayMeta.has_session) {
+                dates.add(dayMeta.date);
+            }
+        }
+
+        return dates;
+    }, [recap, mode]);
 
     const originalValues = useMemo(() => {
         const map: Record<string, string> = {};
@@ -130,6 +168,20 @@ export function AttendanceSpreadsheetModal({
         return map;
     }, [recap, mode]);
 
+    const originalStatusOverrides = useMemo(() => {
+        const map: Record<string, string> = {};
+        if (!recap) {
+            return map;
+        }
+        const rows =
+            mode === 'muslim' ? recap.muslim.rows : recap.non_muslim.rows;
+        for (const row of rows) {
+            map[row.mahasiswa_id] = row.manual_status_key ?? '';
+        }
+
+        return map;
+    }, [recap, mode]);
+
     const getCellValue = (mahasiswaId: string, date: string): string => {
         const key = cellKey(mahasiswaId, date);
         if (Object.prototype.hasOwnProperty.call(edits, key)) {
@@ -139,8 +191,19 @@ export function AttendanceSpreadsheetModal({
         return originalValues[key] ?? '';
     };
 
+    const getStatusOverrideValue = (mahasiswaId: string): string => {
+        if (Object.prototype.hasOwnProperty.call(statusEdits, mahasiswaId)) {
+            return statusEdits[mahasiswaId];
+        }
+
+        return originalStatusOverrides[mahasiswaId] ?? '';
+    };
+
     const setCellValue = (mahasiswaId: string, date: string, value: string) => {
         if (!canManage) {
+            return;
+        }
+        if (mode === 'muslim' && !activeSessionDateSet.has(date)) {
             return;
         }
         const key = cellKey(mahasiswaId, date);
@@ -159,7 +222,27 @@ export function AttendanceSpreadsheetModal({
         });
     };
 
-    const dirtyCount = Object.keys(edits).length;
+    const setStudentStatusOverride = (mahasiswaId: string, value: string) => {
+        if (!canManage) {
+            return;
+        }
+        const orig = originalStatusOverrides[mahasiswaId] ?? '';
+        setSavedMsg('');
+        setErrorMsg('');
+        setStatusEdits((prev) => {
+            const next = { ...prev };
+            if (value === orig) {
+                delete next[mahasiswaId];
+            } else {
+                next[mahasiswaId] = value;
+            }
+
+            return next;
+        });
+    };
+
+    const dirtyCount =
+        Object.keys(edits).length + Object.keys(statusEdits).length;
 
     const computedMuslimRows = useMemo(() => {
         if (!recap || mode !== 'muslim') {
@@ -195,28 +278,38 @@ export function AttendanceSpreadsheetModal({
 
                 const pulkamIzin = pulkam + izin;
                 const total = hadir + alfa + sakit + pulkamIzin;
-                let statusKey:
+                let autoStatusKey:
                     | 'reward'
                     | 'bebas_iqob'
                     | 'dapat_iqob'
                     | 'belum_ada_sesi' = 'bebas_iqob';
-                let statusLabel = 'Bebas Iqob';
+                let autoStatusLabel = 'Bebas Iqob';
 
                 if (total === 0) {
-                    statusKey = 'belum_ada_sesi';
-                    statusLabel = 'Belum Ada Sesi';
+                    autoStatusKey = 'belum_ada_sesi';
+                    autoStatusLabel = 'Belum Ada Sesi';
                 } else if (alfa > 6) {
-                    statusKey = 'dapat_iqob';
-                    statusLabel = 'Menerima Iqob';
+                    autoStatusKey = 'dapat_iqob';
+                    autoStatusLabel = 'Menerima Iqob';
                 } else if (
                     alfa === 0 &&
                     sakit === 0 &&
                     pulkamIzin === 0 &&
                     hadir === total
                 ) {
-                    statusKey = 'reward';
-                    statusLabel = 'Reward';
+                    autoStatusKey = 'reward';
+                    autoStatusLabel = 'Reward';
                 }
+
+                const manualOverride = getStatusOverrideValue(row.mahasiswa_id);
+                const statusKey = (manualOverride || autoStatusKey) as
+                    | 'reward'
+                    | 'bebas_iqob'
+                    | 'dapat_iqob'
+                    | 'belum_ada_sesi';
+                const statusLabel = manualOverride
+                    ? (STATUS_LABELS[manualOverride] ?? autoStatusLabel)
+                    : autoStatusLabel;
 
                 return {
                     ...row,
@@ -225,11 +318,22 @@ export function AttendanceSpreadsheetModal({
                     alfa,
                     sakit,
                     pulkamIzin,
+                    auto_status_key: autoStatusKey,
+                    auto_status_label: autoStatusLabel,
+                    manual_override_value: manualOverride,
                     status_key: statusKey,
                     status_label: statusLabel,
                 };
             });
-    }, [recap, mode, search, edits, originalValues]);
+    }, [
+        recap,
+        mode,
+        search,
+        edits,
+        statusEdits,
+        originalValues,
+        originalStatusOverrides,
+    ]);
 
     const computedNonMuslimRows = useMemo(() => {
         if (!recap || mode !== 'non_muslim') {
@@ -262,29 +366,49 @@ export function AttendanceSpreadsheetModal({
                 }
 
                 const total = hadir + alfa;
-                let statusKey:
+                let autoStatusKey:
                     | 'bebas_iqob'
                     | 'dapat_iqob'
                     | 'belum_ada_sesi' = 'bebas_iqob';
-                let statusLabel = 'Bebas Iqob';
+                let autoStatusLabel = 'Bebas Iqob';
                 if (total === 0) {
-                    statusKey = 'belum_ada_sesi';
-                    statusLabel = 'Belum Ada Rekap';
+                    autoStatusKey = 'belum_ada_sesi';
+                    autoStatusLabel = 'Belum Ada Rekap';
                 } else if (alfa > 1) {
-                    statusKey = 'dapat_iqob';
-                    statusLabel = 'Menerima Iqob';
+                    autoStatusKey = 'dapat_iqob';
+                    autoStatusLabel = 'Menerima Iqob';
                 }
+
+                const manualOverride = getStatusOverrideValue(row.mahasiswa_id);
+                const statusKey = (manualOverride || autoStatusKey) as
+                    | 'bebas_iqob'
+                    | 'dapat_iqob'
+                    | 'belum_ada_sesi';
+                const statusLabel = manualOverride
+                    ? (STATUS_LABELS[manualOverride] ?? autoStatusLabel)
+                    : autoStatusLabel;
 
                 return {
                     ...row,
                     values,
                     hadir,
                     alfa,
+                    auto_status_key: autoStatusKey,
+                    auto_status_label: autoStatusLabel,
+                    manual_override_value: manualOverride,
                     status_key: statusKey,
                     status_label: statusLabel,
                 };
             });
-    }, [recap, mode, search, edits, originalValues]);
+    }, [
+        recap,
+        mode,
+        search,
+        edits,
+        statusEdits,
+        originalValues,
+        originalStatusOverrides,
+    ]);
 
     const dailyPresentTotals = useMemo(() => {
         const totals: Record<string, number> = {};
@@ -312,11 +436,33 @@ export function AttendanceSpreadsheetModal({
         setErrorMsg('');
         setSavedMsg('');
 
-        const changes = Object.entries(edits).map(([key, code]) => {
-            const [mahasiswa_id, date] = key.split('|');
+        const changes = Object.entries(edits)
+            .filter(([key]) => {
+                if (mode !== 'muslim') {
+                    return true;
+                }
+                const [, date] = key.split('|');
 
-            return { mahasiswa_id, date, code: code || null };
-        });
+                return activeSessionDateSet.has(date);
+            })
+            .map(([key, code]) => {
+                const [mahasiswa_id, date] = key.split('|');
+
+                return { mahasiswa_id, date, code: code || null };
+            });
+
+        const status_overrides = Object.entries(statusEdits).map(
+            ([mahasiswa_id, status_key]) => ({
+                mahasiswa_id,
+                status_key: status_key || null,
+            }),
+        );
+
+        if (changes.length === 0 && status_overrides.length === 0) {
+            setSaving(false);
+            setErrorMsg('Tidak ada perubahan valid untuk disimpan.');
+            return;
+        }
 
         try {
             const csrf = getCsrfToken();
@@ -333,30 +479,50 @@ export function AttendanceSpreadsheetModal({
                     month: recap.month,
                     mode,
                     changes,
+                    status_overrides,
                 }),
             });
 
-            const body = await response.json().catch(() => ({}));
+            const body = await response.json().catch(() => null);
             if (!response.ok) {
-                const msg =
-                    body?.message ||
-                    (body?.errors
+                const rawValidation =
+                    body && typeof body === 'object' && body.errors
                         ? String(Object.values(body.errors).flat()[0] ?? '')
-                        : '') ||
-                    'Gagal menyimpan perubahan spreadsheet.';
-                throw new Error(msg);
+                        : '';
+                const rawMessage =
+                    body &&
+                    typeof body === 'object' &&
+                    typeof body.message === 'string' &&
+                    !body.message.includes('SQLSTATE') &&
+                    !body.message.includes('Exception')
+                        ? body.message
+                        : '';
+                const friendlyMsg =
+                    rawValidation ||
+                    rawMessage ||
+                    'Perubahan rekap belum dapat disimpan. Silakan muat ulang halaman dan coba lagi.';
+                setErrorMsg(friendlyMsg);
+                return;
             }
 
             if (body?.recap) {
                 onSaved(body.recap as BuildingRecapPayload);
             }
             setEdits({});
-            setSavedMsg(`${changes.length} sel berhasil disimpan ke rekap.`);
-        } catch (err) {
+            setStatusEdits({});
+            const parts: string[] = [];
+            if (changes.length > 0) {
+                parts.push(`${changes.length} sel kehadiran`);
+            }
+            if (status_overrides.length > 0) {
+                parts.push(`${status_overrides.length} status mahasiswa`);
+            }
+            setSavedMsg(
+                `${parts.join(' dan ')} berhasil disimpan dan disinkronkan ke akun mahasiswa.`,
+            );
+        } catch {
             setErrorMsg(
-                err instanceof Error
-                    ? err.message
-                    : 'Gagal menyimpan perubahan spreadsheet.',
+                'Koneksi terputus atau terjadi kendala saat menyimpan rekap. Silakan coba lagi.',
             );
         } finally {
             setSaving(false);
@@ -369,6 +535,9 @@ export function AttendanceSpreadsheetModal({
         date: string,
     ) {
         if (!canManage) {
+            return;
+        }
+        if (mode === 'muslim' && !activeSessionDateSet.has(date)) {
             return;
         }
         const key = event.key.toUpperCase();
@@ -418,11 +587,11 @@ export function AttendanceSpreadsheetModal({
         <div
             role="dialog"
             aria-modal="true"
-            aria-label="Spreadsheet Rekap Bulanan"
+            aria-label="Kelola Rekap Bulanan"
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 backdrop-blur-xs sm:p-4"
         >
             <div className="bg-base-100 border-base-300 flex h-[92vh] w-[96vw] max-w-[1480px] flex-col overflow-hidden rounded-2xl border shadow-2xl">
-                {/* Spreadsheet Header */}
+                {/* Modal Header */}
                 <div className="border-base-300 bg-base-200/60 flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
                     <div className="flex min-w-0 items-center gap-2.5">
                         <div className="bg-primary/15 text-primary flex size-9 shrink-0 items-center justify-center rounded-xl">
@@ -430,14 +599,14 @@ export function AttendanceSpreadsheetModal({
                         </div>
                         <div className="min-w-0">
                             <h2 className="truncate text-sm font-bold sm:text-base">
-                                Spreadsheet Rekap Absensi{' '}
+                                Kelola Rekap Absensi{' '}
                                 {mode === 'muslim' ? 'Muslim' : 'Non-Muslim'} —{' '}
                                 {formatBuildingLabel(recap.gedung)}
                             </h2>
                             <p className="text-base-content/65 text-xs">
                                 Periode {recap.month_label}
                                 {canManage
-                                    ? ' · Klik sel atau aktifkan Kuas Cepat / ketik H, A, S, P, I, Backspace untuk mengedit langsung.'
+                                    ? ' · Hanya tanggal yang memiliki kegiatan yang dapat diedit. Perubahan otomatis diperbarui pada akun mahasiswa.'
                                     : ' · Mode lihat saja.'}
                             </p>
                         </div>
@@ -459,6 +628,7 @@ export function AttendanceSpreadsheetModal({
                                 disabled={saving}
                                 onClick={() => {
                                     setEdits({});
+                                    setStatusEdits({});
                                     setErrorMsg('');
                                 }}
                                 className="gap-1"
@@ -489,7 +659,7 @@ export function AttendanceSpreadsheetModal({
                             onClick={onClose}
                             disabled={saving}
                             className="btn btn-ghost btn-sm btn-square"
-                            aria-label="Tutup spreadsheet"
+                            aria-label="Tutup kelola rekap"
                         >
                             <X className="size-4" />
                         </button>
@@ -563,7 +733,7 @@ export function AttendanceSpreadsheetModal({
                     </div>
                 )}
 
-                {/* Spreadsheet Grid */}
+                {/* Rekap Grid */}
                 <div className="flex-1 overflow-auto p-3">
                     {mode === 'muslim' ? (
                         <table className="border-base-300 w-full border-collapse border text-xs">
@@ -578,14 +748,26 @@ export function AttendanceSpreadsheetModal({
                                     {recap.muslim.days.map((dayMeta) => (
                                         <th
                                             key={dayMeta.day}
-                                            title={dayMeta.date}
+                                            title={
+                                                dayMeta.has_session
+                                                    ? `${dayMeta.date} · ${dayMeta.session_titles.join(', ')}`
+                                                    : `${dayMeta.date} · Tidak ada kegiatan (terkunci)`
+                                            }
                                             className={`border-base-300 min-w-10 border px-1 py-2 text-center ${
                                                 dayMeta.has_session
-                                                    ? 'text-base-content font-bold'
-                                                    : 'text-base-content/50 font-normal'
+                                                    ? 'bg-base-200 text-base-content font-bold'
+                                                    : 'bg-base-200/70 text-base-content/35 font-normal'
                                             }`}
                                         >
-                                            {dayMeta.day}
+                                            <div className="flex flex-col items-center justify-center gap-0.5">
+                                                <span>{dayMeta.day}</span>
+                                                {!dayMeta.has_session && (
+                                                    <Lock
+                                                        className="size-2.5 opacity-55"
+                                                        aria-hidden="true"
+                                                    />
+                                                )}
+                                            </div>
                                         </th>
                                     ))}
                                     <th className="border-base-300 bg-success/10 text-success border px-2 py-2 text-center font-bold">
@@ -600,7 +782,7 @@ export function AttendanceSpreadsheetModal({
                                     <th className="border-base-300 bg-info/10 text-info border px-2 py-2 text-center font-bold">
                                         P/I
                                     </th>
-                                    <th className="border-base-300 min-w-28 border px-2 py-2 text-center font-bold">
+                                    <th className="border-base-300 min-w-36 border px-2 py-2 text-center font-bold">
                                         Status
                                     </th>
                                 </tr>
@@ -617,165 +799,249 @@ export function AttendanceSpreadsheetModal({
                                         </td>
                                     </tr>
                                 ) : (
-                                    computedMuslimRows.map((row) => (
-                                        <tr
-                                            key={row.mahasiswa_id}
-                                            className="hover:bg-base-200/35"
-                                        >
-                                            <td className="border-base-300 bg-base-100 sticky left-0 z-10 border px-2 py-1.5 text-center font-medium">
-                                                {row.no}
-                                            </td>
-                                            <td className="border-base-300 bg-base-100 sticky left-9 z-10 border px-2.5 py-1.5">
-                                                <div className="font-semibold whitespace-nowrap">
-                                                    {row.nama}
-                                                </div>
-                                                <div className="text-base-content/60 text-[10px] whitespace-nowrap">
-                                                    {row.nim} · Kamar {row.room}
-                                                </div>
-                                            </td>
-                                            {recap.muslim.days.map(
-                                                (dayMeta) => {
-                                                    const val =
-                                                        row.values[
-                                                            dayMeta.date
-                                                        ] ?? '';
-                                                    const key = cellKey(
-                                                        row.mahasiswa_id,
-                                                        dayMeta.date,
-                                                    );
-                                                    const isDirty =
-                                                        Object.prototype.hasOwnProperty.call(
-                                                            edits,
-                                                            key,
-                                                        );
+                                    computedMuslimRows.map((row) => {
+                                        const isStatusDirty =
+                                            Object.prototype.hasOwnProperty.call(
+                                                statusEdits,
+                                                row.mahasiswa_id,
+                                            );
+                                        return (
+                                            <tr
+                                                key={row.mahasiswa_id}
+                                                className="hover:bg-base-200/35"
+                                            >
+                                                <td className="border-base-300 bg-base-100 sticky left-0 z-10 border px-2 py-1.5 text-center font-medium">
+                                                    {row.no}
+                                                </td>
+                                                <td className="border-base-300 bg-base-100 sticky left-9 z-10 border px-2.5 py-1.5">
+                                                    <div className="font-semibold whitespace-nowrap">
+                                                        {row.nama}
+                                                    </div>
+                                                    <div className="text-base-content/60 text-[10px] whitespace-nowrap">
+                                                        {row.nim} · Kamar{' '}
+                                                        {row.room}
+                                                    </div>
+                                                </td>
+                                                {recap.muslim.days.map(
+                                                    (dayMeta) => {
+                                                        if (
+                                                            !dayMeta.has_session
+                                                        ) {
+                                                            return (
+                                                                <td
+                                                                    key={
+                                                                        dayMeta.day
+                                                                    }
+                                                                    title={`Tidak ada kegiatan pada ${dayMeta.date}`}
+                                                                    className="border-base-300 bg-base-200/45 text-base-content/25 cursor-not-allowed border p-0.5 text-center select-none"
+                                                                >
+                                                                    <span className="inline-flex h-7 w-8 items-center justify-center text-xs">
+                                                                        ·
+                                                                    </span>
+                                                                </td>
+                                                            );
+                                                        }
 
-                                                    return (
-                                                        <td
-                                                            key={dayMeta.day}
-                                                            className={`border-base-300 border p-0.5 text-center ${
-                                                                isDirty
-                                                                    ? 'bg-primary/10 ring-primary/50 ring-1 ring-inset'
-                                                                    : ''
-                                                            }`}
-                                                        >
-                                                            {!canManage ? (
-                                                                <span
-                                                                    className={`inline-flex h-7 w-8 items-center justify-center rounded text-xs ${codeChipClass(val)}`}
-                                                                >
-                                                                    {val || '·'}
-                                                                </span>
-                                                            ) : brush !==
-                                                              'select' ? (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() =>
-                                                                        setCellValue(
-                                                                            row.mahasiswa_id,
-                                                                            dayMeta.date,
-                                                                            brush,
-                                                                        )
-                                                                    }
-                                                                    onKeyDown={(
-                                                                        e,
-                                                                    ) =>
-                                                                        handleCellKeyDown(
+                                                        const val =
+                                                            row.values[
+                                                                dayMeta.date
+                                                            ] ?? '';
+                                                        const key = cellKey(
+                                                            row.mahasiswa_id,
+                                                            dayMeta.date,
+                                                        );
+                                                        const isDirty =
+                                                            Object.prototype.hasOwnProperty.call(
+                                                                edits,
+                                                                key,
+                                                            );
+
+                                                        return (
+                                                            <td
+                                                                key={
+                                                                    dayMeta.day
+                                                                }
+                                                                className={`border-base-300 border p-0.5 text-center ${
+                                                                    isDirty
+                                                                        ? 'bg-primary/10 ring-primary/50 ring-1 ring-inset'
+                                                                        : ''
+                                                                }`}
+                                                            >
+                                                                {!canManage ? (
+                                                                    <span
+                                                                        className={`inline-flex h-7 w-8 items-center justify-center rounded text-xs ${codeChipClass(val)}`}
+                                                                    >
+                                                                        {val ||
+                                                                            '·'}
+                                                                    </span>
+                                                                ) : brush !==
+                                                                  'select' ? (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            setCellValue(
+                                                                                row.mahasiswa_id,
+                                                                                dayMeta.date,
+                                                                                brush,
+                                                                            )
+                                                                        }
+                                                                        onKeyDown={(
                                                                             e,
-                                                                            row.mahasiswa_id,
-                                                                            dayMeta.date,
-                                                                        )
-                                                                    }
-                                                                    title={`${row.nama} · ${dayMeta.date} (klik untuk isi ${brush || 'kosong'})`}
-                                                                    className={`hover:border-primary inline-flex h-7 w-8 cursor-pointer items-center justify-center rounded text-xs transition ${
-                                                                        val
-                                                                            ? codeChipClass(
-                                                                                  val,
-                                                                              )
-                                                                            : 'text-base-content/35 hover:bg-base-200'
-                                                                    }`}
-                                                                >
-                                                                    {val || '·'}
-                                                                </button>
-                                                            ) : (
-                                                                <select
-                                                                    aria-label={`${row.nama} tanggal ${dayMeta.day}`}
-                                                                    value={val}
-                                                                    onChange={(
-                                                                        e,
-                                                                    ) =>
-                                                                        setCellValue(
-                                                                            row.mahasiswa_id,
-                                                                            dayMeta.date,
-                                                                            e
-                                                                                .target
-                                                                                .value,
-                                                                        )
-                                                                    }
-                                                                    onKeyDown={(
-                                                                        e,
-                                                                    ) =>
-                                                                        handleCellKeyDown(
+                                                                        ) =>
+                                                                            handleCellKeyDown(
+                                                                                e,
+                                                                                row.mahasiswa_id,
+                                                                                dayMeta.date,
+                                                                            )
+                                                                        }
+                                                                        title={`${row.nama} · ${dayMeta.date} (klik untuk isi ${brush || 'kosong'})`}
+                                                                        className={`hover:border-primary inline-flex h-7 w-8 cursor-pointer items-center justify-center rounded text-xs transition ${
+                                                                            val
+                                                                                ? codeChipClass(
+                                                                                      val,
+                                                                                  )
+                                                                                : 'text-base-content/35 hover:bg-base-200'
+                                                                        }`}
+                                                                    >
+                                                                        {val ||
+                                                                            '·'}
+                                                                    </button>
+                                                                ) : (
+                                                                    <select
+                                                                        aria-label={`${row.nama} tanggal ${dayMeta.day}`}
+                                                                        value={
+                                                                            val
+                                                                        }
+                                                                        onChange={(
                                                                             e,
-                                                                            row.mahasiswa_id,
-                                                                            dayMeta.date,
-                                                                        )
-                                                                    }
-                                                                    className={`h-7 w-9 cursor-pointer appearance-none rounded px-0.5 text-center text-xs focus:outline-2 focus:outline-offset-0 ${
-                                                                        val
-                                                                            ? codeChipClass(
-                                                                                  val,
-                                                                              )
-                                                                            : 'text-base-content/35 hover:bg-base-200 bg-transparent'
-                                                                    }`}
-                                                                >
-                                                                    {codeOptions.map(
-                                                                        (
-                                                                            opt,
-                                                                        ) => (
-                                                                            <option
-                                                                                key={
-                                                                                    opt.value ||
-                                                                                    'empty'
-                                                                                }
-                                                                                value={
-                                                                                    opt.value
-                                                                                }
-                                                                                className="bg-base-100 text-base-content"
-                                                                            >
-                                                                                {
-                                                                                    opt.short
-                                                                                }
-                                                                            </option>
-                                                                        ),
-                                                                    )}
-                                                                </select>
-                                                            )}
-                                                        </td>
-                                                    );
-                                                },
-                                            )}
-                                            <td className="border-base-300 text-success border px-2 py-1 text-center font-bold">
-                                                {row.hadir}
-                                            </td>
-                                            <td className="border-base-300 text-error border px-2 py-1 text-center font-bold">
-                                                {row.alfa}
-                                            </td>
-                                            <td className="border-base-300 border px-2 py-1 text-center font-medium">
-                                                {row.sakit}
-                                            </td>
-                                            <td className="border-base-300 text-info border px-2 py-1 text-center font-medium">
-                                                {row.pulkamIzin}
-                                            </td>
-                                            <td className="border-base-300 border px-2 py-1 text-center">
-                                                <span
-                                                    className={statusPillClass(
-                                                        row.status_key,
-                                                    )}
+                                                                        ) =>
+                                                                            setCellValue(
+                                                                                row.mahasiswa_id,
+                                                                                dayMeta.date,
+                                                                                e
+                                                                                    .target
+                                                                                    .value,
+                                                                            )
+                                                                        }
+                                                                        onKeyDown={(
+                                                                            e,
+                                                                        ) =>
+                                                                            handleCellKeyDown(
+                                                                                e,
+                                                                                row.mahasiswa_id,
+                                                                                dayMeta.date,
+                                                                            )
+                                                                        }
+                                                                        className={`h-7 w-9 cursor-pointer appearance-none rounded px-0.5 text-center text-xs focus:outline-2 focus:outline-offset-0 ${
+                                                                            val
+                                                                                ? codeChipClass(
+                                                                                      val,
+                                                                                  )
+                                                                                : 'text-base-content/35 hover:bg-base-200 bg-transparent'
+                                                                        }`}
+                                                                    >
+                                                                        {codeOptions.map(
+                                                                            (
+                                                                                opt,
+                                                                            ) => (
+                                                                                <option
+                                                                                    key={
+                                                                                        opt.value ||
+                                                                                        'empty'
+                                                                                    }
+                                                                                    value={
+                                                                                        opt.value
+                                                                                    }
+                                                                                    className="bg-base-100 text-base-content"
+                                                                                >
+                                                                                    {
+                                                                                        opt.short
+                                                                                    }
+                                                                                </option>
+                                                                            ),
+                                                                        )}
+                                                                    </select>
+                                                                )}
+                                                            </td>
+                                                        );
+                                                    },
+                                                )}
+                                                <td className="border-base-300 text-success border px-2 py-1 text-center font-bold">
+                                                    {row.hadir}
+                                                </td>
+                                                <td className="border-base-300 text-error border px-2 py-1 text-center font-bold">
+                                                    {row.alfa}
+                                                </td>
+                                                <td className="border-base-300 border px-2 py-1 text-center font-medium">
+                                                    {row.sakit}
+                                                </td>
+                                                <td className="border-base-300 text-info border px-2 py-1 text-center font-medium">
+                                                    {row.pulkamIzin}
+                                                </td>
+                                                <td
+                                                    className={`border-base-300 border px-1.5 py-1 text-center ${
+                                                        isStatusDirty
+                                                            ? 'bg-primary/10 ring-primary/50 ring-1 ring-inset'
+                                                            : ''
+                                                    }`}
                                                 >
-                                                    {row.status_label}
-                                                </span>
-                                            </td>
-                                        </tr>
-                                    ))
+                                                    {canManage ? (
+                                                        <select
+                                                            aria-label={`Status ${row.nama}`}
+                                                            value={
+                                                                row.manual_override_value
+                                                            }
+                                                            onChange={(e) =>
+                                                                setStudentStatusOverride(
+                                                                    row.mahasiswa_id,
+                                                                    e.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            className={`h-7 w-full min-w-32 cursor-pointer rounded-full border px-2 text-center text-[11px] focus:outline-2 focus:outline-offset-0 ${statusSelectToneClass(row.status_key)}`}
+                                                        >
+                                                            <option
+                                                                value=""
+                                                                className="bg-base-100 text-base-content"
+                                                            >
+                                                                Otomatis (
+                                                                {
+                                                                    row.auto_status_label
+                                                                }
+                                                                )
+                                                            </option>
+                                                            <option
+                                                                value="reward"
+                                                                className="bg-base-100 text-base-content"
+                                                            >
+                                                                Reward
+                                                            </option>
+                                                            <option
+                                                                value="bebas_iqob"
+                                                                className="bg-base-100 text-base-content"
+                                                            >
+                                                                Bebas Iqob
+                                                            </option>
+                                                            <option
+                                                                value="dapat_iqob"
+                                                                className="bg-base-100 text-base-content"
+                                                            >
+                                                                Menerima Iqob
+                                                            </option>
+                                                        </select>
+                                                    ) : (
+                                                        <span
+                                                            className={statusPillClass(
+                                                                row.status_key,
+                                                            )}
+                                                        >
+                                                            {row.status_label}
+                                                        </span>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })
                                 )}
                             </tbody>
                             {computedMuslimRows.length > 0 && (
@@ -790,9 +1056,14 @@ export function AttendanceSpreadsheetModal({
                                         {recap.muslim.days.map((dayMeta) => (
                                             <td
                                                 key={dayMeta.day}
-                                                className="border-base-300 border px-1 py-2 text-center"
+                                                className={`border-base-300 border px-1 py-2 text-center ${
+                                                    dayMeta.has_session
+                                                        ? ''
+                                                        : 'bg-base-200/45 text-base-content/25'
+                                                }`}
                                             >
-                                                {dailyPresentTotals[
+                                                {dayMeta.has_session &&
+                                                dailyPresentTotals[
                                                     dayMeta.date
                                                 ] > 0
                                                     ? dailyPresentTotals[
@@ -839,7 +1110,7 @@ export function AttendanceSpreadsheetModal({
                                     <th className="border-base-300 bg-error/10 text-error border px-2 py-2 text-center font-bold">
                                         Alfa
                                     </th>
-                                    <th className="border-base-300 min-w-28 border px-2 py-2 text-center font-bold">
+                                    <th className="border-base-300 min-w-36 border px-2 py-2 text-center font-bold">
                                         Status
                                     </th>
                                 </tr>
@@ -859,138 +1130,198 @@ export function AttendanceSpreadsheetModal({
                                         </td>
                                     </tr>
                                 ) : (
-                                    computedNonMuslimRows.map((row) => (
-                                        <tr
-                                            key={row.mahasiswa_id}
-                                            className="hover:bg-base-200/35"
-                                        >
-                                            <td className="border-base-300 bg-base-100 sticky left-0 z-10 border px-2 py-1.5 text-center font-medium">
-                                                {row.no}
-                                            </td>
-                                            <td className="border-base-300 bg-base-100 sticky left-9 z-10 border px-2.5 py-1.5">
-                                                <div className="font-semibold whitespace-nowrap">
-                                                    {row.nama}
-                                                </div>
-                                                <div className="text-base-content/60 text-[10px] whitespace-nowrap">
-                                                    {row.agama_label} · Kamar{' '}
-                                                    {row.room}
-                                                </div>
-                                            </td>
-                                            {row.weeks.map((wk) => {
-                                                const val =
-                                                    row.values[
-                                                        wk.weekend_sunday
-                                                    ] ?? '';
-                                                const key = cellKey(
-                                                    row.mahasiswa_id,
-                                                    wk.weekend_sunday,
-                                                );
-                                                const isDirty =
-                                                    Object.prototype.hasOwnProperty.call(
-                                                        edits,
-                                                        key,
+                                    computedNonMuslimRows.map((row) => {
+                                        const isStatusDirty =
+                                            Object.prototype.hasOwnProperty.call(
+                                                statusEdits,
+                                                row.mahasiswa_id,
+                                            );
+                                        return (
+                                            <tr
+                                                key={row.mahasiswa_id}
+                                                className="hover:bg-base-200/35"
+                                            >
+                                                <td className="border-base-300 bg-base-100 sticky left-0 z-10 border px-2 py-1.5 text-center font-medium">
+                                                    {row.no}
+                                                </td>
+                                                <td className="border-base-300 bg-base-100 sticky left-9 z-10 border px-2.5 py-1.5">
+                                                    <div className="font-semibold whitespace-nowrap">
+                                                        {row.nama}
+                                                    </div>
+                                                    <div className="text-base-content/60 text-[10px] whitespace-nowrap">
+                                                        {row.agama_label} ·
+                                                        Kamar {row.room}
+                                                    </div>
+                                                </td>
+                                                {row.weeks.map((wk) => {
+                                                    const val =
+                                                        row.values[
+                                                            wk.weekend_sunday
+                                                        ] ?? '';
+                                                    const key = cellKey(
+                                                        row.mahasiswa_id,
+                                                        wk.weekend_sunday,
                                                     );
-                                                return (
-                                                    <td
-                                                        key={wk.weekend_sunday}
-                                                        className={`border-base-300 border p-1 text-center ${
-                                                            isDirty
-                                                                ? 'bg-primary/10 ring-primary/50 ring-1 ring-inset'
-                                                                : ''
-                                                        }`}
-                                                    >
-                                                        {!canManage ? (
-                                                            <span
-                                                                className={`inline-flex h-7 w-12 items-center justify-center rounded text-xs ${codeChipClass(val)}`}
-                                                            >
-                                                                {val || '—'}
-                                                            </span>
-                                                        ) : brush !==
-                                                          'select' ? (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() =>
-                                                                    setCellValue(
-                                                                        row.mahasiswa_id,
-                                                                        wk.weekend_sunday,
-                                                                        brush ===
-                                                                            'H' ||
+                                                    const isDirty =
+                                                        Object.prototype.hasOwnProperty.call(
+                                                            edits,
+                                                            key,
+                                                        );
+                                                    return (
+                                                        <td
+                                                            key={
+                                                                wk.weekend_sunday
+                                                            }
+                                                            className={`border-base-300 border p-1 text-center ${
+                                                                isDirty
+                                                                    ? 'bg-primary/10 ring-primary/50 ring-1 ring-inset'
+                                                                    : ''
+                                                            }`}
+                                                        >
+                                                            {!canManage ? (
+                                                                <span
+                                                                    className={`inline-flex h-7 w-12 items-center justify-center rounded text-xs ${codeChipClass(val)}`}
+                                                                >
+                                                                    {val || '—'}
+                                                                </span>
+                                                            ) : brush !==
+                                                              'select' ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setCellValue(
+                                                                            row.mahasiswa_id,
+                                                                            wk.weekend_sunday,
                                                                             brush ===
-                                                                                'A'
-                                                                            ? brush
-                                                                            : '',
-                                                                    )
-                                                                }
-                                                                className={`hover:border-primary inline-flex h-7 w-12 cursor-pointer items-center justify-center rounded text-xs transition ${
-                                                                    val
-                                                                        ? codeChipClass(
-                                                                              val,
-                                                                          )
-                                                                        : 'text-base-content/35 hover:bg-base-200'
-                                                                }`}
-                                                            >
-                                                                {val || '—'}
-                                                            </button>
-                                                        ) : (
-                                                            <select
-                                                                aria-label={`${row.nama} Pekan ${wk.week_number}`}
-                                                                value={val}
-                                                                onChange={(e) =>
-                                                                    setCellValue(
-                                                                        row.mahasiswa_id,
-                                                                        wk.weekend_sunday,
-                                                                        e.target
-                                                                            .value,
-                                                                    )
-                                                                }
-                                                                className={`h-7 w-16 cursor-pointer rounded px-1 text-center text-xs ${
-                                                                    val
-                                                                        ? codeChipClass(
-                                                                              val,
-                                                                          )
-                                                                        : 'text-base-content/40 hover:bg-base-200 bg-transparent'
-                                                                }`}
-                                                            >
-                                                                {codeOptions.map(
-                                                                    (opt) => (
-                                                                        <option
-                                                                            key={
-                                                                                opt.value ||
-                                                                                'empty'
-                                                                            }
-                                                                            value={
-                                                                                opt.value
-                                                                            }
-                                                                            className="bg-base-100 text-base-content"
-                                                                        >
-                                                                            {
-                                                                                opt.short
-                                                                            }
-                                                                        </option>
-                                                                    ),
-                                                                )}
-                                                            </select>
-                                                        )}
-                                                    </td>
-                                                );
-                                            })}
-                                            <td className="border-base-300 text-success border px-2 py-1 text-center font-bold">
-                                                {row.hadir}
-                                            </td>
-                                            <td className="border-base-300 text-error border px-2 py-1 text-center font-bold">
-                                                {row.alfa}
-                                            </td>
-                                            <td className="border-base-300 border px-2 py-1 text-center">
-                                                <span
-                                                    className={statusPillClass(
-                                                        row.status_key,
-                                                    )}
+                                                                                'H' ||
+                                                                                brush ===
+                                                                                    'A'
+                                                                                ? brush
+                                                                                : '',
+                                                                        )
+                                                                    }
+                                                                    className={`hover:border-primary inline-flex h-7 w-12 cursor-pointer items-center justify-center rounded text-xs transition ${
+                                                                        val
+                                                                            ? codeChipClass(
+                                                                                  val,
+                                                                              )
+                                                                            : 'text-base-content/35 hover:bg-base-200'
+                                                                    }`}
+                                                                >
+                                                                    {val || '—'}
+                                                                </button>
+                                                            ) : (
+                                                                <select
+                                                                    aria-label={`${row.nama} Pekan ${wk.week_number}`}
+                                                                    value={val}
+                                                                    onChange={(
+                                                                        e,
+                                                                    ) =>
+                                                                        setCellValue(
+                                                                            row.mahasiswa_id,
+                                                                            wk.weekend_sunday,
+                                                                            e
+                                                                                .target
+                                                                                .value,
+                                                                        )
+                                                                    }
+                                                                    className={`h-7 w-16 cursor-pointer rounded px-1 text-center text-xs ${
+                                                                        val
+                                                                            ? codeChipClass(
+                                                                                  val,
+                                                                              )
+                                                                            : 'text-base-content/40 hover:bg-base-200 bg-transparent'
+                                                                    }`}
+                                                                >
+                                                                    {codeOptions.map(
+                                                                        (
+                                                                            opt,
+                                                                        ) => (
+                                                                            <option
+                                                                                key={
+                                                                                    opt.value ||
+                                                                                    'empty'
+                                                                                }
+                                                                                value={
+                                                                                    opt.value
+                                                                                }
+                                                                                className="bg-base-100 text-base-content"
+                                                                            >
+                                                                                {
+                                                                                    opt.short
+                                                                                }
+                                                                            </option>
+                                                                        ),
+                                                                    )}
+                                                                </select>
+                                                            )}
+                                                        </td>
+                                                    );
+                                                })}
+                                                <td className="border-base-300 text-success border px-2 py-1 text-center font-bold">
+                                                    {row.hadir}
+                                                </td>
+                                                <td className="border-base-300 text-error border px-2 py-1 text-center font-bold">
+                                                    {row.alfa}
+                                                </td>
+                                                <td
+                                                    className={`border-base-300 border px-1.5 py-1 text-center ${
+                                                        isStatusDirty
+                                                            ? 'bg-primary/10 ring-primary/50 ring-1 ring-inset'
+                                                            : ''
+                                                    }`}
                                                 >
-                                                    {row.status_label}
-                                                </span>
-                                            </td>
-                                        </tr>
-                                    ))
+                                                    {canManage ? (
+                                                        <select
+                                                            aria-label={`Status ${row.nama}`}
+                                                            value={
+                                                                row.manual_override_value
+                                                            }
+                                                            onChange={(e) =>
+                                                                setStudentStatusOverride(
+                                                                    row.mahasiswa_id,
+                                                                    e.target
+                                                                        .value,
+                                                                )
+                                                            }
+                                                            className={`h-7 w-full min-w-32 cursor-pointer rounded-full border px-2 text-center text-[11px] focus:outline-2 focus:outline-offset-0 ${statusSelectToneClass(row.status_key)}`}
+                                                        >
+                                                            <option
+                                                                value=""
+                                                                className="bg-base-100 text-base-content"
+                                                            >
+                                                                Otomatis (
+                                                                {
+                                                                    row.auto_status_label
+                                                                }
+                                                                )
+                                                            </option>
+                                                            <option
+                                                                value="bebas_iqob"
+                                                                className="bg-base-100 text-base-content"
+                                                            >
+                                                                Bebas Iqob
+                                                            </option>
+                                                            <option
+                                                                value="dapat_iqob"
+                                                                className="bg-base-100 text-base-content"
+                                                            >
+                                                                Menerima Iqob
+                                                            </option>
+                                                        </select>
+                                                    ) : (
+                                                        <span
+                                                            className={statusPillClass(
+                                                                row.status_key,
+                                                            )}
+                                                        >
+                                                            {row.status_label}
+                                                        </span>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })
                                 )}
                             </tbody>
                         </table>

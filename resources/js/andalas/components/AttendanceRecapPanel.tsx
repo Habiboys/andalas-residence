@@ -61,6 +61,9 @@ export type MuslimRecapRow = {
     status_key: 'reward' | 'bebas_iqob' | 'dapat_iqob' | 'belum_ada_sesi';
     status_label: string;
     badge_color: 'green' | 'blue' | 'red' | 'gray';
+    manual_status_key?: string | null;
+    auto_status_key?: string;
+    auto_status_label?: string;
 };
 
 export type NonMuslimWeekendMeta = {
@@ -104,6 +107,9 @@ export type NonMuslimRecapRow = {
     status_key: 'bebas_iqob' | 'dapat_iqob' | 'belum_ada_sesi';
     status_label: string;
     badge_color: 'blue' | 'red' | 'gray';
+    manual_status_key?: string | null;
+    auto_status_key?: string;
+    auto_status_label?: string;
 };
 
 export type NonMuslimSubmission = {
@@ -456,7 +462,7 @@ export default function AttendanceRecapPanel({
                                 className="flex-1 gap-1.5 sm:flex-none"
                             >
                                 <FileSpreadsheet className="size-4" />
-                                Lihat Spreadsheet
+                                Kelola Rekap
                             </Button>
                         )}
                     </div>

@@ -12,6 +12,37 @@ use Illuminate\Validation\ValidationException;
 
 class RoomEligibility
 {
+    /** @var array<int, string> */
+    public const STUDENT_EXCLUDED_ROOM_TYPES = ['umum', 'umum_vip'];
+
+    public static function isStudentCategory(string $category): bool
+    {
+        return in_array(strtolower(trim($category)), [
+            'local_kipk',
+            'local_non_kipk',
+            'international',
+            'international_student',
+            'international_free_facility',
+            'student',
+        ], true);
+    }
+
+    public static function isNakesBuilding(Gedung $building): bool
+    {
+        return strtoupper(trim($building->kode_gedung)) === 'NAKES'
+            || stripos($building->nama_gedung, 'nakes') !== false;
+    }
+
+    public static function allowsRoomTypeForCategory(string $category, string $roomType): bool
+    {
+        $normalizedType = strtolower(trim($roomType));
+        if (self::isStudentCategory($category) && in_array($normalizedType, self::STUDENT_EXCLUDED_ROOM_TYPES, true)) {
+            return false;
+        }
+
+        return true;
+    }
+
     /** @return 'campur'|'laki_laki'|'perempuan' */
     public static function buildingGender(Gedung $building): string
     {
@@ -152,6 +183,16 @@ class RoomEligibility
         }
         if ($user->mahasiswaProfil?->residenceRegistrations()->where('stay_kind', 'summer_course')->whereNull('ended_at')->where('status', 'accepted')->exists()) {
             $category = 'summer_course';
+        }
+
+        if ($user->mahasiswaProfil
+            && self::isStudentCategory((string) $category)
+            && self::isNakesBuilding($building)
+            && ! in_array($user->mahasiswaProfil->prodi?->jenjang, ['S2', 'S3'], true)) {
+            $lifecycle = app(ResidenceLifecycle::class);
+            if ($lifecycle->isMaba($user->mahasiswaProfil) || $lifecycle->isBinaan($user->mahasiswaProfil)) {
+                return false;
+            }
         }
 
         return in_array(self::buildingGender($building), ['campur', $user->gender], true)

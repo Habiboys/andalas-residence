@@ -93,37 +93,43 @@ export function roomPrice(
                   };
               })()
             : undefined;
+    const hasPolicyRates = rates.length > 0;
     const rate = directRate ?? derivedSemester;
     if (basis === 'room') return Number(rate?.room_amount ?? 0);
     if (basis === 'group') {
         const roomAmt = Number(rate?.room_amount ?? 0);
         if (roomAmt > 0) return roomAmt;
-        return (
-            Number(
-                rate?.amount ??
-                    (unit === 'year'
-                        ? room.tarif_per_periode
-                        : unit === 'semester'
-                          ? Math.round(Number(room.tarif_per_periode ?? 0) / 2)
-                          : 0) ??
-                    0,
-            ) * Math.max(1, Number(room.kapasitas ?? 1))
-        );
+        const perPersonAmt = rate
+            ? Number(rate.amount ?? 0)
+            : !hasPolicyRates
+              ? unit === 'year'
+                  ? Number(room.tarif_per_periode ?? 0)
+                  : unit === 'semester'
+                    ? Math.round(Number(room.tarif_per_periode ?? 0) / 2)
+                    : 0
+              : 0;
+        return perPersonAmt * Math.max(1, Number(room.kapasitas ?? 1));
     }
-    return Number(
-        (unit === 'day' && isStudent
-            ? Number(rate?.student_amount ?? 0) > 0
-                ? rate?.student_amount
-                : rate?.amount
-            : rate?.amount) ??
-            (unit === 'year'
+    if (!rate) {
+        if (hasPolicyRates) return 0;
+        return Number(
+            unit === 'year'
                 ? room.tarif_per_periode
                 : unit === 'semester'
                   ? Math.round(Number(room.tarif_per_periode ?? 0) / 2)
-                  : 0) ??
-            0,
+                  : 0,
+        );
+    }
+    return Number(
+        unit === 'day' && isStudent
+            ? Number(rate.student_amount ?? 0) > 0
+                ? rate.student_amount
+                : rate.amount
+            : rate.amount,
     );
 }
+
+const STUDENT_EXCLUDED_ROOM_TYPES = new Set(['umum', 'umum_vip']);
 
 function parseFacilities(raw?: string): string[] {
     if (!raw) return [];
@@ -169,9 +175,22 @@ export default function RoomCatalog({
     const [sort, setSort] = useState('price');
     const [detailRoom, setDetailRoom] = useState<CatalogRoom | null>(null);
 
+    const eligibleRooms = useMemo(
+        () =>
+            isStudent
+                ? rooms.filter(
+                      (room) =>
+                          !STUDENT_EXCLUDED_ROOM_TYPES.has(
+                              room.tipe_kamar.toLowerCase().trim(),
+                          ),
+                  )
+                : rooms,
+        [rooms, isStudent],
+    );
+
     const buildings = Array.from(
         new Map(
-            rooms.map((room) => [
+            eligibleRooms.map((room) => [
                 room.lantai?.gedung_id,
                 room.lantai?.gedung?.nama_gedung,
             ]),
@@ -180,7 +199,7 @@ export default function RoomCatalog({
 
     const filtered = useMemo(
         () =>
-            rooms
+            eligibleRooms
                 .filter(
                     (room) =>
                         (!building || room.lantai?.gedung_id === building) &&
@@ -189,13 +208,27 @@ export default function RoomCatalog({
                             .toLowerCase()
                             .includes(search.toLowerCase()),
                 )
-                .sort((a, b) =>
-                    sort === 'price'
-                        ? roomPrice(a, rates, unit, basis, isStudent) -
-                          roomPrice(b, rates, unit, basis, isStudent)
-                        : a.nomor_kamar.localeCompare(b.nomor_kamar),
-                ),
-        [rooms, building, type, search, sort, rates, unit, basis, isStudent],
+                .sort((a, b) => {
+                    if (sort === 'price') {
+                        const pa = roomPrice(a, rates, unit, basis, isStudent);
+                        const pb = roomPrice(b, rates, unit, basis, isStudent);
+                        const effA = pa > 0 ? pa : Number.MAX_SAFE_INTEGER;
+                        const effB = pb > 0 ? pb : Number.MAX_SAFE_INTEGER;
+                        if (effA !== effB) return effA - effB;
+                    }
+                    return a.nomor_kamar.localeCompare(b.nomor_kamar);
+                }),
+        [
+            eligibleRooms,
+            building,
+            type,
+            search,
+            sort,
+            rates,
+            unit,
+            basis,
+            isStudent,
+        ],
     );
 
     const pageSize = 9;
@@ -203,7 +236,7 @@ export default function RoomCatalog({
     const currentPage = Math.min(page, Math.max(1, totalPages));
     const hasFilter = Boolean(search || building || type);
 
-    const selectedRoom = rooms.find((r) => r.id === selected);
+    const selectedRoom = eligibleRooms.find((r) => r.id === selected);
     const unitLabel = unitLabelMap[unit] ?? unit;
     const basisLabel =
         basis === 'room' ? 'kamar' : basis === 'group' ? 'grup' : 'orang';
@@ -286,7 +319,7 @@ export default function RoomCatalog({
                 >
                     <option value="">Semua tipe</option>
                     {Array.from(
-                        new Set(rooms.map((room) => room.tipe_kamar)),
+                        new Set(eligibleRooms.map((room) => room.tipe_kamar)),
                     ).map((value) => (
                         <option key={value} value={value}>
                             {roomTypeName(catalog, value)}
@@ -631,13 +664,49 @@ function RoomDetailModal({
             room.available_places != null &&
             room.available_places < (room.kapasitas ?? 0));
 
-    const matchingRates = rates.filter(
-        (r) =>
-            r.gedung_id === room.lantai?.gedung_id &&
-            (r.tipe_kamar === room.tipe_kamar ||
-                (r.unit === 'day' && r.tipe_kamar === 'umum')) &&
-            (!allowedUnits || allowedUnits.includes(r.unit)),
-    );
+    const matchingRates = (() => {
+        const direct = rates.filter(
+            (r) =>
+                r.gedung_id === room.lantai?.gedung_id &&
+                r.unit === unit &&
+                (r.tipe_kamar === room.tipe_kamar ||
+                    (unit === 'day' && r.tipe_kamar === 'umum')) &&
+                (!allowedUnits || allowedUnits.includes(r.unit)),
+        );
+        if (direct.length > 0) {
+            const exactType = direct.filter(
+                (r) => r.tipe_kamar === room.tipe_kamar,
+            );
+            return exactType.length > 0 ? exactType : direct.slice(0, 1);
+        }
+        if (unit === 'semester') {
+            const yearly = rates.find(
+                (r) =>
+                    r.gedung_id === room.lantai?.gedung_id &&
+                    r.tipe_kamar === room.tipe_kamar &&
+                    r.unit === 'year',
+            );
+            if (yearly) {
+                return [
+                    {
+                        ...yearly,
+                        unit: 'semester',
+                        amount: String(Math.round(Number(yearly.amount) / 2)),
+                        room_amount:
+                            yearly.room_amount != null &&
+                            Number(yearly.room_amount) > 0
+                                ? String(
+                                      Math.round(
+                                          Number(yearly.room_amount) / 2,
+                                      ),
+                                  )
+                                : null,
+                    },
+                ];
+            }
+        }
+        return [];
+    })();
 
     return (
         <div

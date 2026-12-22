@@ -14,11 +14,13 @@ class FloorRoomAvailability
     public function catalog(User $user): Collection
     {
         $buildingEligibility = [];
+        $userCategory = (string) ($user->client_profile_category?->value ?? 'student');
         $rooms = RoomEligibility::available()->withCount(['penempatanKamar as active_occupants_count' => fn ($query) => $query->where('status', 'aktif')])->get()
-            ->filter(function (Kamar $room) use ($user, &$buildingEligibility): bool {
+            ->filter(function (Kamar $room) use ($user, $userCategory, &$buildingEligibility): bool {
                 $buildingEligibility[$room->lantai->gedung_id] ??= RoomEligibility::allows($room->lantai->gedung, $user);
 
                 return $room->lantai->booking_open && $buildingEligibility[$room->lantai->gedung_id]
+                    && RoomEligibility::allowsRoomTypeForCategory($userCategory, $room->tipe_kamar)
                     && RoomEligibility::allowsRoomGender($room->lantai->gedung, $room->tipe_kamar, $user->gender)
                     && RoomEligibility::allowsType($room->lantai->gedung, $room->tipe_kamar, $room->kapasitas);
             });
