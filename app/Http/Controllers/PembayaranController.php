@@ -184,7 +184,9 @@ class PembayaranController extends Controller
                 'payment_bank_account_id' => $targetAccount?->id,
                 'rekening_tujuan' => $rekeningTujuan,
                 'nama_bank' => $validated['nama_bank'] ?? null,
-                'nomor_rekening_pengirim' => $validated['nomor_rekening_pengirim'] ?? null,
+                'nomor_rekening_pengirim' => filled($validated['nomor_rekening_pengirim'] ?? null)
+                    ? trim((string) $validated['nomor_rekening_pengirim'])
+                    : null,
                 'atas_nama_pengirim' => $validated['atas_nama_pengirim'] ?? null,
                 'bukti_transfer_path' => $path,
                 'tanggal_bayar' => isset($validated['tanggal_bayar']) ? Carbon::parse($validated['tanggal_bayar']) : now(),

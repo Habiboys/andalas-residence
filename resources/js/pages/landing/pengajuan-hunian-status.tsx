@@ -416,10 +416,13 @@ export default function PengajuanHunianStatus({
                                             }
                                         />
                                     </FormField>
-                                    <FormField label="Nomor Rekening Pengirim">
+                                    <FormField
+                                        label="Nomor Rekening Pengirim (Opsional)"
+                                        hint="Kosongkan jika membayar melalui teller bank / setor tunai."
+                                    >
                                         <input
-                                            required
                                             className={inputClass}
+                                            placeholder="Opsional — kosongkan jika via teller bank"
                                             value={
                                                 form.data
                                                     .nomor_rekening_pengirim

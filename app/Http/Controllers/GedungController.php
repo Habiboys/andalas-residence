@@ -106,10 +106,10 @@ class GedungController extends Controller
     {
         $this->authorizePermission($request, 'gedung.manage');
 
-        if ($gedung->lantai()->whereHas('kamar.penempatanKamar')->exists()) {
+        if ($gedung->lantai()->whereHas('kamar.penempatanKamar', fn ($query) => $query->where('status', 'aktif'))->exists()) {
             return redirect()->back()->with('toast', [
                 'type' => 'error',
-                'message' => "Gedung {$gedung->nama_gedung} tidak dapat dihapus karena ada kamar yang berisi penghuni.",
+                'message' => "Gedung {$gedung->nama_gedung} tidak dapat dihapus karena ada kamar yang masih memiliki penghuni aktif.",
             ]);
         }
 

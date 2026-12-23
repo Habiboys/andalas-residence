@@ -4,10 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Models\Kamar;
 use App\Models\Lantai;
+use App\Models\PendingRoomPlacement;
+use App\Models\PenempatanKamar;
+use App\Models\ResidenceRegistration;
+use App\Models\RoomContract;
 use App\Services\AuditLogService;
 use App\Services\ResidenceBuildingAccess;
 use App\Services\ResidencePhotoGallery;
 use App\Services\RoomEligibility;
+use App\Services\RoomReservations;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -70,15 +75,30 @@ class KamarController extends Controller
     {
         $this->authorizePermission($request, 'gedung.manage');
 
-        if ($lantai->kamar()->whereHas('penempatanKamar')->exists()) {
+        if ($lantai->kamar()->whereHas('penempatanKamar', fn ($query) => $query->where('status', 'aktif'))->exists()) {
             return redirect()->back()->with('toast', [
                 'type' => 'error',
-                'message' => "Lantai {$lantai->nama_lantai} tidak dapat dihapus karena ada kamar yang berisi penghuni.",
+                'message' => "Lantai {$lantai->nama_lantai} tidak dapat dihapus karena masih ada kamar yang berisi penghuni aktif.",
+            ]);
+        }
+
+        $roomIds = $lantai->kamar()->pluck('id')->all();
+        if ($roomIds !== [] && PendingRoomPlacement::whereIn('kamar_id', $roomIds)->where('status', PendingRoomPlacement::STATUS_WAITING)->exists()) {
+            return redirect()->back()->with('toast', [
+                'type' => 'error',
+                'message' => "Lantai {$lantai->nama_lantai} tidak dapat dihapus karena masih ada penempatan penghuni yang menunggu.",
             ]);
         }
 
         $buildingId = $lantai->gedung_id;
-        $lantai->delete();
+        DB::transaction(function () use ($lantai, $roomIds): void {
+            if ($roomIds !== []) {
+                PenempatanKamar::whereIn('kamar_id', $roomIds)->where('status', '!=', 'aktif')->update(['kamar_id' => null]);
+                RoomContract::whereIn('kamar_id', $roomIds)->update(['kamar_id' => null]);
+                ResidenceRegistration::whereIn('reserved_room_id', $roomIds)->update(['reserved_room_id' => null]);
+            }
+            $lantai->delete();
+        });
 
         return redirect()->route('andalas.gedung.show', $buildingId)->with('toast', [
             'type' => 'success',
@@ -161,28 +181,77 @@ class KamarController extends Controller
 
     public function destroy(Request $request, Kamar $kamar): RedirectResponse
     {
+        $kamar->loadMissing('lantai.gedung');
         $this->authorizeRoomManagement($request, $kamar->lantai->gedung_id);
 
-        if ($kamar->penempatanKamar()->exists()) {
+        if ($kamar->penempatanKamar()->where('status', 'aktif')->exists()) {
             return redirect()->back()->with('toast', [
                 'type' => 'error',
-                'message' => "Kamar {$kamar->nomor_kamar} tidak dapat dihapus karena berisi penghuni.",
+                'message' => "Kamar {$kamar->nomor_kamar} tidak dapat dihapus karena masih berisi penghuni aktif.",
+            ]);
+        }
+
+        if (app(RoomReservations::class)->count($kamar) > 0) {
+            return redirect()->back()->with('toast', [
+                'type' => 'error',
+                'message' => "Kamar {$kamar->nomor_kamar} tidak dapat dihapus karena sedang direservasi oleh pendaftar aktif.",
+            ]);
+        }
+
+        if (PendingRoomPlacement::where('kamar_id', $kamar->id)->where('status', PendingRoomPlacement::STATUS_WAITING)->exists()) {
+            return redirect()->back()->with('toast', [
+                'type' => 'error',
+                'message' => "Kamar {$kamar->nomor_kamar} tidak dapat dihapus karena masih memiliki penempatan penghuni yang menunggu.",
             ]);
         }
 
         $floorId = $kamar->lantai_id;
-        $kamar->delete();
+        $roomNumber = $kamar->nomor_kamar;
+        $buildingName = $kamar->lantai?->gedung?->nama_gedung ?? 'Asrama';
+        $before = $kamar->toArray();
+
+        DB::transaction(function () use ($kamar, $roomNumber, $buildingName): void {
+            $lockedRoom = Kamar::query()->lockForUpdate()->findOrFail($kamar->id);
+            $noteTag = "Riwayat eks Kamar {$roomNumber} ({$buildingName})";
+
+            PenempatanKamar::query()
+                ->where('kamar_id', $lockedRoom->id)
+                ->where('status', '!=', 'aktif')
+                ->get()
+                ->each(function (PenempatanKamar $placement) use ($noteTag): void {
+                    $existingNote = trim((string) ($placement->catatan ?? ''));
+                    $nextNote = str_contains($existingNote, $noteTag)
+                        ? $existingNote
+                        : trim(($existingNote !== '' ? $existingNote.' · ' : '').$noteTag);
+                    $placement->update([
+                        'kamar_id' => null,
+                        'catatan' => $nextNote,
+                    ]);
+                });
+
+            RoomContract::query()
+                ->where('kamar_id', $lockedRoom->id)
+                ->update(['kamar_id' => null]);
+
+            ResidenceRegistration::query()
+                ->where('reserved_room_id', $lockedRoom->id)
+                ->update(['reserved_room_id' => null]);
+
+            $lockedRoom->delete();
+        });
+
+        AuditLogService::log($request->user(), 'delete_kamar', $kamar, $before, null, $request);
 
         if ($request->user()->hasRole('fasilitator') && ! $request->user()->can('gedung.manage')) {
             return redirect()->route('fasilitator.kelola-kamar')->with('toast', [
                 'type' => 'success',
-                'message' => 'Kamar dihapus.',
+                'message' => "Kamar {$roomNumber} berhasil dihapus.",
             ]);
         }
 
         return redirect()->route('andalas.lantai.show', $floorId)->with('toast', [
             'type' => 'success',
-            'message' => 'Kamar dihapus.',
+            'message' => "Kamar {$roomNumber} berhasil dihapus.",
         ]);
     }
 

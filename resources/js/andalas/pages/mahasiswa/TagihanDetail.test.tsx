@@ -107,7 +107,10 @@ it('shows destination bank accounts, deadline countdown, and proof upload form w
     expect(html).toContain('2100020199999');
     expect(html).toContain('RPL 014 UNAND Asrama');
     expect(html).toContain('Bank Pengirim');
-    expect(html).toContain('Nomor Rekening Pengirim');
+    expect(html).toContain('Nomor Rekening Pengirim (Opsional)');
+    expect(html).not.toMatch(
+        /placeholder="Opsional — kosongkan jika setor via teller bank"[^>]*required/,
+    );
     expect(html).toContain('Atas Nama Pengirim');
     expect(html).toContain('Jumlah Pembayaran');
     expect(html).toContain('Tanggal dan Jam Pembayaran');

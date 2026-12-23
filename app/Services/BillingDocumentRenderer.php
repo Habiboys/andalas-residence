@@ -116,13 +116,13 @@ class BillingDocumentRenderer
         $statusBadge = $this->resolveStatusBadge($invoice, $isReceipt, $remaining, $paid, $hasPendingProof);
         $snapshot = is_array($invoice->residence_snapshot) ? $invoice->residence_snapshot : [];
 
-        $buildingName = $placement !== null
+        $buildingName = $placement?->kamar?->lantai?->gedung !== null
             ? (string) $placement->kamar->lantai->gedung->nama_gedung
             : (string) ($snapshot['building'] ?? '');
-        $roomNumber = $placement !== null
+        $roomNumber = $placement?->kamar !== null
             ? (string) $placement->kamar->nomor_kamar
             : (string) ($snapshot['room'] ?? '');
-        $roomType = $placement !== null
+        $roomType = $placement?->kamar !== null
             ? (string) $placement->kamar->tipe_kamar
             : (string) ($snapshot['type'] ?? '');
 

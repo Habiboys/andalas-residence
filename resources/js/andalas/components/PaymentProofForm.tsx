@@ -208,10 +208,13 @@ export function PaymentProofForm({
                     />
                 </FormField>
 
-                <FormField label="Nomor Rekening Pengirim">
+                <FormField
+                    label="Nomor Rekening Pengirim (Opsional)"
+                    hint="Kosongkan jika membayar melalui teller bank / setor tunai."
+                >
                     <input
                         className={`${inputClass} min-w-0 max-w-full`}
-                        placeholder="Nomor rekening pengirim"
+                        placeholder="Opsional — kosongkan jika setor via teller bank"
                         value={form.data.nomor_rekening_pengirim}
                         onChange={(event) =>
                             form.setData(
@@ -219,7 +222,6 @@ export function PaymentProofForm({
                                 event.target.value,
                             )
                         }
-                        required
                     />
                 </FormField>
 

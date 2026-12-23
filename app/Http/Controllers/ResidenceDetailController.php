@@ -65,12 +65,12 @@ class ResidenceDetailController extends Controller
         $this->authorizeAnyPermission($request, ['mahasiswa.view', 'penempatan.view']);
         $mahasiswa->load(['user', 'prodi', 'penempatanKamar.kamar.lantai.gedung', 'penempatanKamar.periode']);
         if ($this->isBuildingScoped($request->user())) {
-            abort_unless($mahasiswa->penempatanKamar->contains(fn ($placement) => ResidenceBuildingAccess::allows($request->user(), $placement->kamar->lantai->gedung_id)), 403);
+            abort_unless($mahasiswa->penempatanKamar->contains(fn ($placement) => $placement->kamar !== null && ResidenceBuildingAccess::allows($request->user(), $placement->kamar->lantai->gedung_id)), 403);
         }
         $fullProfile = $request->user()->can('mahasiswa.view');
         $placements = $mahasiswa->penempatanKamar;
         if ($this->isBuildingScoped($request->user())) {
-            $placements = $placements->filter(fn ($placement) => ResidenceBuildingAccess::allows($request->user(), $placement->kamar->lantai->gedung_id))->values();
+            $placements = $placements->filter(fn ($placement) => $placement->kamar !== null && ResidenceBuildingAccess::allows($request->user(), $placement->kamar->lantai->gedung_id))->values();
         }
 
         return $this->render($request, 'resident', [

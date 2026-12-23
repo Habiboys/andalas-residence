@@ -483,7 +483,7 @@ class PublicStayApplicationController extends Controller
         $validated = $request->validate([
             'payment_bank_account_id' => ['required', 'uuid', Rule::exists('payment_bank_accounts', 'id')->where('is_active', true)],
             'nama_bank' => ['required', 'string', 'max:50'],
-            'nomor_rekening_pengirim' => ['required', 'string', 'max:50'],
+            'nomor_rekening_pengirim' => ['nullable', 'string', 'max:50'],
             'atas_nama_pengirim' => ['required', 'string', 'max:150'],
             'tanggal_bayar' => ['required', 'date'],
             'bukti_transfer' => ['required', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
@@ -548,7 +548,9 @@ class PublicStayApplicationController extends Controller
                     'metode_pembayaran' => 'transfer_bank',
                     'rekening_tujuan' => $targetLabel,
                     'nama_bank' => $validated['nama_bank'],
-                    'nomor_rekening_pengirim' => $validated['nomor_rekening_pengirim'],
+                    'nomor_rekening_pengirim' => filled($validated['nomor_rekening_pengirim'] ?? null)
+                        ? trim((string) $validated['nomor_rekening_pengirim'])
+                        : null,
                     'atas_nama_pengirim' => $validated['atas_nama_pengirim'],
                     'tanggal_bayar' => Carbon::parse($validated['tanggal_bayar']),
                     'bukti_transfer_path' => $path,
