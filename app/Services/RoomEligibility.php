@@ -105,8 +105,12 @@ class RoomEligibility
         return 'orang';
     }
 
-    public static function roomFacilities(Gedung $building, string $roomType): string
+    public static function roomFacilities(Gedung $building, string $roomType, ?Kamar $room = null): string
     {
+        if ($room !== null && $room->fasilitas !== null) {
+            return trim((string) $room->fasilitas);
+        }
+
         $normalizedType = strtolower(trim($roomType));
         if (! is_array($building->room_types)) {
             return '';

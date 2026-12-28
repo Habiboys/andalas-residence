@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * @property list<string>|null $photos
@@ -12,7 +13,7 @@ class Kamar extends BaseModel
 {
     protected $table = 'kamar';
 
-    protected $fillable = ['lantai_id', 'nomor_kamar', 'kapasitas', 'status', 'tipe_kamar', 'tarif_per_periode', 'foto', 'photos'];
+    protected $fillable = ['lantai_id', 'nomor_kamar', 'kapasitas', 'status', 'tipe_kamar', 'tarif_per_periode', 'fasilitas', 'foto', 'photos'];
 
     protected function casts(): array
     {
@@ -35,6 +36,12 @@ class Kamar extends BaseModel
     public function aset(): HasMany
     {
         return $this->hasMany(Aset::class);
+    }
+
+    /** @return HasOne<RoomAssetInventory, $this> */
+    public function assetInventory(): HasOne
+    {
+        return $this->hasOne(RoomAssetInventory::class, 'kamar_id');
     }
 
     /** @return HasMany<RoomPreference, $this> */

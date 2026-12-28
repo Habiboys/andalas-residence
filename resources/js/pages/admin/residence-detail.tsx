@@ -61,6 +61,7 @@ type Room = {
     kapasitas: number;
     tipe_kamar: string;
     status: string;
+    fasilitas?: string | null;
     occupants_count?: number;
     aset_count?: number;
     tarif_per_periode?: string;
@@ -772,9 +773,13 @@ export default function ResidenceDetail({
                                                 : 'Belum dikonfigurasi',
                                         ],
                                         [
-                                            'Fasilitas menurut master',
-                                            type_definition?.facilities ||
-                                                'Belum diisi',
+                                            'Fasilitas kamar',
+                                            room.fasilitas !== null &&
+                                            room.fasilitas !== undefined
+                                                ? room.fasilitas ||
+                                                  'Belum diisi'
+                                                : type_definition?.facilities ||
+                                                  'Belum diisi',
                                         ],
                                     ]}
                                 />

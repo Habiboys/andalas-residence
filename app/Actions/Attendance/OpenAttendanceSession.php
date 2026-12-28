@@ -72,4 +72,53 @@ class OpenAttendanceSession
 
         return ['session' => $session, 'token' => $token];
     }
+
+    /**
+     * Initialize a closed historical attendance session so facilitators can manage
+     * attendance retroactively via Kelola Rekap (e.g. after server downtime).
+     *
+     * @return array{session: AttendanceSession, token: string}
+     */
+    public function handlePast(
+        Kegiatan $activity,
+        User $facilitator,
+        CarbonInterface $opensAt,
+        CarbonInterface $expiresAt,
+        float $latitude = -0.9145,
+        float $longitude = 100.46,
+        int $radiusMeters = 50,
+        int $maximumAccuracyMeters = 100,
+    ): array {
+        if ($activity->attendanceSession()->exists()) {
+            throw ValidationException::withMessages(['kegiatan' => 'Satu kegiatan hanya memiliki satu sesi absensi.']);
+        }
+
+        if ($expiresAt->gt(now())) {
+            throw ValidationException::withMessages(['past_date' => 'Waktu sesi kegiatan lampau tidak boleh berada di masa depan.']);
+        }
+
+        $token = Str::random(64);
+        $session = AttendanceSession::create([
+            'kegiatan_id' => $activity->id,
+            'facilitator_id' => $facilitator->id,
+            'qr_token_hash' => hash('sha256', $token),
+            'qr_token' => $token,
+            'opens_at' => $opensAt,
+            'expires_at' => $expiresAt,
+            'closed_at' => $expiresAt,
+            'facilitator_latitude' => $latitude,
+            'facilitator_longitude' => $longitude,
+            'facilitator_accuracy_meters' => 0,
+            'facilitator_located_at' => $opensAt,
+            'anchor_latitude' => $latitude,
+            'anchor_longitude' => $longitude,
+            'radius_meters' => max(10, $radiusMeters),
+            'maximum_accuracy_meters' => max(50, $maximumAccuracyMeters),
+            'manual_location' => true,
+        ]);
+
+        app(AttendanceRoster::class)->capture($session);
+
+        return ['session' => $session, 'token' => $token];
+    }
 }

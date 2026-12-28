@@ -32,7 +32,7 @@ class FloorRoomAvailability
             $reservations = $held->get($room->id, collect());
             $exclusive = $reservations->contains('billing_basis', 'room') || in_array($room->id, $exclusiveRooms, true);
             $room->setAttribute('available_places', $exclusive ? 0 : max(0, $room->kapasitas - $room->active_occupants_count - $reservations->count()));
-            $room->setAttribute('facilities', RoomEligibility::roomFacilities($room->lantai->gedung, $room->tipe_kamar));
+            $room->setAttribute('facilities', RoomEligibility::roomFacilities($room->lantai->gedung, $room->tipe_kamar, $room));
             $room->setAttribute('capacity_unit', RoomEligibility::roomCapacityUnit($room->lantai->gedung, $room->tipe_kamar));
             $room->setAttribute('room_gender', RoomEligibility::roomGender($room->lantai->gedung, $room->tipe_kamar));
 

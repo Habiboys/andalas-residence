@@ -47,7 +47,9 @@ export default function TemporaryStays({
     notifications?: { id: string; data: { message: string } }[];
 }) {
     usePoll(10000, { only: ['stays', 'notifications'] });
+    const canCreate = !facilitator;
     const [activeView, setActiveView] = useState<'list' | 'create'>('list');
+    const showCreate = canCreate && activeView === 'create';
 
     return (
         <div className="space-y-5">
@@ -55,7 +57,7 @@ export default function TemporaryStays({
                 title="Sewa Umum & Summer Course"
                 subtitle={
                     facilitator
-                        ? 'Catat penyewaan umum kamar kosong pada gedung penugasan Anda serta pantau daftar penghuni.'
+                        ? 'Pantau daftar pengajuan dan penghuni sewa umum serta Summer Course pada gedung penugasan Anda.'
                         : 'Catat penyewaan umum maupun kegiatan Summer Course dengan pemilihan satu atau banyak kamar kosong.'
                 }
                 actions={
@@ -66,64 +68,69 @@ export default function TemporaryStays({
                         >
                             Buka Daftar Pengajuan
                         </Link>
-                        {activeView === 'list' ? (
-                            <Button
-                                type="button"
-                                size="sm"
-                                onClick={() => setActiveView('create')}
-                                className="gap-1.5"
-                            >
-                                <Plus className="size-4" aria-hidden="true" />
-                                Tambah Pengajuan Sewa
-                            </Button>
-                        ) : (
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => setActiveView('list')}
-                                className="gap-1.5"
-                            >
-                                <ArrowLeft
-                                    className="size-4"
-                                    aria-hidden="true"
-                                />
-                                Kembali ke Daftar Sewaan
-                            </Button>
-                        )}
+                        {canCreate &&
+                            (activeView === 'list' ? (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => setActiveView('create')}
+                                    className="gap-1.5"
+                                >
+                                    <Plus
+                                        className="size-4"
+                                        aria-hidden="true"
+                                    />
+                                    Tambah Pengajuan Sewa
+                                </Button>
+                            ) : (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => setActiveView('list')}
+                                    className="gap-1.5"
+                                >
+                                    <ArrowLeft
+                                        className="size-4"
+                                        aria-hidden="true"
+                                    />
+                                    Kembali ke Daftar Sewaan
+                                </Button>
+                            ))}
                     </div>
                 }
             />
 
-            <div role="tablist" className="tabs tabs-box w-fit">
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeView === 'list'}
-                    onClick={() => setActiveView('list')}
-                    className={`tab gap-1.5 ${activeView === 'list' ? 'tab-active font-semibold' : ''}`}
-                >
-                    <List className="size-3.5" aria-hidden="true" />
-                    Daftar Sewaan ({stays.length})
-                </button>
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeView === 'create'}
-                    onClick={() => setActiveView('create')}
-                    className={`tab gap-1.5 ${activeView === 'create' ? 'tab-active font-semibold' : ''}`}
-                >
-                    <Plus className="size-3.5" aria-hidden="true" />
-                    Form Tambah Pengajuan
-                </button>
-            </div>
+            {canCreate && (
+                <div role="tablist" className="tabs tabs-box w-fit">
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeView === 'list'}
+                        onClick={() => setActiveView('list')}
+                        className={`tab gap-1.5 ${activeView === 'list' ? 'tab-active font-semibold' : ''}`}
+                    >
+                        <List className="size-3.5" aria-hidden="true" />
+                        Daftar Sewaan ({stays.length})
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeView === 'create'}
+                        onClick={() => setActiveView('create')}
+                        className={`tab gap-1.5 ${activeView === 'create' ? 'tab-active font-semibold' : ''}`}
+                    >
+                        <Plus className="size-3.5" aria-hidden="true" />
+                        Form Tambah Pengajuan
+                    </button>
+                </div>
+            )}
 
-            {activeView === 'create' ? (
+            {showCreate ? (
                 <Card className="space-y-4 p-5">
                     <div>
                         <h2 className="text-base font-semibold">
-                            Input Pendaftaran Sewa Umum
-                            {!facilitator ? ' & Summer Course' : ''}
+                            Input Pendaftaran Sewa Umum &amp; Summer Course
                         </h2>
                         <p className="text-muted text-xs">
                             Hanya menampilkan kamar kosong tanpa penghuni. Anda
@@ -133,7 +140,7 @@ export default function TemporaryStays({
                     </div>
                     <OfficerPublicStayForm
                         catalog={publicBookingCatalog}
-                        allowSummerCourse={!facilitator}
+                        allowSummerCourse
                         onSuccess={() => setActiveView('list')}
                     />
                 </Card>

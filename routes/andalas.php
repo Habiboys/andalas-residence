@@ -243,6 +243,7 @@ Route::middleware(['auth', 'verified', EnsureResidenceAccountAccess::class])->gr
         Route::put('/lantai/{lantai}/availability', [KamarController::class, 'updateAvailability'])->name('lantai.availability');
         Route::delete('/lantai/{lantai}', [KamarController::class, 'destroyLantai'])->name('lantai.destroy');
         Route::post('/kamar', [KamarController::class, 'store'])->name('kamar.store');
+        Route::post('/kamar/room-types', [KamarController::class, 'storeBuildingRoomType'])->name('kamar.room-types.store');
         Route::put('/kamar/{kamar}', [KamarController::class, 'update'])->name('kamar.update');
         Route::patch('/kamar/{kamar}/status', [KamarController::class, 'updateStatus'])->name('kamar.status');
         Route::delete('/kamar/{kamar}', [KamarController::class, 'destroy'])->name('kamar.destroy');
@@ -252,6 +253,8 @@ Route::middleware(['auth', 'verified', EnsureResidenceAccountAccess::class])->gr
         Route::put('/stok-aset/{stokAset}', [StokAsetController::class, 'update'])->name('stok-aset.update');
         Route::delete('/stok-aset/{stokAset}', [StokAsetController::class, 'destroy'])->name('stok-aset.destroy');
         Route::get('/aset/template', [AsetController::class, 'template'])->name('aset.template');
+        Route::get('/aset/export', [AsetController::class, 'export'])->name('aset.export');
+        Route::put('/aset/room-inventory/{kamar}', [AsetController::class, 'saveRoomInventory'])->name('aset.room-inventory.save');
         Route::get('/aset/{aset}', [ResidenceDetailController::class, 'asset'])->name('aset.show');
         Route::post('/aset/import', [AsetController::class, 'import'])->name('aset.import');
         Route::post('/aset', [AsetController::class, 'store'])->name('aset.store');
@@ -270,7 +273,7 @@ Route::middleware(['auth', 'verified', EnsureResidenceAccountAccess::class])->gr
 
         // Registration, placement, payment, tiket, absensi, pengajuan
         Route::post('/registrations', [ResidenceRegistrationController::class, 'store'])->name('registrations.store');
-        Route::post('/temporary-stays', [TemporaryStayController::class, 'store'])->middleware('role:superadmin|staff_admin|admin_layanan|fasilitator')->name('temporary-stays.store');
+        Route::post('/temporary-stays', [TemporaryStayController::class, 'store'])->middleware('role:superadmin|staff_admin|admin_layanan')->name('temporary-stays.store');
         Route::patch('/registrations/{registration}', [ResidenceRegistrationController::class, 'update'])->name('registrations.update');
         Route::post('/checkout', [CheckoutController::class, 'store'])->name('checkout.store');
         Route::post('/checkout/initiate/{placement}', [CheckoutController::class, 'initiateByOfficer'])->name('checkout.initiate');

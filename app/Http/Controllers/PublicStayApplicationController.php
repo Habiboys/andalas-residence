@@ -142,9 +142,7 @@ class PublicStayApplicationController extends Controller
                             : '/storage/'.ltrim($path, '/'),
                         array_filter($rawPhotos, fn (string $p): bool => trim($p) !== ''),
                     ));
-                    $facilitiesRaw = is_array($building->room_types)
-                        ? (string) (collect($building->room_types)->firstWhere('type', $room->tipe_kamar)['facilities'] ?? '')
-                        : '';
+                    $facilitiesRaw = RoomEligibility::roomFacilities($building, $room->tipe_kamar, $room);
                     $facilitiesList = array_values(array_filter(
                         array_map('trim', explode(',', $facilitiesRaw)),
                         fn (string $item): bool => $item !== '',

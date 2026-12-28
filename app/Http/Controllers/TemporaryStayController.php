@@ -19,23 +19,27 @@ class TemporaryStayController extends Controller
     /** @return array<string, mixed> */
     public function payload(Request $request): array
     {
-        $facilitator = $request->user()->hasRole('fasilitator');
+        $isManager = ResidenceWorkflowAccess::manager($request->user());
+        $facilitator = $request->user()->hasRole('fasilitator') && ! $isManager;
         $buildings = ResidenceBuildingAccess::ids($request->user());
 
         return [
             'facilitator' => $facilitator,
-            'rooms' => RoomEligibility::available()
-                ->when($facilitator, fn ($query) => $query->whereHas('lantai', fn ($floors) => $floors->whereIn('gedung_id', $buildings)))
-                ->get()
-                ->filter(fn (Kamar $room): bool => RoomEligibility::allowsType($room->lantai->gedung, $room->tipe_kamar, $room->kapasitas)
-                    && $room->penempatanKamar()->where('status', 'aktif')->count() === 0
-                    && app(RoomReservations::class)->count($room) === 0)
-                ->each(function (Kamar $room): void {
-                    $room->setAttribute('room_gender', RoomEligibility::roomGender($room->lantai->gedung, $room->tipe_kamar));
-                    $room->setAttribute('capacity_unit', RoomEligibility::roomCapacityUnit($room->lantai->gedung, $room->tipe_kamar));
-                })
-                ->values(),
-            'publicBookingCatalog' => PublicStayApplicationController::availableCatalog($facilitator ? array_values($buildings) : null),
+            'rooms' => $facilitator
+                ? []
+                : RoomEligibility::available()
+                    ->get()
+                    ->filter(fn (Kamar $room): bool => RoomEligibility::allowsType($room->lantai->gedung, $room->tipe_kamar, $room->kapasitas)
+                        && $room->penempatanKamar()->where('status', 'aktif')->count() === 0
+                        && app(RoomReservations::class)->count($room) === 0)
+                    ->each(function (Kamar $room): void {
+                        $room->setAttribute('room_gender', RoomEligibility::roomGender($room->lantai->gedung, $room->tipe_kamar));
+                        $room->setAttribute('capacity_unit', RoomEligibility::roomCapacityUnit($room->lantai->gedung, $room->tipe_kamar));
+                    })
+                    ->values(),
+            'publicBookingCatalog' => $facilitator
+                ? []
+                : PublicStayApplicationController::availableCatalog(),
             'stays' => ResidenceRegistration::with(['studentProfile.user', 'placement.kamar.lantai.gedung', 'reservedRoom.lantai.gedung', 'tagihan', 'application'])
                 ->whereIn('stay_kind', ['summer_course', 'non_student'])
                 ->when($facilitator, fn ($query) => $query->where(function ($q) use ($buildings): void {
@@ -49,9 +53,7 @@ class TemporaryStayController extends Controller
 
     public function store(Request $request, CreateTemporaryStay $create): RedirectResponse
     {
-        $isManager = ResidenceWorkflowAccess::manager($request->user());
-        $isAssignedFacilitator = $request->user()->hasRole('fasilitator') && ResidenceBuildingAccess::ids($request->user()) !== [];
-        abort_unless($isManager || $isAssignedFacilitator, 403);
+        abort_unless(ResidenceWorkflowAccess::manager($request->user()), 403);
         $data = $request->validate([
             'nama' => ['required', 'string', 'max:150'], 'nim_nip' => ['required', 'string', 'max:50'],
             'email' => ['nullable', 'email', 'max:255'], 'no_hp' => ['nullable', 'string', 'max:20'],
@@ -78,14 +80,6 @@ class TemporaryStayController extends Controller
             ? array_values(array_unique(array_map('strval', $data['kamar_ids'])))
             : [(string) $data['kamar_id']];
 
-        if (! $isManager) {
-            abort_unless($data['stay_kind'] === 'non_student', 403);
-            $rooms = Kamar::with('lantai')->whereIn('id', $roomIds)->get();
-            abort_unless($rooms->count() === count($roomIds), 403);
-            foreach ($rooms as $room) {
-                abort_unless(ResidenceBuildingAccess::allows($request->user(), $room->lantai->gedung_id), 403);
-            }
-        }
         if (in_array($data['stay_kind'], ['non_student', 'summer_course'], true)) {
             $data['client_profile_category'] ??= 'non_student';
             if ($data['stay_kind'] === 'non_student') {

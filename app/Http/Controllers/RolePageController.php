@@ -1617,12 +1617,78 @@ class RolePageController extends Controller
         $scoped = $request->user()->hasRole('fasilitator') && ! $request->user()->hasRole('superadmin');
         $ids = ResidenceBuildingAccess::ids($request->user());
 
+        $roomInventories = Kamar::query()
+            ->with(['lantai.gedung:id,kode_gedung,nama_gedung', 'assetInventory'])
+            ->when($scoped, fn ($query) => $query->whereHas('lantai', fn ($floors) => $floors->whereIn('gedung_id', $ids)))
+            ->get()
+            ->map(function (Kamar $room): array {
+                $inv = $room->assetInventory;
+                $hasInventory = $inv !== null;
+                $kasurJumlah = (int) ($inv?->kasur_jumlah ?? 0);
+                $kasurKurang = (int) ($inv?->kasur_kurang ?? 0);
+                $dipanJumlah = (int) ($inv?->dipan_jumlah ?? 0);
+                $dipanKurang = (int) ($inv?->dipan_kurang ?? 0);
+                $mejaJumlah = (int) ($inv?->meja_jumlah ?? 0);
+                $mejaKurang = (int) ($inv?->meja_kurang ?? 0);
+                $kursiJumlah = (int) ($inv?->kursi_jumlah ?? 0);
+                $kursiKurang = (int) ($inv?->kursi_kurang ?? 0);
+                $lemariJumlah = (int) ($inv?->lemari_jumlah ?? 0);
+                $lemariKurang = (int) ($inv?->lemari_kurang ?? 0);
+                $lampuJumlah = (int) ($inv?->lampu_jumlah ?? 0);
+                $lampuKurang = (int) ($inv?->lampu_kurang ?? 0);
+
+                return [
+                    'kamar_id' => $room->id,
+                    'nomor_kamar' => $room->nomor_kamar,
+                    'kapasitas' => (int) $room->kapasitas,
+                    'lantai_id' => $room->lantai_id,
+                    'nomor_lantai' => (int) ($room->lantai?->nomor_lantai ?? 0),
+                    'lantai_nama' => $room->lantai?->nama_lantai ?: ('Lantai '.($room->lantai?->nomor_lantai ?? 1)),
+                    'gedung_id' => $room->lantai?->gedung?->id ?? '',
+                    'gedung_kode' => $room->lantai?->gedung?->kode_gedung ?? '',
+                    'gedung_nama' => $room->lantai?->gedung?->nama_gedung ?? '-',
+                    'has_inventory' => $hasInventory,
+                    'kasur_jumlah' => $kasurJumlah,
+                    'kasur_jenis' => $inv?->kasur_jenis ?? '',
+                    'kasur_kurang' => $kasurKurang,
+                    'kasur_catatan' => $inv?->kasur_catatan ?? '',
+                    'dipan_jumlah' => $dipanJumlah,
+                    'dipan_jenis' => $inv?->dipan_jenis ?? '',
+                    'dipan_kurang' => $dipanKurang,
+                    'dipan_catatan' => $inv?->dipan_catatan ?? '',
+                    'meja_jumlah' => $mejaJumlah,
+                    'meja_kurang' => $mejaKurang,
+                    'meja_catatan' => $inv?->meja_catatan ?? '',
+                    'kursi_jumlah' => $kursiJumlah,
+                    'kursi_kurang' => $kursiKurang,
+                    'kursi_catatan' => $inv?->kursi_catatan ?? '',
+                    'lemari_jumlah' => $lemariJumlah,
+                    'lemari_kurang' => $lemariKurang,
+                    'lemari_catatan' => $inv?->lemari_catatan ?? '',
+                    'lampu_jumlah' => $lampuJumlah,
+                    'lampu_kurang' => $lampuKurang,
+                    'lampu_catatan' => $inv?->lampu_catatan ?? '',
+                    'total_ada' => $kasurJumlah + $dipanJumlah + $mejaJumlah + $kursiJumlah + $lemariJumlah + $lampuJumlah,
+                    'total_kurang' => $kasurKurang + $dipanKurang + $mejaKurang + $kursiKurang + $lemariKurang + $lampuKurang,
+                    'updated_at' => $inv?->updated_at?->toIso8601String(),
+                ];
+            })
+            ->sort(function (array $a, array $b): int {
+                return strcmp($a['gedung_kode'], $b['gedung_kode'])
+                    ?: ($a['nomor_lantai'] <=> $b['nomor_lantai'])
+                    ?: strnatcasecmp($a['nomor_kamar'], $b['nomor_kamar']);
+            })
+            ->values()
+            ->all();
+
         return [
             'aset' => Aset::with(['stokAset', 'kamar.lantai.gedung', 'fasilitasUmum.gedung'])
                 ->when($scoped, fn ($query) => $query->where(fn ($locations) => $locations->whereHas('kamar.lantai', fn ($rooms) => $rooms->whereIn('gedung_id', $ids))->orWhereHas('fasilitasUmum', fn ($facilities) => $facilities->whereIn('gedung_id', $ids))))->get(),
             'gedung' => array_values(array_filter($this->buildingManagementTree(), fn (array $building): bool => ! $scoped || in_array($building['id'], $ids, true))),
             'fasilitas_umum' => FasilitasUmum::with('gedung')->when($scoped, fn ($query) => $query->whereIn('gedung_id', $ids))->orderBy('nama_fasilitas')->get(),
             'stok' => StokAset::withSum('aset as jumlah_ditempatkan', 'jumlah')->orderBy('nama')->get(),
+            'room_inventories' => $roomInventories,
+            'scoped_building_only' => $scoped,
         ];
     }
 
@@ -1802,7 +1868,7 @@ class RolePageController extends Controller
             ->select(['id', 'kode_gedung', 'nama_gedung', 'gender_peruntukan', 'alamat', 'deskripsi', 'foto', 'photos', 'room_types', 'allowed_categories'])
             ->with([
                 'lantai:id,gedung_id,nomor_lantai,nama_lantai,booking_open,booking_priority',
-                'lantai.kamar:id,lantai_id,nomor_kamar,kapasitas,status,tipe_kamar,tarif_per_periode,foto,photos',
+                'lantai.kamar:id,lantai_id,nomor_kamar,kapasitas,status,tipe_kamar,tarif_per_periode,fasilitas,foto,photos',
             ])
             ->orderBy('kode_gedung')
             ->get()

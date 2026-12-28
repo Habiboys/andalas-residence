@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useForm } from '@inertiajs/react';
 import {
     ArrowLeft,
+    CalendarClock,
     Crosshair,
     Loader2,
     MapPin,
@@ -39,6 +40,15 @@ type Props = {
 
 const DURATION_PRESETS = [15, 30, 45, 60, 90];
 
+function localDateIso(offsetDays = 0): string {
+    const now = new Date();
+    now.setDate(now.getDate() + offsetDays);
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
 export default function BuatKegiatan({
     gedung = [],
     jenis_kegiatan = [],
@@ -47,6 +57,8 @@ export default function BuatKegiatan({
     default_coordinates = { latitude: -0.9145, longitude: 100.46 },
 }: Props) {
     const isFacilitator = role === 'fasilitator';
+    const todayIso = localDateIso(0);
+    const yesterdayIso = localDateIso(-1);
     const backUrl =
         role === 'fasilitator'
             ? fasilitatorJadwal.url()
@@ -77,6 +89,8 @@ export default function BuatKegiatan({
         lokasi: '',
         deskripsi: '',
         gedung_id: defaultBuildingId,
+        is_past_activity: false,
+        past_date: '',
         duration_minutes: 30,
         radius_meters: 50,
         maximum_accuracy_meters: 100,
@@ -85,6 +99,8 @@ export default function BuatKegiatan({
         accuracy_meters: 0,
         is_manual_location: true,
     });
+
+    const isPastActivity = form.data.is_past_activity;
 
     const selectedType = availableTypes.find(
         (item) => item.id === form.data.jenis_kegiatan_id,
@@ -160,7 +176,10 @@ export default function BuatKegiatan({
                 Number(data.radius_meters) || 50,
                 100,
             ),
-            accuracy_meters: data.is_manual_location ? 0 : data.accuracy_meters,
+            accuracy_meters:
+                data.is_past_activity || data.is_manual_location
+                    ? 0
+                    : data.accuracy_meters,
         }));
         form.post(store.url());
     }
@@ -189,21 +208,40 @@ export default function BuatKegiatan({
                 )}
             </div>
 
-            {/* SIMBIMA-style QR Info Banner */}
-            <div className="flex items-start gap-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/90 p-4 text-emerald-950">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
-                    <QrCode className="size-5" />
+            {/* Info Banner: adapts between live QR mode and historical recap mode */}
+            {isPastActivity ? (
+                <div className="flex items-start gap-3.5 rounded-2xl border border-amber-200 bg-amber-50/90 p-4 text-amber-950">
+                    <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-600 text-white shadow-xs">
+                        <CalendarClock className="size-5" />
+                    </div>
+                    <div className="space-y-0.5">
+                        <p className="text-sm font-semibold text-amber-950">
+                            Inisiasi Kegiatan Lampau (Rekap Manual)
+                        </p>
+                        <p className="text-xs leading-relaxed text-amber-900/85">
+                            Sesi kegiatan lampau akan langsung tercatat selesai
+                            tanpa QR aktif sehingga kolom tanggal tersebut
+                            terbuka untuk diisi melalui{' '}
+                            <strong>Rekap Bulanan → Kelola Rekap</strong>.
+                        </p>
+                    </div>
                 </div>
-                <div className="space-y-0.5">
-                    <p className="text-sm font-semibold text-emerald-950">
-                        Absensi via QR Code
-                    </p>
-                    <p className="text-xs leading-relaxed text-emerald-900/80">
-                        QR code akan otomatis dibuat saat kegiatan disimpan.
-                        Tampilkan di layar agar mahasiswa bisa scan.
-                    </p>
+            ) : (
+                <div className="flex items-start gap-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/90 p-4 text-emerald-950">
+                    <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+                        <QrCode className="size-5" />
+                    </div>
+                    <div className="space-y-0.5">
+                        <p className="text-sm font-semibold text-emerald-950">
+                            Absensi via QR Code
+                        </p>
+                        <p className="text-xs leading-relaxed text-emerald-900/80">
+                            QR code akan otomatis dibuat saat kegiatan disimpan.
+                            Tampilkan di layar agar mahasiswa bisa scan.
+                        </p>
+                    </div>
                 </div>
-            </div>
+            )}
 
             {isFacilitator && !assigned_building && (
                 <div className="border-warning bg-warning/10 rounded-xl border p-4 text-sm">
@@ -218,8 +256,9 @@ export default function BuatKegiatan({
                         Info Kegiatan
                     </h1>
                     <p className="text-base-content/60 mt-0.5 text-xs">
-                        Isi jenis kegiatan, durasi QR, dan titik lokasi
-                        geofencing untuk memulai.
+                        {isPastActivity
+                            ? 'Pilih jenis kegiatan dan tanggal kegiatan yang sudah berlalu untuk dibuka pada Kelola Rekap.'
+                            : 'Isi jenis kegiatan, durasi QR, dan titik lokasi geofencing untuk memulai.'}
                     </p>
                 </div>
 
@@ -312,193 +351,272 @@ export default function BuatKegiatan({
                         />
                     </FormField>
 
-                    {/* Durasi QR Absensi with quick chips */}
-                    <div className="space-y-2.5">
-                        <div>
-                            <label className="label-text text-sm font-semibold">
-                                Durasi QR Absensi{' '}
-                                <span className="text-error">*</span>
-                            </label>
-                            <span className="text-base-content/60 ml-2 text-xs">
-                                berapa lama QR bisa di-scan mahasiswa
-                            </span>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                            {DURATION_PRESETS.map((minutes) => {
-                                const active =
-                                    Number(form.data.duration_minutes) ===
-                                    minutes;
-                                return (
-                                    <button
-                                        key={minutes}
-                                        type="button"
-                                        onClick={() =>
+                    {/* Optional Past Activity Initiation Checkbox (Gambar 4) */}
+                    <div
+                        className={`space-y-3 rounded-xl border p-4 transition ${
+                            isPastActivity
+                                ? 'border-amber-300 bg-amber-50/50'
+                                : 'border-base-300 bg-base-200/30'
+                        }`}
+                    >
+                        <label className="flex cursor-pointer items-start gap-3">
+                            <input
+                                type="checkbox"
+                                className="checkbox checkbox-primary checkbox-sm mt-0.5"
+                                checked={isPastActivity}
+                                onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        is_past_activity: checked,
+                                        past_date:
+                                            checked && !prev.past_date
+                                                ? yesterdayIso
+                                                : checked
+                                                  ? prev.past_date
+                                                  : '',
+                                    }));
+                                }}
+                            />
+                            <div className="space-y-0.5">
+                                <span className="text-sm font-semibold">
+                                    Inisiasi Kegiatan yang Lampau
+                                </span>
+                                <p className="text-base-content/65 text-xs leading-relaxed">
+                                    Opsional — centang jika kegiatan sudah
+                                    berlalu (misal saat web atau server sempat
+                                    tidak bisa diakses) agar Anda dapat mengisi
+                                    absensinya di <strong>Kelola Rekap</strong>.
+                                </p>
+                            </div>
+                        </label>
+
+                        {isPastActivity && (
+                            <div className="border-amber-200/80 border-t pt-3">
+                                <FormField
+                                    label="Tanggal Kegiatan Lampau *"
+                                    hint="Pilih tanggal pelaksanaan kegiatan yang lalu (maksimal hari ini). Setelah disimpan, kolom tanggal ini otomatis aktif di Kelola Rekap."
+                                >
+                                    <input
+                                        type="date"
+                                        required
+                                        max={todayIso}
+                                        className={`${inputClass} max-w-xs`}
+                                        value={form.data.past_date}
+                                        onChange={(e) =>
                                             form.setData(
-                                                'duration_minutes',
-                                                minutes,
+                                                'past_date',
+                                                e.target.value,
                                             )
                                         }
-                                        className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
-                                            active
-                                                ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
-                                                : 'border-base-300 bg-base-100 text-base-content/80 hover:border-emerald-400 hover:text-emerald-700'
-                                        }`}
-                                    >
-                                        {minutes} mnt
-                                    </button>
-                                );
-                            })}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2.5">
-                            <input
-                                type="number"
-                                required
-                                min={1}
-                                max={1440}
-                                aria-label="Durasi QR (menit)"
-                                className={`${inputClass} w-28`}
-                                value={form.data.duration_minutes}
-                                onChange={(e) =>
-                                    form.setData(
-                                        'duration_minutes',
-                                        Math.max(1, Number(e.target.value)),
-                                    )
-                                }
-                            />
-                            <span className="text-base-content/70 text-sm">
-                                menit
-                            </span>
-                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-                                QR aktif selama {form.data.duration_minutes} mnt
-                            </span>
-                        </div>
+                                    />
+                                </FormField>
+                            </div>
+                        )}
                     </div>
 
-                    {/* Lokasi Presensi (Geofencing) */}
-                    <div className="border-base-200 space-y-3 border-t pt-5">
-                        <div>
-                            <h2 className="text-sm font-semibold">
-                                Lokasi Presensi (Geofencing){' '}
-                                <span className="text-error">*</span>
-                            </h2>
-                            <p className="text-base-content/60 mt-0.5 text-xs">
-                                Pilih titik lokasi kegiatan. Mahasiswa hanya
-                                bisa absen jika berada dalam radius dari titik
-                                ini.
-                            </p>
-                        </div>
-
-                        <button
-                            type="button"
-                            disabled={locating}
-                            onClick={() => void handleUseDeviceLocation()}
-                            className="btn btn-outline border-base-300 hover:border-primary hover:bg-primary/5 hover:text-primary w-full gap-2 font-medium"
-                        >
-                            {locating ? (
-                                <Loader2 className="size-4 animate-spin" />
-                            ) : (
-                                <Crosshair className="size-4" />
-                            )}
-                            {locating
-                                ? 'Mengambil Lokasi Perangkat…'
-                                : 'Gunakan Lokasi Perangkat Saat Ini'}
-                        </button>
-
-                        <AttendanceMap
-                            latitude={Number(form.data.latitude)}
-                            longitude={Number(form.data.longitude)}
-                            radius={Math.max(
-                                10,
-                                Number(form.data.radius_meters) || 50,
-                            )}
-                            accuracy={gpsAccuracy}
-                            interactive
-                            heightClass="h-72 sm:h-80"
-                            onSelectLocation={handleSelectOnMap}
-                            helperText="Atau klik/tap pada peta di atas untuk memilih lokasi secara manual. Scroll atau cubit untuk zoom in/out."
-                        />
-
-                        {gpsMessage && (
-                            <p
-                                role="status"
-                                className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800"
-                            >
-                                {gpsMessage}
-                            </p>
-                        )}
-                        {gpsError && (
-                            <p
-                                role="alert"
-                                className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
-                            >
-                                {gpsError}
-                            </p>
-                        )}
-
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <FormField label="Latitude">
-                                <input
-                                    type="number"
-                                    step="any"
-                                    required
-                                    className={inputClass}
-                                    value={form.data.latitude}
-                                    onChange={(e) => {
-                                        const val = parseFloat(e.target.value);
-                                        if (Number.isFinite(val)) {
-                                            setGpsAccuracy(undefined);
-                                            form.setData((prev) => ({
-                                                ...prev,
-                                                latitude: val,
-                                                accuracy_meters: 0,
-                                                is_manual_location: true,
-                                            }));
+                    {!isPastActivity && (
+                        <>
+                            {/* Durasi QR Absensi with quick chips */}
+                            <div className="space-y-2.5">
+                                <div>
+                                    <label className="label-text text-sm font-semibold">
+                                        Durasi QR Absensi{' '}
+                                        <span className="text-error">*</span>
+                                    </label>
+                                    <span className="text-base-content/60 ml-2 text-xs">
+                                        berapa lama QR bisa di-scan mahasiswa
+                                    </span>
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                    {DURATION_PRESETS.map((minutes) => {
+                                        const active =
+                                            Number(
+                                                form.data.duration_minutes,
+                                            ) === minutes;
+                                        return (
+                                            <button
+                                                key={minutes}
+                                                type="button"
+                                                onClick={() =>
+                                                    form.setData(
+                                                        'duration_minutes',
+                                                        minutes,
+                                                    )
+                                                }
+                                                className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+                                                    active
+                                                        ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                                                        : 'border-base-300 bg-base-100 text-base-content/80 hover:border-emerald-400 hover:text-emerald-700'
+                                                }`}
+                                            >
+                                                {minutes} mnt
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                    <input
+                                        type="number"
+                                        required
+                                        min={1}
+                                        max={1440}
+                                        aria-label="Durasi QR (menit)"
+                                        className={`${inputClass} w-28`}
+                                        value={form.data.duration_minutes}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'duration_minutes',
+                                                Math.max(
+                                                    1,
+                                                    Number(e.target.value),
+                                                ),
+                                            )
                                         }
-                                    }}
-                                />
-                            </FormField>
-                            <FormField label="Longitude">
-                                <input
-                                    type="number"
-                                    step="any"
-                                    required
-                                    className={inputClass}
-                                    value={form.data.longitude}
-                                    onChange={(e) => {
-                                        const val = parseFloat(e.target.value);
-                                        if (Number.isFinite(val)) {
-                                            setGpsAccuracy(undefined);
-                                            form.setData((prev) => ({
-                                                ...prev,
-                                                longitude: val,
-                                                accuracy_meters: 0,
-                                                is_manual_location: true,
-                                            }));
-                                        }
-                                    }}
-                                />
-                            </FormField>
-                        </div>
+                                    />
+                                    <span className="text-base-content/70 text-sm">
+                                        menit
+                                    </span>
+                                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+                                        QR aktif selama{' '}
+                                        {form.data.duration_minutes} mnt
+                                    </span>
+                                </div>
+                            </div>
 
-                        <div className="max-w-xs">
-                            <FormField label="Radius Validasi (meter)">
-                                <input
-                                    type="number"
-                                    required
-                                    min={10}
-                                    max={1000}
-                                    className={inputClass}
-                                    value={form.data.radius_meters}
-                                    onChange={(e) =>
-                                        form.setData(
-                                            'radius_meters',
-                                            Number(e.target.value),
-                                        )
+                            {/* Lokasi Presensi (Geofencing) */}
+                            <div className="border-base-200 space-y-3 border-t pt-5">
+                                <div>
+                                    <h2 className="text-sm font-semibold">
+                                        Lokasi Presensi (Geofencing){' '}
+                                        <span className="text-error">*</span>
+                                    </h2>
+                                    <p className="text-base-content/60 mt-0.5 text-xs">
+                                        Pilih titik lokasi kegiatan. Mahasiswa
+                                        hanya bisa absen jika berada dalam
+                                        radius dari titik ini.
+                                    </p>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    disabled={locating}
+                                    onClick={() =>
+                                        void handleUseDeviceLocation()
                                     }
+                                    className="btn btn-outline border-base-300 hover:border-primary hover:bg-primary/5 hover:text-primary w-full gap-2 font-medium"
+                                >
+                                    {locating ? (
+                                        <Loader2 className="size-4 animate-spin" />
+                                    ) : (
+                                        <Crosshair className="size-4" />
+                                    )}
+                                    {locating
+                                        ? 'Mengambil Lokasi Perangkat…'
+                                        : 'Gunakan Lokasi Perangkat Saat Ini'}
+                                </button>
+
+                                <AttendanceMap
+                                    latitude={Number(form.data.latitude)}
+                                    longitude={Number(form.data.longitude)}
+                                    radius={Math.max(
+                                        10,
+                                        Number(form.data.radius_meters) || 50,
+                                    )}
+                                    accuracy={gpsAccuracy}
+                                    interactive
+                                    heightClass="h-72 sm:h-80"
+                                    onSelectLocation={handleSelectOnMap}
+                                    helperText="Atau klik/tap pada peta di atas untuk memilih lokasi secara manual. Scroll atau cubit untuk zoom in/out."
                                 />
-                            </FormField>
-                        </div>
-                    </div>
+
+                                {gpsMessage && (
+                                    <p
+                                        role="status"
+                                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800"
+                                    >
+                                        {gpsMessage}
+                                    </p>
+                                )}
+                                {gpsError && (
+                                    <p
+                                        role="alert"
+                                        className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+                                    >
+                                        {gpsError}
+                                    </p>
+                                )}
+
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                    <FormField label="Latitude">
+                                        <input
+                                            type="number"
+                                            step="any"
+                                            required
+                                            className={inputClass}
+                                            value={form.data.latitude}
+                                            onChange={(e) => {
+                                                const val = parseFloat(
+                                                    e.target.value,
+                                                );
+                                                if (Number.isFinite(val)) {
+                                                    setGpsAccuracy(undefined);
+                                                    form.setData((prev) => ({
+                                                        ...prev,
+                                                        latitude: val,
+                                                        accuracy_meters: 0,
+                                                        is_manual_location: true,
+                                                    }));
+                                                }
+                                            }}
+                                        />
+                                    </FormField>
+                                    <FormField label="Longitude">
+                                        <input
+                                            type="number"
+                                            step="any"
+                                            required
+                                            className={inputClass}
+                                            value={form.data.longitude}
+                                            onChange={(e) => {
+                                                const val = parseFloat(
+                                                    e.target.value,
+                                                );
+                                                if (Number.isFinite(val)) {
+                                                    setGpsAccuracy(undefined);
+                                                    form.setData((prev) => ({
+                                                        ...prev,
+                                                        longitude: val,
+                                                        accuracy_meters: 0,
+                                                        is_manual_location: true,
+                                                    }));
+                                                }
+                                            }}
+                                        />
+                                    </FormField>
+                                </div>
+
+                                <div className="max-w-xs">
+                                    <FormField label="Radius Validasi (meter)">
+                                        <input
+                                            type="number"
+                                            required
+                                            min={10}
+                                            max={1000}
+                                            className={inputClass}
+                                            value={form.data.radius_meters}
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'radius_meters',
+                                                    Number(e.target.value),
+                                                )
+                                            }
+                                        />
+                                    </FormField>
+                                </div>
+                            </div>
+                        </>
+                    )}
 
                     {Object.values(form.errors).length > 0 && (
                         <div className="border-error/30 bg-error/5 space-y-1 rounded-xl border p-3">
@@ -532,8 +650,12 @@ export default function BuatKegiatan({
                                 <Save className="size-4" />
                             )}
                             {form.processing
-                                ? 'Menyimpan & Membuat QR…'
-                                : 'Simpan & Buat QR'}
+                                ? isPastActivity
+                                    ? 'Menyimpan Kegiatan Lampau…'
+                                    : 'Menyimpan & Membuat QR…'
+                                : isPastActivity
+                                  ? 'Simpan Kegiatan Lampau'
+                                  : 'Simpan & Buat QR'}
                         </Button>
                     </div>
                 </form>

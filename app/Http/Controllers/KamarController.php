@@ -2,20 +2,25 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Gedung;
 use App\Models\Kamar;
 use App\Models\Lantai;
 use App\Models\PendingRoomPlacement;
 use App\Models\PenempatanKamar;
+use App\Models\ResidenceRate;
 use App\Models\ResidenceRegistration;
 use App\Models\RoomContract;
+use App\Models\RoomType;
 use App\Services\AuditLogService;
 use App\Services\ResidenceBuildingAccess;
 use App\Services\ResidencePhotoGallery;
+use App\Services\ResidencePolicyService;
 use App\Services\RoomEligibility;
 use App\Services\RoomReservations;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -128,6 +133,8 @@ class KamarController extends Controller
             'kapasitas' => 'required|integer|min:1|max:10',
             'tipe_kamar' => ['nullable', Rule::exists('room_types', 'code')],
             'tarif_per_periode' => 'nullable|numeric|min:0',
+            'fasilitas' => 'nullable|string|max:2000',
+            'manage_facilities' => 'sometimes|boolean',
             'status' => 'nullable|in:kosong,terisi_sebagian,penuh,maintenance',
             'foto' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp', 'max:2048'],
         ]);
@@ -137,12 +144,18 @@ class KamarController extends Controller
         if (! RoomEligibility::allowsType($building, $validated['tipe_kamar'] ?? 'standar', (int) $validated['kapasitas'])) {
             throw ValidationException::withMessages(['tipe_kamar' => 'Tipe tidak aktif atau kapasitas melebihi batas master tipe gedung.']);
         }
-        $kamar = new Kamar;
-        app(ResidencePhotoGallery::class)->save($kamar, $request, [
+        $attributes = [
             ...$validated,
             'status' => $validated['status'] ?? 'kosong',
             'tipe_kamar' => $validated['tipe_kamar'] ?? 'standar',
-        ]);
+        ];
+        if ($request->boolean('manage_facilities')) {
+            $attributes['fasilitas'] = $this->normalizeFacilities($validated['fasilitas'] ?? '');
+        }
+        unset($attributes['manage_facilities']);
+
+        $kamar = new Kamar;
+        app(ResidencePhotoGallery::class)->save($kamar, $request, $attributes);
 
         return redirect()->back()->with('toast', [
             'type' => 'success',
@@ -160,6 +173,8 @@ class KamarController extends Controller
             'kapasitas' => 'sometimes|integer|min:1|max:10',
             'tipe_kamar' => ['sometimes', Rule::exists('room_types', 'code')],
             'tarif_per_periode' => 'nullable|numeric|min:0',
+            'fasilitas' => 'nullable|string|max:2000',
+            'manage_facilities' => 'sometimes|boolean',
             'status' => 'sometimes|in:kosong,terisi_sebagian,penuh,maintenance',
             'foto' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp', 'max:2048'],
             'remove_foto' => ['sometimes', 'boolean'],
@@ -171,12 +186,189 @@ class KamarController extends Controller
         if ($typeChanged && ! RoomEligibility::allowsType($kamar->lantai->gedung, $type, $capacity)) {
             throw ValidationException::withMessages(['tipe_kamar' => 'Tipe tidak aktif atau kapasitas melebihi batas master tipe gedung.']);
         }
-        app(ResidencePhotoGallery::class)->save($kamar, $request, $validated);
+        $attributes = $validated;
+        if ($request->boolean('manage_facilities')) {
+            $attributes['fasilitas'] = $this->normalizeFacilities($validated['fasilitas'] ?? '');
+        }
+        unset($attributes['manage_facilities']);
+
+        app(ResidencePhotoGallery::class)->save($kamar, $request, $attributes);
 
         return redirect()->back()->with('toast', [
             'type' => 'success',
             'message' => "Kamar {$kamar->nomor_kamar} diperbarui.",
         ]);
+    }
+
+    public function storeBuildingRoomType(Request $request, ResidencePolicyService $policyService): RedirectResponse
+    {
+        $data = $request->validate([
+            'gedung_id' => ['required', 'uuid', 'exists:gedung,id'],
+            'existing_code' => ['nullable', 'string', 'exists:room_types,code'],
+            'name' => ['required_without:existing_code', 'nullable', 'string', 'max:100'],
+            'max_capacity' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'facilities' => ['nullable', 'string', 'max:2000'],
+            'amount_year' => ['nullable', 'integer', 'min:0'],
+            'amount_semester' => ['nullable', 'integer', 'min:0'],
+            'amount_month' => ['nullable', 'integer', 'min:0'],
+            'amount_day' => ['nullable', 'integer', 'min:0'],
+            'room_amount_year' => ['nullable', 'integer', 'min:0'],
+        ], [
+            'name.required_without' => 'Nama tipe kamar wajib diisi.',
+        ]);
+
+        $building = Gedung::findOrFail($data['gedung_id']);
+        $this->authorizeRoomManagement($request, $building->id);
+
+        $hasAnyRate = ($data['amount_year'] ?? null) !== null
+            || ($data['amount_semester'] ?? null) !== null
+            || ($data['amount_month'] ?? null) !== null
+            || ($data['amount_day'] ?? null) !== null
+            || ($data['room_amount_year'] ?? null) !== null;
+
+        if (! $hasAnyRate) {
+            throw ValidationException::withMessages([
+                'amount_year' => 'Isi minimal satu tarif harga untuk tipe kamar yang ditambahkan.',
+            ]);
+        }
+
+        $normalizedFacilities = $this->normalizeFacilities($data['facilities'] ?? '');
+
+        $roomType = DB::transaction(function () use ($request, $building, $data, $normalizedFacilities, $policyService): RoomType {
+            $lockedBuilding = Gedung::query()->lockForUpdate()->findOrFail($building->id);
+
+            if (filled($data['existing_code'] ?? null)) {
+                $typeModel = RoomType::where('code', (string) $data['existing_code'])->firstOrFail();
+                if (! $typeModel->active) {
+                    $typeModel->update(['active' => true]);
+                }
+            } else {
+                $cleanName = trim((string) $data['name']);
+                $slug = Str::of($cleanName)
+                    ->lower()
+                    ->replaceMatches('/[^a-z0-9]+/', '_')
+                    ->trim('_')
+                    ->toString();
+                if ($slug === '') {
+                    throw ValidationException::withMessages([
+                        'name' => 'Nama tipe kamar tidak valid. Gunakan huruf atau angka.',
+                    ]);
+                }
+                if (! preg_match('/^[a-z]/', $slug)) {
+                    $slug = 'tipe_'.$slug;
+                }
+                $code = substr($slug, 0, 50);
+
+                $typeModel = RoomType::where('code', $code)->first();
+                if ($typeModel === null) {
+                    $typeModel = RoomType::create([
+                        'code' => $code,
+                        'name' => $cleanName,
+                        'active' => true,
+                    ]);
+                } elseif (! $typeModel->active) {
+                    $typeModel->update(['active' => true]);
+                }
+            }
+
+            $existingTypes = $lockedBuilding->room_types ?? array_map(
+                fn (string $code): array => ['type' => $code, 'enabled' => true, 'max_capacity' => null, 'facilities' => ''],
+                RoomType::where('active', true)->pluck('code')->all(),
+            );
+            $previousDef = collect($existingTypes)->firstWhere('type', $typeModel->code);
+            $types = collect($existingTypes)
+                ->reject(fn (array $item): bool => ($item['type'] ?? null) === $typeModel->code)
+                ->values()
+                ->all();
+            $types[] = [
+                ...(is_array($previousDef) ? $previousDef : []),
+                'type' => $typeModel->code,
+                'enabled' => true,
+                'max_capacity' => $data['max_capacity'] ?? (is_array($previousDef) ? ($previousDef['max_capacity'] ?? null) : null),
+                'facilities' => $normalizedFacilities !== ''
+                    ? $normalizedFacilities
+                    : (is_array($previousDef) ? (string) ($previousDef['facilities'] ?? '') : ''),
+            ];
+            $lockedBuilding->update(['room_types' => $types]);
+
+            $rateFacilities = $normalizedFacilities !== ''
+                ? $normalizedFacilities
+                : (is_array($previousDef) ? ($previousDef['facilities'] ?? null) : null);
+
+            if (($data['amount_year'] ?? null) !== null || ($data['room_amount_year'] ?? null) !== null) {
+                $amountYear = $data['amount_year'] ?? $data['room_amount_year'];
+                ResidenceRate::updateOrCreate(
+                    [
+                        'gedung_id' => $lockedBuilding->id,
+                        'category' => ResidenceRate::DEFAULT_CATEGORY,
+                        'tipe_kamar' => $typeModel->code,
+                        'unit' => 'year',
+                    ],
+                    [
+                        'amount' => (int) $amountYear,
+                        'room_amount' => isset($data['room_amount_year']) ? (int) $data['room_amount_year'] : null,
+                        'facilities' => $rateFacilities,
+                    ],
+                );
+            }
+
+            foreach (['semester' => 'amount_semester', 'month' => 'amount_month', 'day' => 'amount_day'] as $unit => $field) {
+                if (($data[$field] ?? null) !== null) {
+                    ResidenceRate::updateOrCreate(
+                        [
+                            'gedung_id' => $lockedBuilding->id,
+                            'category' => ResidenceRate::DEFAULT_CATEGORY,
+                            'tipe_kamar' => $typeModel->code,
+                            'unit' => $unit,
+                        ],
+                        [
+                            'amount' => (int) $data[$field],
+                            'facilities' => $rateFacilities,
+                        ],
+                    );
+                }
+            }
+
+            $policyService->syncPublishedPolicyRates(ResidenceRate::DEFAULT_CATEGORY, $request->user()->id);
+
+            AuditLogService::log($request->user(), 'add_building_room_type', $lockedBuilding, null, [
+                'room_type' => $typeModel->code,
+                'name' => $typeModel->name,
+                'max_capacity' => $data['max_capacity'] ?? null,
+                'amount_year' => $data['amount_year'] ?? null,
+                'amount_semester' => $data['amount_semester'] ?? null,
+                'amount_month' => $data['amount_month'] ?? null,
+                'amount_day' => $data['amount_day'] ?? null,
+                'room_amount_year' => $data['room_amount_year'] ?? null,
+            ], $request);
+
+            return $typeModel;
+        });
+
+        return redirect()->back()->with('toast', [
+            'type' => 'success',
+            'message' => "Tipe kamar {$roomType->name} beserta tarif berhasil ditambahkan pada {$building->nama_gedung}.",
+        ]);
+    }
+
+    private function normalizeFacilities(?string $raw): string
+    {
+        $items = array_filter(
+            array_map('trim', explode(',', (string) $raw)),
+            fn (string $item): bool => $item !== '',
+        );
+
+        $unique = [];
+        $seen = [];
+        foreach ($items as $item) {
+            $key = mb_strtolower($item);
+            if (! isset($seen[$key])) {
+                $seen[$key] = true;
+                $unique[] = $item;
+            }
+        }
+
+        return implode(', ', $unique);
     }
 
     public function destroy(Request $request, Kamar $kamar): RedirectResponse

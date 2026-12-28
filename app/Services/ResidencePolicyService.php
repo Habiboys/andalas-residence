@@ -769,8 +769,8 @@ class ResidencePolicyService
                     ->when($currentRoomId !== null && $room->id === $currentRoomId, fn ($q) => $q->where('mahasiswa_id', '!=', $student->id))
                     ->count();
                 $available = max(0, $room->kapasitas - $occupied - app(RoomReservations::class)->count($room));
-                $facilities = RoomEligibility::roomFacilities($building, $room->tipe_kamar);
-                if ($facilities === '') {
+                $facilities = RoomEligibility::roomFacilities($building, $room->tipe_kamar, $room);
+                if ($facilities === '' && $room->fasilitas === null) {
                     $facilities = (string) ($fallbackRateFacilities->get($building->id.'|'.strtolower(trim((string) $room->tipe_kamar))) ?? '');
                 }
                 $room->setAttribute('available_places', $available);

@@ -4,6 +4,8 @@ import {
     BedDouble,
     CheckCircle2,
     Clock,
+    ExternalLink,
+    Mail,
     Upload,
 } from 'lucide-react';
 import LandingLayout from '@/andalas/components/LandingLayout';
@@ -71,6 +73,66 @@ type BookingData = {
     } | null;
 };
 
+function resolveEmailShortcut(email: string): {
+    url: string;
+    label: string;
+    isExternal: boolean;
+} {
+    const normalized = email.trim().toLowerCase();
+    const domain = normalized.split('@')[1] ?? '';
+
+    if (domain === 'gmail.com' || domain === 'googlemail.com') {
+        return {
+            url: 'https://mail.google.com/mail/u/0/#search/Andalas+Residence',
+            label: 'Buka Gmail untuk Lihat E-Receipt',
+            isExternal: true,
+        };
+    }
+    if (domain === 'unand.ac.id' || domain.endsWith('.unand.ac.id')) {
+        return {
+            url: 'https://outlook.office.com/mail/',
+            label: 'Buka Email UNAND untuk Lihat E-Receipt',
+            isExternal: true,
+        };
+    }
+    if (
+        domain === 'outlook.com' ||
+        domain === 'hotmail.com' ||
+        domain === 'live.com' ||
+        domain === 'msn.com'
+    ) {
+        return {
+            url: 'https://outlook.live.com/mail/',
+            label: 'Buka Outlook untuk Lihat E-Receipt',
+            isExternal: true,
+        };
+    }
+    if (
+        domain === 'yahoo.com' ||
+        domain === 'yahoo.co.id' ||
+        domain === 'ymail.com'
+    ) {
+        return {
+            url: 'https://mail.yahoo.com/',
+            label: 'Buka Yahoo Mail untuk Lihat E-Receipt',
+            isExternal: true,
+        };
+    }
+    if (domain === 'icloud.com' || domain === 'me.com') {
+        return {
+            url: 'https://www.icloud.com/mail',
+            label: 'Buka iCloud Mail untuk Lihat E-Receipt',
+            isExternal: true,
+        };
+    }
+
+    return {
+        url: `mailto:${normalized}`,
+        label: 'Buka Email untuk Lihat E-Receipt',
+        isExternal: false,
+    };
+}
+
 export default function PengajuanHunianStatus({
     booking,
     paymentAccounts = [],
@@ -89,6 +151,10 @@ export default function PengajuanHunianStatus({
     const isPaid =
         booking.invoice?.status === 'lunas' ||
         (booking.invoice !== null && booking.invoice.remaining <= 0);
+    const hasSubmittedPayment = isPaid || hasPendingProof;
+    const emailShortcut = booking.email
+        ? resolveEmailShortcut(booking.email)
+        : null;
     const canUploadProof =
         !booking.expired &&
         !isPaid &&
@@ -326,18 +392,70 @@ export default function PengajuanHunianStatus({
                             </div>
                         )}
 
-                        {hasPendingProof && (
-                            <div className="alert alert-info text-sm">
-                                <CheckCircle2 className="size-5 shrink-0" />
-                                <div>
-                                    <p className="font-semibold">
-                                        Bukti pembayaran telah diterima!
-                                    </p>
-                                    <p className="text-xs opacity-90">
-                                        Kamar Anda sudah diamankan secara
-                                        administratif sambil menunggu verifikasi
-                                        dana masuk oleh bagian keuangan / DPUB.
-                                    </p>
+                        {hasSubmittedPayment && (
+                            <div
+                                className={`rounded-2xl border p-5 ${
+                                    isPaid
+                                        ? 'border-emerald-200 bg-emerald-50/80 text-emerald-950'
+                                        : 'border-sky-200 bg-sky-50/80 text-sky-950'
+                                }`}
+                            >
+                                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                                    <div className="flex items-start gap-3">
+                                        <CheckCircle2
+                                            className={`mt-0.5 size-5 shrink-0 ${
+                                                isPaid
+                                                    ? 'text-emerald-600'
+                                                    : 'text-sky-600'
+                                            }`}
+                                        />
+                                        <div className="space-y-1">
+                                            <p className="text-sm font-bold">
+                                                {isPaid
+                                                    ? 'Pembayaran lunas & terkonfirmasi!'
+                                                    : 'Bukti pembayaran telah diterima!'}
+                                            </p>
+                                            <p className="text-xs leading-relaxed opacity-90">
+                                                {isPaid
+                                                    ? 'Tagihan penyewaan Anda telah terverifikasi lunas oleh bagian keuangan / DPUB.'
+                                                    : 'Kamar Anda sudah diamankan secara administratif sambil menunggu verifikasi dana masuk oleh bagian keuangan / DPUB.'}
+                                            </p>
+                                            {booking.email && (
+                                                <p className="text-xs opacity-85">
+                                                    Receipt pembayaran
+                                                    (E-Receipt) telah dikirim ke{' '}
+                                                    <strong className="font-semibold">
+                                                        {booking.email}
+                                                    </strong>
+                                                    . Periksa kotak masuk,
+                                                    folder Spam, atau tab
+                                                    Penting.
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+                                    {emailShortcut && (
+                                        <a
+                                            href={emailShortcut.url}
+                                            target={
+                                                emailShortcut.isExternal
+                                                    ? '_blank'
+                                                    : undefined
+                                            }
+                                            rel={
+                                                emailShortcut.isExternal
+                                                    ? 'noopener noreferrer'
+                                                    : undefined
+                                            }
+                                            className="btn btn-primary btn-sm shrink-0 gap-2 whitespace-nowrap"
+                                        >
+                                            <Mail className="size-4" />
+                                            {emailShortcut.label}
+                                            {emailShortcut.isExternal && (
+                                                <ExternalLink className="size-3.5" />
+                                            )}
+                                        </a>
+                                    )}
                                 </div>
                             </div>
                         )}

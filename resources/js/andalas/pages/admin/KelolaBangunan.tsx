@@ -56,6 +56,7 @@ type Kamar = {
     status?: string;
     tipe_kamar?: string;
     tarif_per_periode?: number | string;
+    fasilitas?: string | null;
     foto?: string | null;
     photos?: string[] | null;
 };

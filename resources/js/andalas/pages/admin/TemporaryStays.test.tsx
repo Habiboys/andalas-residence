@@ -21,3 +21,17 @@ it('shows the temporary stay list and links the unified registration workflow', 
     expect(html).not.toContain('Input Pendaftaran Sewa Umum');
     expect(html).toContain('Belum ada data di sini');
 });
+
+it('hides public stay creation actions and tabs for facilitators', () => {
+    const html = renderToStaticMarkup(
+        <TemporaryStays facilitator stays={[]} />,
+    );
+
+    expect(html).toContain('Sewa Umum &amp; Summer Course');
+    expect(html).toContain('Buka Daftar Pengajuan');
+    expect(html).toContain('Pantau daftar pengajuan dan penghuni sewa umum');
+    expect(html).not.toContain('Tambah Pengajuan Sewa');
+    expect(html).not.toContain('Form Tambah Pengajuan');
+    expect(html).not.toContain('Input Pendaftaran Sewa Umum');
+    expect(html).toContain('Belum ada data di sini');
+});

@@ -419,8 +419,9 @@ it('places international sponsored and summer course participants as admin_occup
         ->and($sumReg->ready_at)->not->toBeNull();
 });
 
-it('supports facilitator public stay creation with guest_count, date overlap checks, transfer proof upload without bank verification, and room relocation without digital checkin', function () {
+it('forbids facilitator public stay creation while supporting manager creation with guest_count, date overlap checks, transfer proof upload without bank verification, and facilitator room relocation without digital checkin', function () {
     $f = toBeFixture('non_student', 2);
+    $manager = toBeOfficer('admin_layanan');
     $facilitator = toBeOfficer('fasilitator');
     FasilitatorWilayah::create(['user_id' => $facilitator->id, 'gedung_id' => $f['building']->id]);
 
@@ -446,6 +447,20 @@ it('supports facilitator public stay creation with guest_count, date overlap che
             'starts_at' => '2026-11-15',
             'ends_at' => '2026-11-18',
         ])
+        ->assertForbidden();
+
+    $this->actingAs($manager)
+        ->post(route('andalas.temporary-stays.store'), [
+            'nama' => 'Tamu Umum Satu',
+            'nim_nip' => '3201010101010001',
+            'no_hp' => '081234567890',
+            'gender' => 'perempuan',
+            'stay_kind' => 'non_student',
+            'kamar_id' => $room2->id,
+            'guest_count' => 2,
+            'starts_at' => '2026-11-15',
+            'ends_at' => '2026-11-18',
+        ])
         ->assertRedirect()
         ->assertSessionHasNoErrors();
 
@@ -455,7 +470,7 @@ it('supports facilitator public stay creation with guest_count, date overlap che
         ->and($stay->studentProfile->user->no_hp)->toBe('081234567890');
 
     // Overlapping date range on capacity-1 room must fail
-    $this->actingAs($facilitator)
+    $this->actingAs($manager)
         ->post(route('andalas.temporary-stays.store'), [
             'nama' => 'Tamu Bentrok Tanggal',
             'nim_nip' => '3201010101010002',
@@ -468,7 +483,7 @@ it('supports facilitator public stay creation with guest_count, date overlap che
         ->assertSessionHasErrors('preferences');
 
     // Non-overlapping date range on the same room succeeds
-    $this->actingAs($facilitator)
+    $this->actingAs($manager)
         ->post(route('andalas.temporary-stays.store'), [
             'nama' => 'Tamu Beda Tanggal',
             'nim_nip' => '3201010101010003',
