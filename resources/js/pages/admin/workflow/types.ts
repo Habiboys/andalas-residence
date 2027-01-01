@@ -11,9 +11,18 @@ export type Building = {
 export type Room = {
     id: string;
     nomor_kamar: string;
+    tipe_kamar?: string | null;
     kapasitas: number;
     available_places?: number;
-    lantai: { gedung: Building };
+    room_gender?: string | null;
+    estimated_total?: number | null;
+    estimated_unit_rate?: number | null;
+    lantai: {
+        id?: string;
+        nomor_lantai?: number;
+        nama_lantai?: string;
+        gedung: Building;
+    };
 };
 
 export type Program = {
@@ -124,6 +133,9 @@ export type Registration = {
     rate_unit: string;
     student_profile: { user: { nama: string; nim_nip: string } };
     reserved_room?: Room;
+    starts_at?: string | null;
+    ends_at?: string | null;
+    ended_at?: string | null;
     agreement_accepted_at?: string | null;
     agreement_clauses?: string[] | null;
     completed_at?: string;
@@ -277,7 +289,24 @@ export type WorkflowProps = {
         angkatan_maba?: number | string | null;
         tanggal_mulai?: string | null;
         tanggal_selesai?: string | null;
+        registration_opened_at?: string | null;
     } | null;
+    upcomingPeriod?: {
+        id: string;
+        nama_periode: string;
+        angkatan_maba?: number | string | null;
+        tanggal_mulai?: string | null;
+        tanggal_selesai?: string | null;
+        registration_opened_at?: string | null;
+        binaan_notified_at?: string | null;
+    } | null;
+    nextAcademicYearPreview?: {
+        nama_periode: string;
+        angkatan_maba: number;
+        tanggal_mulai: string;
+        tanggal_selesai: string;
+    } | null;
+    activeBinaanCount?: number;
     policyCatalog: Record<
         string,
         Array<{ id: string; name: string; rates: Rate[]; issue: string | null }>

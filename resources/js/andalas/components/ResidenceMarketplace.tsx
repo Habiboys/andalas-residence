@@ -43,7 +43,6 @@ export type ResidenceListing = {
 };
 const categories: Record<string, string> = {
     local_non_kipk: 'Mahasiswa lokal',
-    local_kipk: 'KIP-K',
     international: 'Internasional / S2 / S3',
     asn: 'ASN / Dosen (Rusun ASN)',
     summer_course: 'Summer Course',

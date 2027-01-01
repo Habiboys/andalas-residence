@@ -1,7 +1,6 @@
 <?php
 
 use App\Actions\Checkout\EndTemporaryStays;
-use App\Actions\Checkout\ReturnResidenceKeys;
 use App\Actions\Registration\CreateTemporaryStay;
 use App\Models\FasilitatorWilayah;
 use App\Models\Gedung;
@@ -60,7 +59,7 @@ it('uses the published public tariff regardless of a self declared student categ
     expect((float) ResidenceRegistration::sole()->tagihan->total)->toBe($expected);
 })->with(['student' => ['local_non_kipk', 200000.0], 'nonstudent' => ['non_student', 200000.0]]);
 
-it('creates a daily invoice and releases the bed exactly once without erasing debt', function () {
+it('creates a daily invoice and automatically releases the room once stay period ends without requiring checkout or erasing debt', function () {
     $this->travelTo(now()->setDate(2026, 9, 26));
     $this->seed(RolePermissionSeeder::class);
     $f = temporaryStayFixture();
@@ -70,17 +69,16 @@ it('creates a daily invoice and releases the bed exactly once without erasing de
     temporaryCheckIn($stay);
     app(EndTemporaryStays::class)->handle();
     expect($stay->fresh()->ended_at)->toBeNull();
+
     $this->travelTo(now()->setDate(2026, 9, 28));
     app(EndTemporaryStays::class)->handle();
     app(EndTemporaryStays::class)->handle();
-    expect($stay->fresh()->placement->status)->toBe('aktif');
-    workflowTestInspection($stay);
-    app(ReturnResidenceKeys::class)->handle($stay, $f['admin'], 'ready', 'Kunci diterima');
-    workflowTestInspection($stay);
-    app(ReturnResidenceKeys::class)->handle($stay, $f['admin'], 'ready', 'Kunci diterima');
-    expect($stay->fresh()->placement->status)->toBe('berakhir')->and($f['room']->fresh()->status)->toBe('kosong')
+
+    expect($stay->fresh()->ended_at)->not->toBeNull()
+        ->and($stay->fresh()->allocation_status)->toBe('released')
+        ->and($stay->fresh()->placement->status)->toBe('berakhir')
+        ->and($f['room']->fresh()->status)->toBe('kosong')
         ->and((float) Tagihan::sole()->total_dibayar)->toBe(0.0);
-    expect($stay->fresh()->keys_returned_at)->not->toBeNull();
     expect($f['facilitator']->notifications()->where('type', ResidenceWorkflowNotification::class)->get()->filter(fn ($notification) => $notification->data['subject'] === 'Masa tinggal berakhir')->count())->toBe(1);
     $this->actingAs($f['facilitator'])->get(route('fasilitator.temporary-stays'))->assertOk()->assertInertia(fn (Assert $page) => $page->has('stays', 1));
 });
@@ -151,10 +149,9 @@ it('locks room during temporary stay and preserves maintenance status when a tem
     }
     $this->travelTo(now()->setDate(2026, 9, 28));
     app(EndTemporaryStays::class)->handle();
-    workflowTestInspection($first);
-    app(ReturnResidenceKeys::class)->handle($first, $f['admin'], 'ready', 'Kunci kembali');
     expect($f['room']->fresh()->status)->toBe($maintenance ? 'maintenance' : 'kosong');
     expect($f['room']->penempatanKamar()->where('status', 'aktif')->count())->toBe(0);
+    expect($first->fresh()->ended_at)->not->toBeNull();
 })->with([false, true]);
 
 it('treats a listed local public guest as a temporary personal payer', function () {
@@ -206,14 +203,97 @@ it('reuses the non-login occupant record when the same person returns', function
 
     $this->travelTo(now()->setDate(2026, 9, 29));
     app(EndTemporaryStays::class)->handle();
-    workflowTestInspection($stay);
-    app(ReturnResidenceKeys::class)->handle($stay, $f['admin'], 'ready', 'Kunci kembali');
     $this->post(route('andalas.temporary-stays.store'), [...$f['data'], 'starts_at' => '2026-09-29', 'ends_at' => '2026-10-02'])
         ->assertSessionHasNoErrors();
 
     expect(User::where('email', $f['data']['email'])->count())->toBe(1)
         ->and(ResidenceRegistration::count())->toBe(2)
         ->and($occupant->fresh()->hasRole('tamu'))->toBeTrue();
+});
+
+it('automatically returns unchecked-in Sewa Umum and Summer Course rooms to kosong once stay period ends', function (string $stayKind) {
+    $this->travelTo(now()->setDate(2026, 9, 26));
+    $this->seed(RolePermissionSeeder::class);
+    $f = temporaryStayFixture();
+
+    if ($stayKind === 'summer_course') {
+        $application = ResidenceApplication::factory()->create([
+            'kind' => 'summer_course',
+            'starts_at' => $f['data']['starts_at'],
+            'ends_at' => $f['data']['ends_at'],
+        ]);
+        app(CreateTemporaryStay::class)->handle([
+            ...$f['data'],
+            'stay_kind' => 'summer_course',
+            'residence_application_id' => $application->id,
+        ], $f['admin']);
+    } else {
+        $this->actingAs($f['admin'])
+            ->post(route('andalas.temporary-stays.store'), $f['data'])
+            ->assertSessionHasNoErrors();
+    }
+
+    $stay = ResidenceRegistration::sole();
+    // Simulate payment proof uploaded (admin_occupied) without physical check-in
+    $stay->update(['allocation_status' => 'admin_occupied']);
+    expect($f['room']->fresh()->status)->toBe('penuh')
+        ->and($stay->completed_at)->toBeNull()
+        ->and($stay->penempatan_kamar_id)->toBeNull();
+
+    // Travel past stay end date; visiting Pemetaan Kamar triggers automatic release
+    $this->travelTo(now()->setDate(2026, 9, 28));
+
+    $superadmin = User::factory()->create()->assignRole('superadmin');
+    $this->actingAs($superadmin)
+        ->get(route('admin.pemetaan-kamar'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('gedung.0.lantai.0.kamar.0.status', 'kosong')
+            ->where('gedung.0.lantai.0.kamar.0.temporary_stay_hold', null));
+
+    expect($f['room']->fresh()->status)->toBe('kosong')
+        ->and($stay->fresh()->ended_at)->not->toBeNull()
+        ->and($stay->fresh()->allocation_status)->toBe('released');
+
+    // Same guest can immediately book the room again after auto-release
+    $this->actingAs($f['admin'])
+        ->post(route('andalas.temporary-stays.store'), [
+            ...$f['data'],
+            'starts_at' => '2026-09-29',
+            'ends_at' => '2026-10-01',
+        ])
+        ->assertSessionHasNoErrors();
+})->with(['non_student', 'summer_course']);
+
+it('provides enriched room metadata and estimated tariff on registration detail for visual room move modal', function () {
+    $this->travelTo(now()->setDate(2026, 9, 26));
+    $this->seed(RolePermissionSeeder::class);
+    $f = temporaryStayFixture();
+
+    $otherRoom = Kamar::create([
+        'lantai_id' => $f['room']->lantai_id,
+        'nomor_kamar' => '102',
+        'kapasitas' => 2,
+        'status' => 'kosong',
+        'tipe_kamar' => 'standar',
+        'tarif_per_periode' => 100000,
+    ]);
+
+    $this->actingAs($f['admin'])
+        ->post(route('andalas.temporary-stays.store'), $f['data'])
+        ->assertSessionHasNoErrors();
+
+    $stay = ResidenceRegistration::sole();
+
+    $this->actingAs($f['admin'])
+        ->get(route('residence.registrations.show', $stay))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('detailMode', true)
+            ->has('rooms', 1)
+            ->where('rooms.0.id', $otherRoom->id)
+            ->where('rooms.0.available_places', 2)
+            ->where('rooms.0.estimated_total', 200000));
 });
 
 function temporaryCheckIn(ResidenceRegistration $registration): void

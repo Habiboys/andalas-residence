@@ -252,7 +252,7 @@ class DevToolsController extends Controller
                 'parameters' => [],
                 'label' => 'php artisan billing:send-payment-reminders',
                 'group' => 'Tagihan & Notifikasi',
-                'description' => 'Kirim pengingat email pembayaran/pelunasan asrama bagi penghuni yang mencapai tenggat (H-3, H-1, H-0, H+1, H+3, H+7) dan belum membayar.',
+                'description' => 'Kirim pengingat email pembayaran/pelunasan asrama bagi penghuni yang mencapai tenggat (Non-bulanan: H-30, H-15, H-7, H-3, H-2, H-1, Hari H; Bulanan: H-3, H-2, H-1, Hari H) dan belum membayar.',
             ],
         ];
     }

@@ -58,9 +58,11 @@ class PendingRoomPlacementController extends Controller
             abort_unless(ResidenceBuildingAccess::allows($user, $buildingId), 403);
         }
 
-        if ($room->status === 'maintenance') {
+        if ($room->isUnavailable()) {
             throw ValidationException::withMessages([
-                'kamar_id' => "Kamar {$room->nomor_kamar} sedang dalam status perbaikan (maintenance) dan tidak dapat ditempati.",
+                'kamar_id' => $room->status === 'kotor'
+                    ? "Kamar {$room->nomor_kamar} sedang berstatus kotor dan tidak dapat ditempati."
+                    : "Kamar {$room->nomor_kamar} sedang dalam status perbaikan (maintenance) dan tidak dapat ditempati.",
             ]);
         }
 
@@ -265,7 +267,7 @@ class PendingRoomPlacementController extends Controller
                 ]);
             }
 
-            if ($lockedRoom->status !== 'maintenance') {
+            if (! $lockedRoom->isUnavailable()) {
                 $occupied = $activeOccupants + $reservedSlots;
                 $lockedRoom->update([
                     'status' => match (true) {
@@ -385,9 +387,11 @@ class PendingRoomPlacementController extends Controller
             $toRoom->refresh();
             $toRoom->load('lantai.gedung');
 
-            if ($toRoom->status === 'maintenance') {
+            if ($toRoom->isUnavailable()) {
                 throw ValidationException::withMessages([
-                    'target_kamar_id' => "Kamar {$toRoom->nomor_kamar} sedang dalam perbaikan (maintenance) dan tidak dapat dipilih.",
+                    'target_kamar_id' => $toRoom->status === 'kotor'
+                        ? "Kamar {$toRoom->nomor_kamar} sedang berstatus kotor dan tidak dapat dipilih."
+                        : "Kamar {$toRoom->nomor_kamar} sedang dalam perbaikan (maintenance) dan tidak dapat dipilih.",
                 ]);
             }
 
@@ -647,13 +651,15 @@ class PendingRoomPlacementController extends Controller
                 $occupied = $hasExclusiveActive ? (int) $room->kapasitas : ($activeCount + $reservedCount);
 
                 $room->update([
-                    'status' => ($room->status === 'maintenance' || ($room->id === $fromRoom->id && $oldRoomCondition === 'damaged'))
+                    'status' => ($room->id === $fromRoom->id && $oldRoomCondition === 'damaged')
                         ? 'maintenance'
-                        : match (true) {
-                            $occupied <= 0 => 'kosong',
-                            $occupied >= (int) $room->kapasitas => 'penuh',
-                            default => 'terisi_sebagian',
-                        },
+                        : ($room->isUnavailable()
+                            ? $room->status
+                            : match (true) {
+                                $occupied <= 0 => 'kosong',
+                                $occupied >= (int) $room->kapasitas => 'penuh',
+                                default => 'terisi_sebagian',
+                            }),
                 ]);
             }
 

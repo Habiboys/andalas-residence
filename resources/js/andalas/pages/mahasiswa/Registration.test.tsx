@@ -501,3 +501,51 @@ it('shows clear pre-placement message and direct data completion CTA when facili
     expect(html).toContain('Lengkapi Data Diri Sekarang');
     expect(html).not.toContain('Lanjut ke pilihan kamar');
 });
+
+it('unlocks 6-month tariff and shows registration wizard for active Mahasiswa Binaan continuing to an early-opened new academic year', () => {
+    const html = renderToStaticMarkup(
+        <Registration
+            policy_open={true}
+            policy_category="local_non_kipk"
+            policy_monthly_allowed={false}
+            is_upcoming_academic_year={true}
+            periode={[
+                {
+                    id: 'p-2027',
+                    nama_periode: '2027/2028',
+                    status: 'nonaktif',
+                    angkatan_maba: 2027,
+                    registration_opened_at: '2027-04-15T08:00:00Z',
+                },
+            ]}
+            initialUser={{
+                is_kipk: false,
+                angkatan: 2026,
+                status_huni: 'aktif',
+                student_stage: 'Mahasiswa binaan',
+                client_profile_category: 'local_non_kipk',
+            }}
+            continuation={{
+                eligible: true,
+                from_period: '2026/2027',
+                to_period: '2027/2028',
+                current_room: {
+                    id: 'k-1',
+                    nomor_kamar: '1A.01',
+                    tipe_kamar: 'standar',
+                    kapasitas: 2,
+                    gedung_id: 'ged-a',
+                    gedung_nama: '(A) RPX',
+                    lantai_nama: 'Lantai 1',
+                    can_keep: true,
+                },
+            }}
+        />,
+    );
+
+    expect(html).toContain('2027/2028');
+    expect(html).toContain('Pendaftaran Tahun Ajaran Baru');
+    expect(html).toContain('Per tahun');
+    expect(html).toContain('Per 6 bulan');
+    expect(html).toContain('Lanjut ke pilihan kamar');
+});

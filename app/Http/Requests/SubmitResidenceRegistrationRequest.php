@@ -2,7 +2,7 @@
 
 namespace App\Http\Requests;
 
-use App\Models\Periode;
+use App\Services\AcademicPeriodService;
 use App\Services\ResidenceLifecycle;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -17,11 +17,11 @@ class SubmitResidenceRegistrationRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $student = $this->user()?->mahasiswaProfil;
-        $merge = ['is_kipk' => $student && app(ResidenceLifecycle::class)->isKipk($student)];
+        $targetPeriod = app(AcademicPeriodService::class)->registrationTargetPeriod();
+        $merge = ['is_kipk' => $student && app(ResidenceLifecycle::class)->isKipk($student, $targetPeriod)];
         if (! $this->filled('periode_id')) {
-            $activePeriodId = Periode::where('status', 'aktif')->value('id');
-            if ($activePeriodId) {
-                $merge['periode_id'] = $activePeriodId;
+            if ($targetPeriod !== null) {
+                $merge['periode_id'] = $targetPeriod->id;
             }
         }
         if (! $this->filled('rate_unit')) {
@@ -34,24 +34,39 @@ class SubmitResidenceRegistrationRequest extends FormRequest
     public function rules(): array
     {
         $student = $this->user()?->mahasiswaProfil;
-        $canContinue = $student !== null && app(ResidenceLifecycle::class)->canContinueToNewPeriod($student);
+        $academicService = app(AcademicPeriodService::class);
+        $targetPeriod = $academicService->registrationTargetPeriod();
+        $isUpcomingOpen = $targetPeriod !== null && $targetPeriod->isUpcomingOpen();
+        $canContinue = $student !== null && app(ResidenceLifecycle::class)->canContinueToNewPeriod($student, $targetPeriod);
         $currentRoomId = $canContinue
             ? $student->penempatanKamar()->where('status', 'aktif')->latest('tanggal_mulai')->value('kamar_id')
             : null;
 
         return [
-            'periode_id' => ['required', 'uuid', Rule::exists('periode', 'id')->where('status', 'aktif')],
+            'periode_id' => [
+                'required',
+                'uuid',
+                Rule::exists('periode', 'id')->where(function ($query): void {
+                    $query->where('status', 'aktif')
+                        ->orWhereNotNull('registration_opened_at');
+                }),
+            ],
             'is_kipk' => ['required', 'boolean'],
             'preferences' => [Rule::requiredIf(! $this->boolean('is_kipk')), Rule::excludeIf($this->boolean('is_kipk')), 'array', 'size:1'],
             'preferences.*.kamar_id' => [
                 'required',
                 'uuid',
                 'distinct',
-                Rule::exists('kamar', 'id')->where(function ($query) use ($currentRoomId): void {
+                Rule::exists('kamar', 'id')->where(function ($query) use ($currentRoomId, $isUpcomingOpen): void {
+                    if ($isUpcomingOpen) {
+                        $query->whereNotIn('status', ['maintenance', 'kotor']);
+
+                        return;
+                    }
                     $query->whereIn('status', ['kosong', 'terisi_sebagian']);
                     if ($currentRoomId !== null) {
                         $query->orWhere(function ($own) use ($currentRoomId): void {
-                            $own->where('id', $currentRoomId)->where('status', '!=', 'maintenance');
+                            $own->where('id', $currentRoomId)->whereNotIn('status', ['maintenance', 'kotor']);
                         });
                     }
                 }),

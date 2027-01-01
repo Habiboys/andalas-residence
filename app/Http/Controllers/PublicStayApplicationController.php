@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Checkout\EndTemporaryStays;
 use App\Actions\Registration\AllocateResidenceRoom;
 use App\Actions\Registration\CreateTemporaryStay;
 use App\Enums\TagihanStatus;
@@ -55,6 +56,8 @@ class PublicStayApplicationController extends Controller
      */
     public static function availableCatalog(?array $buildingIdsFilter = null): array
     {
+        app(EndTemporaryStays::class)->releaseExpiredIfDue();
+
         $policyService = app(ResidencePolicyService::class);
         $reservations = app(RoomReservations::class);
         $holds = $reservations->held()->get(['reserved_room_id', 'billing_basis'])->groupBy('reserved_room_id');
@@ -100,7 +103,7 @@ class PublicStayApplicationController extends Controller
                 'lantai.gedung',
                 'penempatanKamar' => fn ($q) => $q->where('status', 'aktif')->with('registration:id,billing_basis'),
             ])
-                ->where('status', '!=', 'maintenance')
+                ->whereNotIn('status', Kamar::UNAVAILABLE_STATUSES)
                 ->whereHas('lantai', fn ($q) => $q->whereIn('gedung_id', $buildingIds)->where('booking_open', true))
                 ->get()
                 ->filter(function (Kamar $room) use ($category, $policyRates, $holds): bool {
@@ -215,6 +218,7 @@ class PublicStayApplicationController extends Controller
             : [(string) $data['kamar_id']];
 
         $token = DB::transaction(function () use ($data, $roomIds, $policyService, $allocate): string {
+            app(EndTemporaryStays::class)->releaseExpiredIfDue();
             app(RoomReservations::class)->expire();
 
             $period = Periode::where('status', 'aktif')->lockForUpdate()->first();
@@ -239,7 +243,7 @@ class PublicStayApplicationController extends Controller
             $lockedRooms = Kamar::with('lantai.gedung')->whereIn('id', $roomIds)->lockForUpdate()->get()->keyBy('id');
             foreach ($roomIds as $roomId) {
                 $room = $lockedRooms->get($roomId);
-                if (! $room || $room->status === 'maintenance') {
+                if (! $room || $room->isUnavailable()) {
                     throw ValidationException::withMessages(['kamar_ids' => 'Salah satu kamar yang dipilih tidak tersedia.']);
                 }
                 $occupied = $room->penempatanKamar()->where('status', 'aktif')->count();
@@ -264,7 +268,7 @@ class PublicStayApplicationController extends Controller
                 }
                 $student = $user->mahasiswaProfil()->lockForUpdate()->firstOrFail();
                 if ($student->penempatanKamar()->where('status', 'aktif')->exists()
-                    || $student->residenceRegistrations()->whereNull('completed_at')->whereNotIn('status', ['draft', 'rejected', 'cancelled'])->exists()) {
+                    || $student->residenceRegistrations()->whereNull('completed_at')->whereNull('ended_at')->whereNotIn('status', ['draft', 'rejected', 'cancelled'])->exists()) {
                     throw ValidationException::withMessages(['identity_number' => 'Nomor identitas tersebut masih memiliki reservasi atau hunian aktif yang berjalan.']);
                 }
                 $user->update([

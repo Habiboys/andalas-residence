@@ -4,12 +4,14 @@ namespace App\Actions\Dev;
 
 use App\Actions\Registration\CreateTemporaryStay;
 use App\Models\Kamar;
+use App\Models\MahasiswaProfil;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Throwable;
 
@@ -153,15 +155,84 @@ class ResetResidentAccounts
             ];
         }
 
+        $result = $this->executeForTargets(
+            targetUserIds: $targetUserIds,
+            profileIds: $this->profileIdsForUsers($targetUserIds),
+            deleteAccounts: $deleteAccounts,
+            clearAll: $scope === 'all_residents',
+            clearSessions: $clearAttendanceSessions && $scope === 'all_residents',
+        );
+
+        return [
+            'scope' => $scope,
+            'users_reset' => count($targetUserIds),
+            'users_deleted' => $result['users_deleted'],
+            'rooms_recalculated' => $result['rooms_recalculated'],
+            'files_deleted' => $result['files_deleted'],
+            'deleted_counts' => $result['deleted_counts'],
+            'target_emails' => $targetEmails,
+        ];
+    }
+
+    /**
+     * Permanently delete a single resident profile and account along with all dependent
+     * transactional records, freeing any active room placements and cleaning up uploaded files.
+     *
+     * @return array{
+     *     users_deleted: int,
+     *     rooms_recalculated: int,
+     *     files_deleted: int,
+     *     deleted_counts: array<string, int>
+     * }
+     */
+    public function deleteSingleResident(MahasiswaProfil $mahasiswa): array
+    {
+        $mahasiswa->loadMissing('user.roles');
+        $user = $mahasiswa->user;
+
+        if ($user !== null && $user->hasAnyRole(self::PROTECTED_ROLES)) {
+            throw ValidationException::withMessages([
+                'mahasiswa' => 'Akun internal/staf tidak dapat dihapus melalui menu Data Penghuni.',
+            ]);
+        }
+
+        $targetUserIds = $user !== null ? [(string) $user->id] : [];
+        $profileIds = [(string) $mahasiswa->id];
+
+        return $this->executeForTargets(
+            targetUserIds: $targetUserIds,
+            profileIds: $profileIds,
+            deleteAccounts: true,
+            clearAll: false,
+            clearSessions: false,
+        );
+    }
+
+    /**
+     * @param  list<string>  $targetUserIds
+     * @param  list<string>  $profileIds
+     * @return array{
+     *     users_deleted: int,
+     *     rooms_recalculated: int,
+     *     files_deleted: int,
+     *     deleted_counts: array<string, int>
+     * }
+     */
+    private function executeForTargets(
+        array $targetUserIds,
+        array $profileIds,
+        bool $deleteAccounts,
+        bool $clearAll,
+        bool $clearSessions,
+    ): array {
         $filesToDelete = [];
         $deletedCounts = [];
         $roomsRecalculated = 0;
         $usersDeleted = 0;
-        $clearAll = $scope === 'all_residents';
-        $clearSessions = $clearAttendanceSessions && $clearAll;
 
         DB::transaction(function () use (
             $targetUserIds,
+            $profileIds,
             $deleteAccounts,
             $clearAll,
             $clearSessions,
@@ -170,7 +241,6 @@ class ResetResidentAccounts
             &$roomsRecalculated,
             &$usersDeleted,
         ): void {
-            $profileIds = $this->profileIdsForUsers($targetUserIds);
             $graph = $this->collectGraph($targetUserIds, $profileIds, $clearAll, $clearSessions);
             $filesToDelete = $this->collectFilePaths($graph, $profileIds);
 
@@ -205,7 +275,7 @@ class ResetResidentAccounts
             // 3. Damage reports & technician ratings (strict child -> parent order for restrictOnDelete).
             $this->deleteWhereIn($deletedCounts, 'jawaban_penilaian_teknisi', 'penilaian_teknisi_id', $ratingIds);
             $this->deleteWhereIn($deletedCounts, 'penilaian_teknisi', 'id', $ratingIds);
-            if ($deleteAccounts && $this->tableExists('penilaian_teknisi')) {
+            if ($deleteAccounts && $targetUserIds !== [] && $this->tableExists('penilaian_teknisi')) {
                 $extraRatingIds = DB::table('penilaian_teknisi')->whereIn('dinilai_oleh', $targetUserIds)->pluck('id')->all();
                 $this->deleteWhereIn($deletedCounts, 'jawaban_penilaian_teknisi', 'penilaian_teknisi_id', $extraRatingIds);
                 $this->deleteWhereIn($deletedCounts, 'penilaian_teknisi', 'id', $extraRatingIds);
@@ -218,7 +288,12 @@ class ResetResidentAccounts
             $this->deleteWhereIn($deletedCounts, 'laporan_kerusakan_photos', 'laporan_kerusakan_id', $reportIds);
             $this->deleteWhereIn($deletedCounts, 'laporan_kerusakan_status_histories', 'laporan_kerusakan_id', $reportIds);
             $this->deleteWhereIn($deletedCounts, 'laporan_kerusakan_assignments', 'laporan_kerusakan_id', $reportIds);
-            if ($deleteAccounts) {
+            if ($deleteAccounts && $targetUserIds !== []) {
+                $extraItemIds = $this->tableExists('damage_report_items')
+                    ? DB::table('damage_report_items')->whereIn('reported_by', $targetUserIds)->pluck('id')->all()
+                    : [];
+                $this->deleteWhereIn($deletedCounts, 'damage_report_complaints', 'item_id', $extraItemIds);
+                $this->deleteWhereIn($deletedCounts, 'laporan_kerusakan_photos', 'item_id', $extraItemIds);
                 $this->deleteWhereIn($deletedCounts, 'damage_report_complaints', 'user_id', $targetUserIds);
                 $this->deleteWhereIn($deletedCounts, 'damage_report_progress', 'user_id', $targetUserIds);
                 $this->deleteWhereIn($deletedCounts, 'damage_report_confirmations', 'user_id', $targetUserIds);
@@ -246,6 +321,7 @@ class ResetResidentAccounts
             $this->deleteWhereIn($deletedCounts, 'attendance_attempts', 'attendance_session_id', $sessionIds);
             $this->deleteWhereIn($deletedCounts, 'attendance_participants', 'mahasiswa_id', $profileIds);
             $this->deleteWhereIn($deletedCounts, 'attendance_participants', 'attendance_session_id', $sessionIds);
+            $this->deleteWhereIn($deletedCounts, 'attendance_monthly_status_overrides', 'mahasiswa_id', $profileIds);
             $this->deleteWhereIn($deletedCounts, 'absensi_sholat', 'mahasiswa_id', $profileIds);
             $this->deleteWhereIn($deletedCounts, 'non_muslim_worship_attendances', 'mahasiswa_id', $profileIds);
             $this->deleteWhereIn($deletedCounts, 'pengajuan_izin_pulang', 'mahasiswa_id', $profileIds);
@@ -289,7 +365,11 @@ class ResetResidentAccounts
                 $this->deleteWhereIn($deletedCounts, 'room_contracts', 'id', $orphanContracts);
             }
 
-            // 7. Placements, checkins, and residence histories.
+            // 7. Pending placements, placements, checkins, and residence histories.
+            $this->deleteWhereIn($deletedCounts, 'pending_room_placements', 'penempatan_kamar_id', $placementIds);
+            if ($deleteAccounts) {
+                $this->deleteWhereIn($deletedCounts, 'pending_room_placements', 'matched_user_id', $targetUserIds);
+            }
             $this->deleteWhereIn($deletedCounts, 'penempatan_kamar', 'id', $placementIds);
             $this->deleteWhereIn($deletedCounts, 'checkin', 'mahasiswa_id', $profileIds);
             $this->deleteWhereIn($deletedCounts, 'residence_histories', 'mahasiswa_id', $profileIds);
@@ -338,7 +418,7 @@ class ResetResidentAccounts
             $this->deleteWhereIn($deletedCounts, 'parent_student_links', 'parent_user_id', $targetUserIds);
             $this->deleteWhereIn($deletedCounts, 'email_verification_codes', 'user_id', $targetUserIds);
             $this->deleteWhereIn($deletedCounts, 'sessions', 'user_id', $targetUserIds);
-            if ($this->tableExists('notifications')) {
+            if ($targetUserIds !== [] && $this->tableExists('notifications')) {
                 $notifCount = DB::table('notifications')
                     ->where('notifiable_type', User::class)
                     ->whereIn('notifiable_id', $targetUserIds)
@@ -351,15 +431,17 @@ class ResetResidentAccounts
             // 10. Reset profile state or delete target accounts.
             if ($deleteAccounts) {
                 $this->deleteWhereIn($deletedCounts, 'mahasiswa_profil', 'id', $profileIds);
-                if ($this->tableExists('model_has_roles')) {
+                if ($targetUserIds !== [] && $this->tableExists('model_has_roles')) {
                     DB::table('model_has_roles')->where('model_type', User::class)->whereIn('model_id', $targetUserIds)->delete();
                 }
-                if ($this->tableExists('model_has_permissions')) {
+                if ($targetUserIds !== [] && $this->tableExists('model_has_permissions')) {
                     DB::table('model_has_permissions')->where('model_type', User::class)->whereIn('model_id', $targetUserIds)->delete();
                 }
-                $usersDeleted = DB::table('users')->whereIn('id', $targetUserIds)->delete();
-                if ($usersDeleted > 0) {
-                    $deletedCounts['users'] = $usersDeleted;
+                if ($targetUserIds !== []) {
+                    $usersDeleted = DB::table('users')->whereIn('id', $targetUserIds)->delete();
+                    if ($usersDeleted > 0) {
+                        $deletedCounts['users'] = $usersDeleted;
+                    }
                 }
             } else {
                 if ($profileIds !== []) {
@@ -371,29 +453,28 @@ class ResetResidentAccounts
                             'updated_at' => now(),
                         ]);
                 }
-                DB::table('users')
-                    ->whereIn('id', $targetUserIds)
-                    ->update([
-                        'status' => 'aktif',
-                        'inactive_reason' => null,
-                        'updated_at' => now(),
-                    ]);
+                if ($targetUserIds !== []) {
+                    DB::table('users')
+                        ->whereIn('id', $targetUserIds)
+                        ->update([
+                            'status' => 'aktif',
+                            'inactive_reason' => null,
+                            'updated_at' => now(),
+                        ]);
+                }
             }
 
-            // 11. Recalculate room statuses for affected rooms (preserving maintenance).
+            // 11. Recalculate room statuses for affected rooms (preserving maintenance/kotor).
             $roomsRecalculated = $this->recalculateRoomStatuses($graph['room_ids']);
         });
 
         $filesDeleted = $this->purgeFiles($filesToDelete);
 
         return [
-            'scope' => $scope,
-            'users_reset' => count($targetUserIds),
             'users_deleted' => $usersDeleted,
             'rooms_recalculated' => $roomsRecalculated,
             'files_deleted' => $filesDeleted,
             'deleted_counts' => $deletedCounts,
-            'target_emails' => $targetEmails,
         ];
     }
 
@@ -468,7 +549,11 @@ class ResetResidentAccounts
 
         $registrationIds = $regs->pluck('id')->all();
         $contractIds = $regs->pluck('room_contract_id')->filter()->unique()->values()->all();
-        $applicationIds = $regs->pluck('residence_application_id')->filter()->unique()->values()->all();
+        $applicationIdsFromRegs = $regs->pluck('residence_application_id')->filter()->unique()->values()->all();
+        $applicationIdsFromCreator = $userIds !== [] && $this->tableExists('residence_applications')
+            ? DB::table('residence_applications')->whereIn('created_by', $userIds)->pluck('id')->all()
+            : [];
+        $applicationIds = array_values(array_unique(array_merge($applicationIdsFromRegs, $applicationIdsFromCreator)));
 
         $invoiceIdsFromProfiles = $profileIds !== []
             ? DB::table('tagihan')->whereIn('mahasiswa_id', $profileIds)->pluck('id')->all()
@@ -631,7 +716,7 @@ class ResetResidentAccounts
 
         $updated = 0;
         foreach (Kamar::query()->whereIn('id', $roomIds)->lockForUpdate()->get() as $room) {
-            if ($room->status === 'maintenance') {
+            if (in_array($room->status, ['maintenance', 'kotor'], true)) {
                 continue;
             }
             $activeCount = DB::table('penempatan_kamar')

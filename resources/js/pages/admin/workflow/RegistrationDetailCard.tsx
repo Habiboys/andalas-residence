@@ -5,19 +5,28 @@ import { verifikasiPembayaran as adminVerifikasiPembayaran } from '@/routes/admi
 import { verifikasiPembayaran as adminLayananVerifikasiPembayaran } from '@/routes/admin_layanan';
 import { bukti as pembayaranBukti } from '@/routes/andalas/pembayaran';
 import { Button, Modal, StatusBadge } from '@/andalas/components/ui';
-import { formatDateTime, formatRupiah } from '@/andalas/lib/format';
+import { formatDate, formatDateTime, formatRupiah } from '@/andalas/lib/format';
 import {
+    AlertTriangle,
+    ArrowLeftRight,
     ArrowRight,
+    BedDouble,
+    CalendarRange,
     CheckCircle2,
-    Clock,
     CreditCard,
     Download,
     Eye,
+    Info,
+    KeyRound,
     RefreshCw,
     ShieldAlert,
+    SlidersHorizontal,
+    Users,
+    Wallet,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import ChangeRegistrationStatusModal from './ChangeRegistrationStatusModal';
+import MoveRoomModal from './MoveRoomModal';
 import {
     ActionForm,
     ConfirmCheckbox,
@@ -37,6 +46,140 @@ import {
     type Registration,
     type Room,
 } from './types';
+
+function InfoChip({
+    tone = 'neutral',
+    children,
+}: {
+    tone?: 'success' | 'warning' | 'info' | 'danger' | 'neutral';
+    children: ReactNode;
+}) {
+    const styles = {
+        success: {
+            wrap: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-950/35 dark:text-emerald-300 dark:ring-emerald-500/30',
+            dot: 'bg-emerald-500',
+        },
+        warning: {
+            wrap: 'bg-amber-50 text-amber-800 ring-amber-600/25 dark:bg-amber-950/35 dark:text-amber-300 dark:ring-amber-500/30',
+            dot: 'bg-amber-500',
+        },
+        info: {
+            wrap: 'bg-sky-50 text-sky-700 ring-sky-600/20 dark:bg-sky-950/35 dark:text-sky-300 dark:ring-sky-500/30',
+            dot: 'bg-sky-500',
+        },
+        danger: {
+            wrap: 'bg-rose-50 text-rose-700 ring-rose-600/20 dark:bg-rose-950/35 dark:text-rose-300 dark:ring-rose-500/30',
+            dot: 'bg-rose-500',
+        },
+        neutral: {
+            wrap: 'bg-base-200/80 text-base-content/75 ring-base-content/15',
+            dot: 'bg-base-content/45',
+        },
+    }[tone];
+
+    return (
+        <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset select-none ${styles.wrap}`}
+        >
+            <span
+                className={`size-1.5 shrink-0 rounded-full ${styles.dot}`}
+                aria-hidden="true"
+            />
+            {children}
+        </span>
+    );
+}
+
+function InfoCallout({
+    tone,
+    title,
+    children,
+}: {
+    tone: 'success' | 'warning' | 'info' | 'neutral';
+    title?: string;
+    children: ReactNode;
+}) {
+    const styles = {
+        success: {
+            box: 'border-emerald-200 border-l-emerald-500 bg-emerald-50/75 text-emerald-950 dark:border-emerald-900/60 dark:border-l-emerald-400 dark:bg-emerald-950/25 dark:text-emerald-100',
+            icon: (
+                <CheckCircle2
+                    className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                    aria-hidden="true"
+                />
+            ),
+        },
+        warning: {
+            box: 'border-amber-200 border-l-amber-500 bg-amber-50/80 text-amber-950 dark:border-amber-900/60 dark:border-l-amber-400 dark:bg-amber-950/25 dark:text-amber-100',
+            icon: (
+                <AlertTriangle
+                    className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                    aria-hidden="true"
+                />
+            ),
+        },
+        info: {
+            box: 'border-sky-200 border-l-sky-500 bg-sky-50/75 text-sky-950 dark:border-sky-900/60 dark:border-l-sky-400 dark:bg-sky-950/25 dark:text-sky-100',
+            icon: (
+                <Info
+                    className="mt-0.5 size-4 shrink-0 text-sky-600 dark:text-sky-400"
+                    aria-hidden="true"
+                />
+            ),
+        },
+        neutral: {
+            box: 'border-base-300 border-l-base-content/40 bg-base-200/50 text-base-content',
+            icon: (
+                <Info
+                    className="text-base-content/60 mt-0.5 size-4 shrink-0"
+                    aria-hidden="true"
+                />
+            ),
+        },
+    }[tone];
+
+    return (
+        <div
+            className={`flex items-start gap-3 rounded-xl border border-l-4 px-4 py-3 text-sm ${styles.box}`}
+        >
+            {styles.icon}
+            <div className="min-w-0 flex-1 space-y-0.5">
+                {title && (
+                    <p className="text-[11px] font-semibold tracking-wide uppercase opacity-80">
+                        {title}
+                    </p>
+                )}
+                <div>{children}</div>
+            </div>
+        </div>
+    );
+}
+
+function resolveStatusTone(
+    statusValue: string,
+): 'success' | 'warning' | 'info' | 'danger' | 'neutral' {
+    switch (statusValue) {
+        case 'aktif':
+        case 'occupied':
+        case 'accepted':
+        case 'valid':
+            return 'success';
+        case 'admin_occupied':
+        case 'submitted':
+        case 'allocated':
+            return 'info';
+        case 'held':
+        case 'waiting':
+        case 'pending':
+        case 'menunggu':
+            return 'warning';
+        case 'rejected':
+        case 'revision':
+            return 'danger';
+        default:
+            return 'neutral';
+    }
+}
 
 function previewFileKind(path?: string): 'image' | 'pdf' | 'other' {
     const ext = (path?.split('.').pop() ?? '').toLowerCase();
@@ -199,26 +342,20 @@ function DocumentReviewSection({
 
     return (
         <details
-            className="border-base-300 rounded-lg border p-3"
+            className="border-base-300 bg-base-100 rounded-xl border p-4"
             open={
                 requiredDocumentKinds.length > 0 ||
                 Boolean(r.can_review_documents)
             }
         >
-            <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-medium">
+            <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm font-semibold">
                 <span>
                     Dokumen pendaftaran ({requiredDocumentKinds.length})
                 </span>
                 {allReviewed ? (
-                    <span className="badge badge-success badge-sm gap-1">
-                        <CheckCircle2 className="size-3" />
-                        Sudah diperiksa
-                    </span>
+                    <InfoChip tone="success">Sudah diperiksa</InfoChip>
                 ) : hasPendingUnreviewed ? (
-                    <span className="badge badge-warning badge-sm gap-1">
-                        <Clock className="size-3" />
-                        Belum diperiksa
-                    </span>
+                    <InfoChip tone="warning">Belum diperiksa</InfoChip>
                 ) : null}
             </summary>
 
@@ -604,163 +741,46 @@ function DocumentReviewSection({
     );
 }
 
-function AmendmentsSection({
+function AmendmentsModalsAndHistory({
     r,
     rooms,
     manager,
+    canMove,
+    moveOpen,
+    onCloseMove,
+    canReviseContract,
+    contractOpen,
+    onCloseContract,
 }: {
     r: Registration;
     rooms: Room[];
     manager: boolean;
+    canMove: boolean;
+    moveOpen: boolean;
+    onCloseMove: () => void;
+    canReviseContract: boolean;
+    contractOpen: boolean;
+    onCloseContract: () => void;
 }) {
-    const [moveReference, setMoveReference] = useState(() => newReference());
     const [contractReference, setContractReference] = useState(() =>
         newReference(),
     );
-    const [moveOpen, setMoveOpen] = useState(false);
-    const [contractOpen, setContractOpen] = useState(false);
-
-    const canMove = Boolean(
-        r.can_operate &&
-        (r.reserved_room || r.checked_in_at) &&
-        !r.keys_returned_at &&
-        ((r.billing_basis !== 'room' && !r.room_contract_id) || manager),
-    );
-    const canReviseContract = Boolean(manager && r.room_contract);
 
     return (
-        <div className="space-y-3">
-            {(canMove || canReviseContract) && (
-                <div className="flex flex-wrap gap-2">
-                    {canMove && (
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => setMoveOpen(true)}
-                        >
-                            Pindah kamar / gedung
-                        </Button>
-                    )}
-                    {canReviseContract && (
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => setContractOpen(true)}
-                        >
-                            Revisi anggota kontrak bersama
-                        </Button>
-                    )}
-                </div>
-            )}
-
+        <>
             {canMove && (
-                <Modal
+                <MoveRoomModal
                     open={moveOpen}
-                    onClose={() => setMoveOpen(false)}
-                    title="Pindah Kamar"
-                    width="max-w-xl"
-                >
-                    <ActionForm
-                        onSuccess={() => {
-                            setMoveReference(newReference());
-                            setMoveOpen(false);
-                        }}
-                        onCancel={() => setMoveOpen(false)}
-                        url={amendments.move.url(r.id)}
-                        label="Konfirmasi mutasi dan serah kunci"
-                        confirmTitle="Proses Mutasi Kamar?"
-                        confirmMessage="Penghuni akan dipindahkan ke kamar tujuan dan selisih tarif berlaku sesuai ketentuan kontrak."
-                    >
-                        <input
-                            type="hidden"
-                            name="reference"
-                            value={moveReference}
-                        />
-
-                        <p className="border-base-300 bg-base-200/50 text-base-content/75 rounded-lg border p-3 text-xs">
-                            Tarif kamar tujuan berlaku untuk seluruh masa
-                            kontrak. Komitmen sponsor tetap; selisih menjadi
-                            kewajiban pribadi. Fasilitator dapat memindahkan
-                            penghuni antar kamar maupun lintas gedung sesuai
-                            kelayakan kategori dan ketersediaan kamar.
-                        </p>
-
-                        <Field name="room_id" label="Kamar tujuan">
-                            <select
-                                className={fieldInputClass}
-                                name="room_id"
-                                required
-                            >
-                                <option value="">Pilih kamar tersedia</option>
-                                {rooms
-                                    .filter(
-                                        (room) =>
-                                            room.id !== r.reserved_room?.id &&
-                                            (room.available_places ===
-                                                undefined ||
-                                                room.available_places > 0),
-                                    )
-                                    .map((room) => (
-                                        <option key={room.id} value={room.id}>
-                                            {room.lantai.gedung.nama_gedung} /{' '}
-                                            {room.nomor_kamar}
-                                            {room.available_places !== undefined
-                                                ? ` (Tersedia ${room.available_places}/${room.kapasitas})`
-                                                : ''}
-                                        </option>
-                                    ))}
-                            </select>
-                            {rooms.filter(
-                                (room) =>
-                                    room.id !== r.reserved_room?.id &&
-                                    (room.available_places === undefined ||
-                                        room.available_places > 0),
-                            ).length === 0 && (
-                                <p className="text-warning mt-1 text-xs">
-                                    Tidak ada kamar tujuan yang tersedia pada
-                                    gedung/kategori ini.
-                                </p>
-                            )}
-                        </Field>
-
-                        <Field
-                            name="reason"
-                            label="Alasan dan dasar persetujuan mutasi"
-                        />
-
-                        <Field name="room_condition" label="Kondisi kamar asal">
-                            <select
-                                className={fieldInputClass}
-                                name="room_condition"
-                            >
-                                <option value="ready">Layak</option>
-                                <option value="damaged">
-                                    Rusak — tahan untuk perbaikan
-                                </option>
-                            </select>
-                        </Field>
-
-                        {r.room_contract_id && (
-                            <Field
-                                name="consent"
-                                label="Persetujuan perubahan kontrak seluruh anggota (PDF/gambar)"
-                                type="file"
-                            />
-                        )}
-                        <ConfirmCheckbox name="keys_exchanged">
-                            Identitas diperiksa, kunci asal diterima, dan kunci
-                            tujuan diserahkan.
-                        </ConfirmCheckbox>
-                    </ActionForm>
-                </Modal>
+                    onClose={onCloseMove}
+                    registration={r}
+                    rooms={rooms}
+                />
             )}
 
             {canReviseContract && r.room_contract && (
                 <Modal
                     open={contractOpen}
-                    onClose={() => setContractOpen(false)}
+                    onClose={onCloseContract}
                     title="Revisi Anggota Kontrak Bersama"
                     width="max-w-xl"
                 >
@@ -778,9 +798,9 @@ function AmendmentsSection({
                         <ActionForm
                             onSuccess={() => {
                                 setContractReference(newReference());
-                                setContractOpen(false);
+                                onCloseContract();
                             }}
-                            onCancel={() => setContractOpen(false)}
+                            onCancel={onCloseContract}
                             url={amendments.contract.url(r.room_contract.id)}
                             label="Sahkan revisi kontrak"
                             confirmTitle="Sahkan Revisi Kontrak Bersama?"
@@ -848,8 +868,8 @@ function AmendmentsSection({
             )}
 
             {!!r.amendments?.length && (
-                <details className="border-base-300 rounded-lg border p-3">
-                    <summary className="cursor-pointer text-sm font-medium">
+                <details className="border-base-300 bg-base-100 rounded-xl border p-4">
+                    <summary className="cursor-pointer text-sm font-semibold">
                         Riwayat mutasi / revisi kontrak ({r.amendments.length})
                     </summary>
                     <div className="mt-2 space-y-2">
@@ -888,7 +908,7 @@ function AmendmentsSection({
                     </div>
                 </details>
             )}
-        </div>
+        </>
     );
 }
 
@@ -1090,6 +1110,7 @@ function OfflineFinancingSection({ r }: { r: Registration }) {
         !r.tagihan ||
         r.completed_at ||
         r.keys_returned_at ||
+        r.ended_at ||
         r.is_kipk ||
         ['rejected', 'cancelled'].includes(r.status) ||
         (remainingTotal <= 0 && !activeCustomDecision)
@@ -1104,13 +1125,13 @@ function OfflineFinancingSection({ r }: { r: Registration }) {
         <>
             <div
                 id="atur-skema"
-                className="border-primary/30 bg-primary/5 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3.5"
+                className="border-base-300 bg-base-100 flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4"
             >
-                <div className="min-w-0 space-y-0.5">
+                <div className="min-w-0 flex-1 space-y-0.5">
                     <p className="text-sm font-semibold">
                         Mengatur Metode &amp; Skema Pencicilan / Pembayaran
                     </p>
-                    <p className="text-base-content/75 text-xs">
+                    <p className="text-base-content/70 text-xs">
                         {activeCustomDecision
                             ? `Skema aktif saat ini: ${DECISION_LABELS[activeCustomDecision.kind] ?? activeCustomDecision.kind}. Anda dapat mengubah ulang skema bila diperlukan.`
                             : 'Atur skema pencicilan (pembayaran awal + batas pelunasan piutang), skema bulanan, penundaan (0 DP), atau skema beasiswa/periode setelah disetujui.'}
@@ -1120,8 +1141,10 @@ function OfflineFinancingSection({ r }: { r: Registration }) {
                     type="button"
                     variant="primary"
                     size="sm"
+                    className="shrink-0 gap-1.5"
                     onClick={() => setOpen(true)}
                 >
+                    <SlidersHorizontal className="size-3.5" aria-hidden="true" />
                     Atur Metode &amp; Skema Pembayaran
                 </Button>
             </div>
@@ -1598,13 +1621,38 @@ export default function RegistrationDetailCard({
     rooms: Room[];
     role?: string;
 }) {
-    const [transferProofOpen, setTransferProofOpen] = useState(false);
+    const [moveOpen, setMoveOpen] = useState(false);
+    const [contractOpen, setContractOpen] = useState(false);
     const [returnKeysOpen, setReturnKeysOpen] = useState(false);
     const [disburseOpen, setDisburseOpen] = useState(false);
     const [statusModalOpen, setStatusModalOpen] = useState(false);
 
     const canChangeStatus =
-        manager && !r.completed_at && !r.checked_in_at && !r.keys_returned_at;
+        manager &&
+        !r.completed_at &&
+        !r.checked_in_at &&
+        !r.keys_returned_at &&
+        !r.ended_at;
+    const canMove = Boolean(
+        r.can_operate &&
+        (r.reserved_room || r.checked_in_at) &&
+        !r.keys_returned_at &&
+        !r.ended_at &&
+        ((r.billing_basis !== 'room' && !r.room_contract_id) || manager),
+    );
+    const canReviseContract = Boolean(manager && r.room_contract && !r.ended_at);
+    const canReturnKeys = Boolean(
+        r.can_operate && r.completed_at && !r.keys_returned_at && !r.ended_at,
+    );
+    const canDisburseKipk = Boolean(manager && r.is_kipk && !r.kipk_disbursed_at);
+
+    const hasHeaderActions =
+        canMove ||
+        canReviseContract ||
+        canChangeStatus ||
+        canReturnKeys ||
+        canDisburseKipk;
+
     const activeDecisions = r.decisions.filter(
         (d) => d.status !== 'superseded',
     );
@@ -1635,20 +1683,24 @@ export default function RegistrationDetailCard({
 
     const statusBadgeValue = r.keys_returned_at
         ? 'kembali'
-        : r.checked_in_at
-          ? 'aktif'
-          : r.completed_at
-            ? 'selesai'
-            : r.allocation_status || r.status;
+        : r.ended_at
+          ? 'selesai'
+          : r.checked_in_at
+            ? 'aktif'
+            : r.completed_at
+              ? 'selesai'
+              : r.allocation_status || r.status;
     const statusLabel = r.keys_returned_at
         ? 'Kunci telah kembali'
-        : r.checked_in_at
-          ? 'Sudah check-in'
-          : r.completed_at
-            ? 'Histori hunian'
-            : (WORKFLOW_STATUS_LABELS[r.allocation_status] ??
-              WORKFLOW_STATUS_LABELS[r.status] ??
-              r.status);
+        : r.ended_at
+          ? 'Masa sewa selesai'
+          : r.checked_in_at
+            ? 'Sudah check-in'
+            : r.completed_at
+              ? 'Histori hunian'
+              : (WORKFLOW_STATUS_LABELS[r.allocation_status] ??
+                WORKFLOW_STATUS_LABELS[r.status] ??
+                r.status);
 
     const checkInBlockers = r.check_in_blockers ?? r.blockers;
 
@@ -1686,100 +1738,254 @@ export default function RegistrationDetailCard({
                   query: { search: r.student_profile.user.nim_nip },
               });
 
+    const hasUploadedPaymentProof = (r.tagihan?.pembayaran ?? []).some(
+        (p) => p.status === 'menunggu_verifikasi' || p.status === 'lunas',
+    );
+
     return (
         <WorkflowPanel
             title={`${r.student_profile.user.nama} · ${r.student_profile.user.nim_nip}`}
         >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2 text-sm">
-                        <span className="badge badge-outline">
+            {/* Header Summary (Read-only Status Metadata vs Unified Action Toolbar) */}
+            <div className="border-base-200 flex flex-col gap-4 border-b pb-4 lg:flex-row lg:items-start lg:justify-between">
+                <div className="min-w-0 space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="bg-base-200/80 text-base-content/80 rounded-md px-2.5 py-0.5 font-medium select-none">
                             {r.policy
                                 ? (CATEGORY_LABELS[r.policy.category] ??
                                   r.policy.category)
                                 : 'Pendaftaran historis'}
                         </span>
 
-                        <StatusBadge
-                            status={statusBadgeValue}
-                            label={statusLabel}
-                        />
+                        <InfoChip tone={resolveStatusTone(statusBadgeValue)}>
+                            {statusLabel}
+                        </InfoChip>
 
                         {r.policy && (
-                            <span className="text-base-content/60 text-xs">
+                            <span className="text-base-content/55">
                                 Kebijakan v{r.policy.version}
                             </span>
                         )}
                     </div>
 
-                    <p className="text-sm font-medium">
-                        {r.reserved_room
-                            ? `${r.reserved_room.lantai.gedung.nama_gedung} · Kamar ${r.reserved_room.nomor_kamar}`
-                            : r.is_kipk
-                              ? 'Menunggu alokasi kamar KIP-K'
-                              : 'Belum mendapat kamar'}
-                    </p>
+                    <div className="text-base-content/85 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                        <span className="inline-flex items-center gap-1.5 font-medium">
+                            <BedDouble
+                                className="text-base-content/55 size-4 shrink-0"
+                                aria-hidden="true"
+                            />
+                            {r.reserved_room
+                                ? `${r.reserved_room.lantai.gedung.nama_gedung} · Kamar ${r.reserved_room.nomor_kamar}`
+                                : r.is_kipk
+                                  ? 'Menunggu alokasi kamar KIP-K'
+                                  : 'Belum mendapat kamar'}
+                        </span>
+
+                        {r.starts_at && r.ends_at && (
+                            <span className="text-base-content/65 inline-flex items-center gap-1.5 text-xs">
+                                <CalendarRange
+                                    className="size-3.5 shrink-0"
+                                    aria-hidden="true"
+                                />
+                                {formatDate(r.starts_at)} s.d.{' '}
+                                {formatDate(r.ends_at)}
+                            </span>
+                        )}
+                    </div>
+
+                    {r.checkin_classification && (
+                        <p className="text-base-content/65 text-xs">
+                            Klasifikasi saat check-in:{' '}
+                            <span className="text-base-content/90 font-medium capitalize">
+                                {r.checkin_classification}
+                            </span>
+                        </p>
+                    )}
                 </div>
 
-                {canChangeStatus && (
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setStatusModalOpen(true)}
-                    >
-                        <RefreshCw className="size-3.5" aria-hidden="true" />
-                        Ubah Status Pengajuan
-                    </Button>
+                {hasHeaderActions && (
+                    <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                        {canMove && (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                className="gap-1.5"
+                                onClick={() => setMoveOpen(true)}
+                            >
+                                <ArrowLeftRight
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                />
+                                Pindah kamar / gedung
+                            </Button>
+                        )}
+                        {canReviseContract && (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                className="gap-1.5"
+                                onClick={() => setContractOpen(true)}
+                            >
+                                <Users
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                />
+                                Revisi anggota kontrak bersama
+                            </Button>
+                        )}
+                        {canChangeStatus && (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                className="gap-1.5"
+                                onClick={() => setStatusModalOpen(true)}
+                            >
+                                <RefreshCw
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                />
+                                Ubah Status Pengajuan
+                            </Button>
+                        )}
+                        {canReturnKeys && (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                className="gap-1.5"
+                                onClick={() => setReturnKeysOpen(true)}
+                            >
+                                <KeyRound
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                />
+                                Pengembalian kunci
+                            </Button>
+                        )}
+                        {canDisburseKipk && (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                className="gap-1.5"
+                                onClick={() => setDisburseOpen(true)}
+                            >
+                                <Wallet
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                />
+                                Catat pencairan KIP-K
+                            </Button>
+                        )}
+                    </div>
                 )}
             </div>
 
-            {r.checkin_classification && (
-                <p className="text-base-content/75 text-sm">
-                    Klasifikasi saat check-in: {r.checkin_classification}
-                </p>
-            )}
-
+            {/* Read-only Status & Notice Callouts */}
             {r.tagihan &&
                 Number(r.tagihan.total_dibayar) > Number(r.tagihan.total) && (
-                    <p className="alert alert-info text-sm">
+                    <InfoCallout tone="info" title="Kelebihan Pembayaran">
                         Kredit lebih bayar:{' '}
-                        {formatRupiah(
-                            Number(r.tagihan.total_dibayar) -
-                                Number(r.tagihan.total),
-                        )}
+                        <strong>
+                            {formatRupiah(
+                                Number(r.tagihan.total_dibayar) -
+                                    Number(r.tagihan.total),
+                            )}
+                        </strong>
                         . Penyelesaian melalui bagian keuangan.
-                    </p>
+                    </InfoCallout>
                 )}
 
-            <AmendmentsSection r={r} rooms={rooms} manager={manager} />
+            {r.ended_at && !r.keys_returned_at && (
+                <InfoCallout tone="neutral" title="Masa Tinggal Selesai">
+                    Masa sewa telah berakhir dan kamar otomatis dikembalikan ke
+                    status kosong.
+                </InfoCallout>
+            )}
 
+            {!r.ended_at && checkInBlockers.length > 0 && (
+                <InfoCallout tone="warning" title="Kendala Persyaratan Check-in">
+                    <p className="font-semibold">
+                        Kendala Persyaratan Check-in:
+                    </p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                        {checkInBlockers.map((issue) => (
+                            <li key={issue}>{issue}</li>
+                        ))}
+                    </ul>
+                </InfoCallout>
+            )}
+
+            {!r.completed_at && !r.ended_at && checkInBlockers.length === 0 && (
+                <InfoCallout tone="success" title="Status Kesiapan Check-in">
+                    {r.rate_unit === 'day'
+                        ? 'Siap check-in. Hunian aktif setelah petugas memeriksa bukti bayar dan menyerahkan kunci.'
+                        : 'Siap check-in. Hunian aktif setelah petugas memeriksa berkas asli dan menyerahkan kunci.'}
+                </InfoCallout>
+            )}
+
+            {r.is_kipk && !r.kipk_disbursed_at && (
+                <InfoCallout tone="info" title="Informasi KIP-K">
+                    KIP-K: pembayaran menunggu pencairan; kewajiban tetap
+                    tercatat.
+                </InfoCallout>
+            )}
+
+            {r.end_notified_at && !r.keys_returned_at && !r.ended_at && (
+                <InfoCallout tone="warning" title="Masa Tinggal Berakhir">
+                    Masa tinggal berakhir. Tunggu pengembalian kunci dan
+                    pemeriksaan fisik sebelum melepas kamar.
+                </InfoCallout>
+            )}
+
+            {/* Financial Summary Card */}
             {r.tagihan && (
-                <div className="bg-base-200/40 border-base-300 space-y-3 rounded-lg border p-3 text-sm">
-                    <div className="grid gap-2 sm:grid-cols-2">
-                        <p>
-                            Kewajiban pribadi:{' '}
-                            <strong>
-                                {formatRupiah(Number(r.tagihan.total))}
-                            </strong>{' '}
-                            · Dibayar{' '}
-                            <strong>
-                                {formatRupiah(Number(r.tagihan.total_dibayar))}
-                            </strong>
-                        </p>
-                        <p>
-                            Kewajiban institusi:{' '}
-                            <strong>
-                                {formatRupiah(Number(r.tagihan.sponsor_total))}
-                            </strong>{' '}
-                            · Dibayar{' '}
-                            <strong>
-                                {formatRupiah(Number(r.tagihan.sponsor_paid))}
-                            </strong>
-                        </p>
+                <div className="bg-base-200/35 border-base-300 space-y-3 rounded-xl border p-4 text-sm">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-0.5">
+                            <span className="text-base-content/60 block text-xs">
+                                Kewajiban pribadi
+                            </span>
+                            <p>
+                                <strong>
+                                    {formatRupiah(Number(r.tagihan.total))}
+                                </strong>{' '}
+                                <span className="text-base-content/60">
+                                    · Dibayar{' '}
+                                </span>
+                                <strong className="text-success">
+                                    {formatRupiah(
+                                        Number(r.tagihan.total_dibayar),
+                                    )}
+                                </strong>
+                            </p>
+                        </div>
+                        <div className="space-y-0.5">
+                            <span className="text-base-content/60 block text-xs">
+                                Kewajiban institusi
+                            </span>
+                            <p>
+                                <strong>
+                                    {formatRupiah(
+                                        Number(r.tagihan.sponsor_total),
+                                    )}
+                                </strong>{' '}
+                                <span className="text-base-content/60">
+                                    · Dibayar{' '}
+                                </span>
+                                <strong>
+                                    {formatRupiah(
+                                        Number(r.tagihan.sponsor_paid),
+                                    )}
+                                </strong>
+                            </p>
+                        </div>
                     </div>
                     {needsPaymentVerification && (
-                        <div className="border-base-300 flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
+                        <div className="border-base-300 flex flex-wrap items-center justify-between gap-3 border-t pt-3">
                             <div className="text-xs">
                                 {pendingPayments.length > 0 ? (
                                     <span className="text-primary font-semibold">
@@ -1797,81 +2003,46 @@ export default function RegistrationDetailCard({
                                     </span>
                                 )}
                             </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <Link
-                                    href={verifikasiPembayaranUrl}
-                                    className="btn btn-primary btn-xs gap-1"
-                                >
-                                    <CreditCard className="size-3.5" />
-                                    Verifikasi Pembayaran
-                                    <ArrowRight className="size-3.5" />
-                                </Link>
-                            </div>
+                            <Link
+                                href={verifikasiPembayaranUrl}
+                                className="btn btn-primary btn-sm shrink-0 gap-1.5"
+                            >
+                                <CreditCard
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                />
+                                Verifikasi Pembayaran
+                                <ArrowRight
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                />
+                            </Link>
                         </div>
                     )}
                 </div>
             )}
 
-            {checkInBlockers.length > 0 && (
-                <div className="alert alert-warning text-sm">
-                    <div>
-                        <p className="font-semibold">
-                            Kendala Persyaratan Check-in:
-                        </p>
-                        <ul className="mt-1 list-disc pl-5">
-                            {checkInBlockers.map((issue) => (
-                                <li key={issue}>{issue}</li>
-                            ))}
-                        </ul>
-                    </div>
-                </div>
-            )}
-
-            {!r.completed_at && checkInBlockers.length === 0 && (
-                <p className="alert alert-success text-sm">
-                    {r.rate_unit === 'day'
-                        ? 'Siap check-in. Hunian aktif setelah petugas memeriksa bukti bayar dan menyerahkan kunci.'
-                        : 'Siap check-in. Hunian aktif setelah petugas memeriksa berkas asli dan menyerahkan kunci.'}
-                </p>
-            )}
-
-            {r.is_kipk && !r.kipk_disbursed_at && (
-                <p className="text-base-content/75 text-sm">
-                    KIP-K: pembayaran menunggu pencairan; kewajiban tetap
-                    tercatat.
-                </p>
-            )}
-
-            {r.end_notified_at && !r.keys_returned_at && (
-                <p className="alert alert-warning text-sm">
-                    Masa tinggal berakhir. Tunggu pengembalian kunci dan
-                    pemeriksaan fisik sebelum melepas kamar.
-                </p>
-            )}
-
+            {/* Payment Proofs Section */}
             {(r.rate_unit === 'day' ||
                 (r.tagihan?.pembayaran?.length ?? 0) > 0) && (
-                <details className="border-base-300 rounded-lg border p-3" open>
-                    <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-medium">
+                <details
+                    className="border-base-300 bg-base-100 rounded-xl border p-4"
+                    open
+                >
+                    <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm font-semibold">
                         <span>
                             {r.rate_unit === 'day'
                                 ? 'Cek Bukti Pembayaran (Pengganti Verifikasi Berkas Sewa Harian)'
                                 : `Bukti Pembayaran Penghuni (${r.tagihan?.pembayaran?.length ?? 0})`}
                         </span>
-                        {(r.tagihan?.pembayaran ?? []).some(
-                            (p) =>
-                                p.status === 'menunggu_verifikasi' ||
-                                p.status === 'lunas',
-                        ) ? (
-                            <span className="badge badge-success badge-sm gap-1">
-                                <CheckCircle2 className="size-3" />
+                        {hasUploadedPaymentProof ? (
+                            <InfoChip tone="success">
                                 Bukti bayar terunggah
-                            </span>
+                            </InfoChip>
                         ) : (
-                            <span className="badge badge-warning badge-sm gap-1">
-                                <Clock className="size-3" />
+                            <InfoChip tone="warning">
                                 Belum ada bukti bayar
-                            </span>
+                            </InfoChip>
                         )}
                     </summary>
                     <div className="mt-3 space-y-2.5 text-sm">
@@ -1883,9 +2054,9 @@ export default function RegistrationDetailCard({
                             (r.tagihan?.pembayaran ?? []).map((p) => (
                                 <div
                                     key={p.id}
-                                    className="border-base-200 flex flex-wrap items-center justify-between gap-2 border-b pb-2.5 last:border-b-0"
+                                    className="border-base-200 flex flex-wrap items-center justify-between gap-3 border-b pb-3 last:border-b-0 last:pb-0"
                                 >
-                                    <div className="space-y-0.5">
+                                    <div className="min-w-0 space-y-0.5">
                                         <p className="font-medium">
                                             {p.kode_transaksi} ·{' '}
                                             <strong>
@@ -1911,9 +2082,12 @@ export default function RegistrationDetailCard({
                                         href={pembayaranBukti.url(p.id)}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="btn btn-xs btn-primary btn-outline gap-1"
+                                        className="btn btn-outline btn-primary btn-sm shrink-0 gap-1.5"
                                     >
-                                        <Eye className="size-3.5" />
+                                        <Eye
+                                            className="size-3.5"
+                                            aria-hidden="true"
+                                        />
                                         Cek / Unduh Bukti Bayar
                                     </a>
                                 </div>
@@ -1939,14 +2113,14 @@ export default function RegistrationDetailCard({
                     r.decisions.some((d) => d.terms?.amendment_id)) &&
                 r.tagihan && (
                     <details
-                        className="border-base-300 rounded-lg border p-3"
+                        className="border-base-300 bg-base-100 rounded-xl border p-4"
                         open={activeDecisions.some(
                             (d) =>
                                 d.status === 'pending' ||
                                 Boolean(d.terms?.requires_configuration),
                         )}
                     >
-                        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-medium">
+                        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm font-semibold">
                             <span>
                                 Keputusan pembiayaan ({activeDecisions.length}{' '}
                                 aktif
@@ -1958,9 +2132,9 @@ export default function RegistrationDetailCard({
                             {activeDecisions.some(
                                 (d) => d.status === 'pending',
                             ) && (
-                                <span className="badge badge-warning badge-xs">
+                                <InfoChip tone="warning">
                                     Perlu Tindakan
-                                </span>
+                                </InfoChip>
                             )}
                         </summary>
 
@@ -1974,14 +2148,12 @@ export default function RegistrationDetailCard({
                                         <p className="font-medium">
                                             {DECISION_LABELS[d.kind] ?? d.kind}
                                         </p>
-                                        <StatusBadge
-                                            status={d.status}
-                                            label={
-                                                WORKFLOW_STATUS_LABELS[
-                                                    d.status
-                                                ] ?? d.status
-                                            }
-                                        />
+                                        <InfoChip
+                                            tone={resolveStatusTone(d.status)}
+                                        >
+                                            {WORKFLOW_STATUS_LABELS[d.status] ??
+                                                d.status}
+                                        </InfoChip>
                                     </div>
 
                                     {d.reason && (
@@ -2075,10 +2247,9 @@ export default function RegistrationDetailCard({
                                                         </span>
                                                     )}
                                                 </div>
-                                                <StatusBadge
-                                                    status={d.status}
-                                                    label="Digantikan"
-                                                />
+                                                <InfoChip tone="neutral">
+                                                    Digantikan
+                                                </InfoChip>
                                             </div>
                                         ))}
                                     </div>
@@ -2089,8 +2260,11 @@ export default function RegistrationDetailCard({
                 )}
 
             {r.cash_refunds && r.cash_refunds.length > 0 && (
-                <details className="border-base-300 rounded-lg border p-3" open>
-                    <summary className="cursor-pointer font-medium">
+                <details
+                    className="border-base-300 bg-base-100 rounded-xl border p-4"
+                    open
+                >
+                    <summary className="cursor-pointer text-sm font-semibold">
                         Refund Tunai Kelebihan Bayar ({r.cash_refunds.length})
                     </summary>
                     <div className="mt-3 space-y-3">
@@ -2103,18 +2277,17 @@ export default function RegistrationDetailCard({
                                     <span className="font-semibold">
                                         {formatRupiah(Number(refund.amount))}
                                     </span>
-                                    <StatusBadge
-                                        status={
+                                    <InfoChip
+                                        tone={
                                             refund.status === 'returned'
-                                                ? 'valid'
-                                                : 'pending'
+                                                ? 'success'
+                                                : 'warning'
                                         }
-                                        label={
-                                            refund.status === 'returned'
-                                                ? 'Sudah Dikembalikan Tunai'
-                                                : 'Perlu Dikembalikan (Tunai)'
-                                        }
-                                    />
+                                    >
+                                        {refund.status === 'returned'
+                                            ? 'Sudah Dikembalikan Tunai'
+                                            : 'Perlu Dikembalikan (Tunai)'}
+                                    </InfoChip>
                                 </div>
                                 {refund.notes && (
                                     <p className="text-base-content/75 text-xs">
@@ -2150,71 +2323,24 @@ export default function RegistrationDetailCard({
                 </details>
             )}
 
-            {((manager && r.stay_kind === 'non_student' && r.tagihan) ||
-                (r.can_operate && r.completed_at && !r.keys_returned_at) ||
-                (manager && r.is_kipk && !r.kipk_disbursed_at)) && (
-                <div className="flex flex-wrap gap-2">
-                    {manager && r.stay_kind === 'non_student' && r.tagihan && (
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => setTransferProofOpen(true)}
-                        >
-                            Catat bukti transfer penyewa umum
-                        </Button>
-                    )}
-                    {r.can_operate && r.completed_at && !r.keys_returned_at && (
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => setReturnKeysOpen(true)}
-                        >
-                            Pengembalian kunci
-                        </Button>
-                    )}
-                    {manager && r.is_kipk && !r.kipk_disbursed_at && (
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => setDisburseOpen(true)}
-                        >
-                            Catat pencairan KIP-K
-                        </Button>
-                    )}
-                </div>
-            )}
-
-            {manager && r.stay_kind === 'non_student' && r.tagihan && (
-                <Modal
-                    open={transferProofOpen}
-                    onClose={() => setTransferProofOpen(false)}
-                    title="Catat Bukti Transfer Penyewa Umum"
-                    width="max-w-lg"
-                >
-                    <ActionForm
-                        url={workflow.transferProof.url(r.id)}
-                        label="Simpan bukti untuk diperiksa"
-                        onSuccess={() => setTransferProofOpen(false)}
-                        onCancel={() => setTransferProofOpen(false)}
-                    >
-                        <Field
-                            name="nominal"
-                            label="Nominal transfer (Rp)"
-                            type="number"
-                        />
-                        <Field name="file" label="Bukti transfer" type="file" />
-                    </ActionForm>
-                </Modal>
-            )}
+            <AmendmentsModalsAndHistory
+                r={r}
+                rooms={rooms}
+                manager={manager}
+                canMove={canMove}
+                moveOpen={moveOpen}
+                onCloseMove={() => setMoveOpen(false)}
+                canReviseContract={canReviseContract}
+                contractOpen={contractOpen}
+                onCloseContract={() => setContractOpen(false)}
+            />
 
             {r.can_operate &&
                 !r.completed_at &&
+                !r.ended_at &&
                 checkInBlockers.length === 0 && (
-                    <div className="border-success/40 bg-success/5 rounded-lg border p-4">
-                        <h3 className="mb-2 text-sm font-semibold">
+                    <div className="border-emerald-200 bg-emerald-50/40 dark:border-emerald-900/60 dark:bg-emerald-950/15 rounded-xl border p-4">
+                        <h3 className="mb-2.5 text-sm font-semibold">
                             Check-in Fisik &amp; Serah Kunci
                         </h3>
                         <ActionForm
@@ -2238,7 +2364,7 @@ export default function RegistrationDetailCard({
                     </div>
                 )}
 
-            {r.can_operate && r.completed_at && !r.keys_returned_at && (
+            {canReturnKeys && (
                 <Modal
                     open={returnKeysOpen}
                     onClose={() => setReturnKeysOpen(false)}
@@ -2252,7 +2378,7 @@ export default function RegistrationDetailCard({
                                 label="Ajukan pemeriksaan kamar ke GO"
                             />
                         ) : (
-                            <div className="bg-base-200/50 flex flex-wrap items-center gap-2 rounded p-2.5 text-sm">
+                            <div className="bg-base-200/50 flex flex-wrap items-center gap-2 rounded-lg p-2.5 text-sm">
                                 <span>Status inspeksi GO:</span>
                                 <StatusBadge
                                     status={goInspectionStatus ?? 'menunggu'}
@@ -2265,11 +2391,11 @@ export default function RegistrationDetailCard({
                         )}
 
                         {blockedReturnByInspection && (
-                            <p className="alert alert-warning py-2 text-xs">
+                            <InfoCallout tone="warning">
                                 Pengembalian kunci baru dapat diselesaikan
                                 setelah petugas GO menyelesaikan pemeriksaan
                                 kamar.
-                            </p>
+                            </InfoCallout>
                         )}
 
                         <ActionForm
@@ -2319,7 +2445,7 @@ export default function RegistrationDetailCard({
                 />
             )}
 
-            {manager && r.is_kipk && !r.kipk_disbursed_at && (
+            {canDisburseKipk && (
                 <Modal
                     open={disburseOpen}
                     onClose={() => setDisburseOpen(false)}
@@ -2370,6 +2496,7 @@ export default function RegistrationDetailCard({
                         <Field name="notes" label="Dasar konfirmasi" />
                     </ActionForm>
                 )}
+
             {canChangeStatus && (
                 <ChangeRegistrationStatusModal
                     registration={statusModalOpen ? r : null}

@@ -374,13 +374,14 @@ it('renders registration operational and amendment forms inside modals rather th
     );
     expect(html).toContain('Pindah Kamar');
     expect(html).toContain('Revisi Anggota Kontrak Bersama');
-    expect(html).toContain('Catat Bukti Transfer Penyewa Umum');
+    expect(html).not.toContain('Catat bukti transfer penyewa umum');
+    expect(html).not.toContain('Catat Bukti Transfer Penyewa Umum');
     expect(html).toContain('Pengembalian Kunci &amp; Pemeriksaan Kamar');
     expect(html).toContain('Catat Pencairan KIP-K');
     expect(html).toContain('<dialog class="modal');
 });
 
-it('hides Catat bukti transfer penyewa umum button for fasilitator role', () => {
+it('hides Catat bukti transfer penyewa umum button for both manager and fasilitator roles', () => {
     const registration = makeRegistration({
         id: 'reg-pub-fas',
         stay_kind: 'non_student',
@@ -396,7 +397,20 @@ it('hides Catat bukti transfer penyewa umum button for fasilitator role', () => 
         },
     });
 
-    const html = renderToStaticMarkup(
+    const htmlManager = renderToStaticMarkup(
+        <RegistrationDetailCard
+            r={registration}
+            manager={true}
+            finance={true}
+            leader={false}
+            rooms={[]}
+            role="superadmin"
+        />,
+    );
+    expect(htmlManager).not.toContain('Catat bukti transfer penyewa umum');
+    expect(htmlManager).not.toContain('Catat Bukti Transfer Penyewa Umum');
+
+    const htmlFacilitator = renderToStaticMarkup(
         <RegistrationDetailCard
             r={registration}
             manager={false}
@@ -407,6 +421,72 @@ it('hides Catat bukti transfer penyewa umum button for fasilitator role', () => 
         />,
     );
 
-    expect(html).not.toContain('Catat bukti transfer penyewa umum');
-    expect(html).not.toContain('Catat Bukti Transfer Penyewa Umum');
+    expect(htmlFacilitator).not.toContain('Catat bukti transfer penyewa umum');
+    expect(htmlFacilitator).not.toContain('Catat Bukti Transfer Penyewa Umum');
+});
+
+it('renders visual building and room card picker inside Pindah Kamar modal instead of a room dropdown', () => {
+    const registration = makeRegistration({
+        tagihan: {
+            id: 'inv-move-1',
+            nomor: 'REG-2026-099',
+            total: '2500000',
+            total_dibayar: '1000000',
+            sponsor_total: '0',
+            sponsor_paid: '0',
+            pembayaran: [],
+        },
+    });
+
+    const html = renderToStaticMarkup(
+        <RegistrationDetailCard
+            r={registration}
+            manager={true}
+            finance={true}
+            leader={false}
+            rooms={[
+                {
+                    id: 'room-2',
+                    nomor_kamar: '2A.05',
+                    tipe_kamar: 'standar',
+                    kapasitas: 4,
+                    available_places: 2,
+                    estimated_total: 2500000,
+                    lantai: {
+                        nomor_lantai: 2,
+                        nama_lantai: 'Lantai 2',
+                        gedung: {
+                            id: 'b-1',
+                            nama_gedung: 'RPX (A)',
+                            kode_gedung: 'A',
+                        },
+                    },
+                },
+                {
+                    id: 'room-3',
+                    nomor_kamar: '301',
+                    tipe_kamar: 'vip',
+                    kapasitas: 2,
+                    available_places: 1,
+                    estimated_total: 3500000,
+                    lantai: {
+                        nomor_lantai: 3,
+                        nama_lantai: 'Lantai 3',
+                        gedung: {
+                            id: 'b-2',
+                            nama_gedung: 'Rusun Nakes',
+                            kode_gedung: 'NAKES',
+                        },
+                    },
+                },
+            ]}
+            role="superadmin"
+        />,
+    );
+
+    expect(html).toContain('Gedung Tujuan (Bisa Lintas Gedung)');
+    expect(html).toContain('2A.05');
+    expect(html).toContain('Sisa 2/4');
+    expect(html).toContain('Rusun Nakes');
+    expect(html).not.toContain('Pilih kamar tersedia');
 });

@@ -4,6 +4,7 @@ import { workflow as residenceWorkflow } from '@/routes/residence';
 import {
     ExecutiveDashboardView,
     type DashboardBuilding,
+    type DashboardPeriodMaps,
     type ExecutiveDashboardData,
 } from '../../components/ExecutiveDashboardView';
 import { Table } from '../../components/ui';
@@ -104,6 +105,8 @@ export default function DashboardEksekutif({
     stats,
     executive_dashboard,
     gedung = [],
+    upcoming_gedung = null,
+    period_maps = null,
     performance = [],
     gedungReport = [],
     gedung_report = [],
@@ -111,6 +114,8 @@ export default function DashboardEksekutif({
     stats?: DashboardStats;
     executive_dashboard?: ExecutiveDashboardData;
     gedung?: DashboardBuilding[];
+    upcoming_gedung?: DashboardBuilding[] | null;
+    period_maps?: DashboardPeriodMaps | null;
     performance?: TeknisiRow[];
     gedungReport?: GedungReportRow[];
     gedung_report?: GedungReportRow[];
@@ -136,6 +141,8 @@ export default function DashboardEksekutif({
             data={data}
             links={links}
             gedung={gedung}
+            upcomingGedung={upcoming_gedung}
+            periodMaps={period_maps}
             canUpdateRoomStatus={false}
             extraBottomContent={
                 buildingRows.length > 0 || performance.length > 0 ? (

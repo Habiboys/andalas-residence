@@ -1,12 +1,17 @@
-import { Link, useForm } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import {
     AlertTriangle,
+    Camera,
     CheckCircle2,
     ExternalLink,
+    ImagePlus,
+    Sparkles,
+    Trash2,
     Users,
     Wrench,
+    X,
 } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
     show as roomShow,
     status as roomStatusRoute,
@@ -90,9 +95,24 @@ export type RoomGridItem = {
     open_damage_count?: number;
     open_damage_reports?: RoomDamageReport[];
     temporary_stay_hold?: RoomTemporaryStayHold | null;
+    condition_photos?: string[] | null;
+    condition_notes?: string | null;
     aset?: RoomAsset[];
     penempatan_kamar?: RoomResident[];
 };
+
+const MAX_CONDITION_PHOTOS = 5;
+
+function toStorageUrl(path: string): string {
+    if (
+        path.startsWith('http://') ||
+        path.startsWith('https://') ||
+        path.startsWith('/')
+    ) {
+        return path;
+    }
+    return `/storage/${path.replace(/^\/+/, '')}`;
+}
 
 const cardStyleMap: Record<
     string,
@@ -127,6 +147,14 @@ const cardStyleMap: Record<
         dot: 'bg-error',
         label: 'Penuh',
         badge: 'bg-error/15 text-error',
+    },
+    kotor: {
+        surface:
+            'border-base-300 border-l-4 border-l-orange-500 bg-orange-50/40 hover:border-orange-500/60 dark:bg-orange-950/15',
+        bar: 'bg-orange-500',
+        dot: 'bg-orange-500',
+        label: 'Kotor',
+        badge: 'bg-orange-500/15 text-orange-700 dark:text-orange-300',
     },
     maintenance: {
         surface:
@@ -189,6 +217,8 @@ export function RoomGridMap({ rooms, onSelect, isAsnBuilding = false }: Props) {
                                 >
                                     {kamar.status === 'maintenance' ? (
                                         <Wrench className="size-3" />
+                                    ) : kamar.status === 'kotor' ? (
+                                        <Sparkles className="size-3" />
                                     ) : (
                                         <span
                                             className={`size-1.5 rounded-full ${style.dot}`}
@@ -229,8 +259,21 @@ export function RoomGridMap({ rooms, onSelect, isAsnBuilding = false }: Props) {
                             {(kamar.needs_go_inspection ||
                                 (kamar.pending_checkout_count ?? 0) > 0 ||
                                 (kamar.open_damage_count ?? 0) > 0 ||
+                                ((kamar.status === 'maintenance' ||
+                                    kamar.status === 'kotor') &&
+                                    (kamar.condition_photos?.length ?? 0) >
+                                        0) ||
                                 Boolean(kamar.temporary_stay_hold)) && (
                                 <div className="flex flex-wrap gap-1">
+                                    {(kamar.status === 'maintenance' ||
+                                        kamar.status === 'kotor') &&
+                                        (kamar.condition_photos?.length ?? 0) >
+                                            0 && (
+                                            <span className="badge badge-outline badge-xs gap-0.5 font-medium">
+                                                <Camera className="size-2.5" />
+                                                {kamar.condition_photos?.length}
+                                            </span>
+                                        )}
                                     {kamar.temporary_stay_hold && (
                                         <span className="badge badge-secondary badge-xs font-semibold">
                                             {kamar.temporary_stay_hold
@@ -322,20 +365,75 @@ export function RoomQuickActionModal({
 }) {
     const unitTitle = isAsnBuilding ? 'Unit' : 'Kamar';
     const penghuni = room?.penempatan_kamar ?? [];
-    const form = useForm({
-        status: room?.status === 'maintenance' ? 'maintenance' : 'normal',
-        catatan: '',
-    });
+    const currentMode: 'normal' | 'maintenance' | 'kotor' =
+        room?.status === 'maintenance'
+            ? 'maintenance'
+            : room?.status === 'kotor'
+              ? 'kotor'
+              : 'normal';
+
+    const existingPhotos = useMemo(
+        () =>
+            (room?.condition_photos ?? []).filter(
+                (p): p is string => typeof p === 'string' && p.trim() !== '',
+            ),
+        [room?.condition_photos],
+    );
+
+    const [statusChoice, setStatusChoice] = useState<
+        'normal' | 'maintenance' | 'kotor'
+    >(currentMode);
+    const [catatan, setCatatan] = useState(room?.condition_notes ?? '');
+    const [removedPhotos, setRemovedPhotos] = useState<string[]>([]);
+    const [newUploads, setNewUploads] = useState<
+        Array<{ file: File; previewUrl: string }>
+    >([]);
+    const [photoError, setPhotoError] = useState<string | null>(null);
+    const [serverErrors, setServerErrors] = useState<Record<string, string>>(
+        {},
+    );
+    const [processing, setProcessing] = useState(false);
+    const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+    const fileInputRef = useRef<HTMLInputElement | null>(null);
 
     useEffect(() => {
         if (room) {
-            form.setData({
-                status: room.status === 'maintenance' ? 'maintenance' : 'normal',
-                catatan: '',
+            const nextMode: 'normal' | 'maintenance' | 'kotor' =
+                room.status === 'maintenance'
+                    ? 'maintenance'
+                    : room.status === 'kotor'
+                      ? 'kotor'
+                      : 'normal';
+            setStatusChoice(nextMode);
+            setCatatan(room.condition_notes ?? '');
+            setRemovedPhotos([]);
+            setNewUploads((prev) => {
+                prev.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+                return [];
             });
-            form.clearErrors();
+            setPhotoError(null);
+            setServerErrors({});
+            setLightboxUrl(null);
         }
-    }, [room?.id, room?.status]);
+    }, [room?.id, room?.status, room?.condition_notes]);
+
+    useEffect(() => {
+        return () => {
+            newUploads.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+        };
+    }, [newUploads]);
+
+    const keptExistingPhotos = useMemo(
+        () => existingPhotos.filter((p) => !removedPhotos.includes(p)),
+        [existingPhotos, removedPhotos],
+    );
+    const totalSelectedPhotos = keptExistingPhotos.length + newUploads.length;
+    const remainingPhotoSlots = Math.max(
+        0,
+        MAX_CONDITION_PHOTOS - totalSelectedPhotos,
+    );
+    const isConditionStatus =
+        statusChoice === 'maintenance' || statusChoice === 'kotor';
 
     const normalPreviewLabel =
         penghuni.length === 0
@@ -344,20 +442,102 @@ export function RoomQuickActionModal({
               ? 'Penuh'
               : 'Terisi Sebagian';
 
-    const currentMode =
-        room?.status === 'maintenance' ? 'maintenance' : 'normal';
-    const isUnchanged = form.data.status === currentMode;
+    const initialNotes = room?.condition_notes ?? '';
+    const hasChanges =
+        statusChoice !== currentMode ||
+        (isConditionStatus &&
+            (catatan.trim() !== initialNotes.trim() ||
+                removedPhotos.length > 0 ||
+                newUploads.length > 0));
+
+    function handlePickPhotos(event: React.ChangeEvent<HTMLInputElement>) {
+        const files = Array.from(event.target.files ?? []);
+        event.target.value = '';
+        if (files.length === 0) {
+            return;
+        }
+        if (files.length > remainingPhotoSlots) {
+            setPhotoError(
+                `Maksimal ${MAX_CONDITION_PHOTOS} gambar kondisi kamar. Tersisa ${remainingPhotoSlots} slot lagi.`,
+            );
+        } else {
+            setPhotoError(null);
+        }
+        const accepted = files.slice(0, remainingPhotoSlots).map((file) => ({
+            file,
+            previewUrl: URL.createObjectURL(file),
+        }));
+        if (accepted.length > 0) {
+            setNewUploads((prev) => [...prev, ...accepted]);
+        }
+    }
+
+    function removeNewUpload(index: number) {
+        setPhotoError(null);
+        setNewUploads((prev) => {
+            const target = prev[index];
+            if (target) {
+                URL.revokeObjectURL(target.previewUrl);
+            }
+            return prev.filter((_, idx) => idx !== index);
+        });
+    }
+
+    function toggleRemoveExistingPhoto(path: string) {
+        setPhotoError(null);
+        setRemovedPhotos((prev) =>
+            prev.includes(path)
+                ? prev.filter((p) => p !== path)
+                : [...prev, path],
+        );
+    }
 
     function handleSaveStatus(event: React.FormEvent) {
         event.preventDefault();
         if (!room) {
             return;
         }
-        form.patch(roomStatusRoute.url({ kamar: room.id }), {
+        setProcessing(true);
+        setServerErrors({});
+        setPhotoError(null);
+
+        const formData = new FormData();
+        formData.append('_method', 'PATCH');
+        formData.append('status', statusChoice);
+        formData.append('catatan', isConditionStatus ? catatan : '');
+
+        if (isConditionStatus) {
+            removedPhotos.forEach((path) => {
+                formData.append('remove_condition_photos[]', path);
+            });
+            newUploads.forEach((item) => {
+                formData.append('condition_photos[]', item.file);
+            });
+        }
+
+        router.post(roomStatusRoute.url({ kamar: room.id }), formData, {
+            forceFormData: true,
             preserveScroll: true,
-            onSuccess: onClose,
+            onSuccess: () => {
+                setNewUploads((prev) => {
+                    prev.forEach((item) =>
+                        URL.revokeObjectURL(item.previewUrl),
+                    );
+                    return [];
+                });
+                onClose();
+            },
+            onError: (errors) => {
+                setServerErrors(errors as Record<string, string>);
+            },
+            onFinish: () => setProcessing(false),
         });
     }
+
+    const showConditionDisplay =
+        room !== null &&
+        (room.status === 'maintenance' || room.status === 'kotor') &&
+        (Boolean(room.condition_notes) || existingPhotos.length > 0);
 
     return (
         <Modal
@@ -391,6 +571,86 @@ export function RoomQuickActionModal({
                             <ExternalLink className="size-3.5" />
                         </Link>
                     </div>
+
+                    {showConditionDisplay && (
+                        <div
+                            className={`space-y-3 rounded-2xl border p-4 ${
+                                room.status === 'kotor'
+                                    ? 'border-orange-400/50 bg-orange-50/60 dark:bg-orange-950/20'
+                                    : 'border-warning/50 bg-warning/10'
+                            }`}
+                        >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    {room.status === 'kotor' ? (
+                                        <Sparkles className="size-4 shrink-0 text-orange-600" />
+                                    ) : (
+                                        <Wrench className="text-warning size-4 shrink-0" />
+                                    )}
+                                    <h3 className="text-sm font-semibold">
+                                        {room.status === 'kotor'
+                                            ? 'Kondisi Kamar Kotor'
+                                            : 'Kondisi Maintenance / Perbaikan'}
+                                    </h3>
+                                </div>
+                                {existingPhotos.length > 0 && (
+                                    <span className="badge badge-sm badge-ghost gap-1">
+                                        <Camera className="size-3" />
+                                        {existingPhotos.length} foto
+                                    </span>
+                                )}
+                            </div>
+
+                            {room.condition_notes && (
+                                <p className="text-base-content/80 text-xs">
+                                    <strong>Catatan:</strong>{' '}
+                                    {room.condition_notes}
+                                </p>
+                            )}
+
+                            {existingPhotos.length > 0 && (
+                                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                                    {existingPhotos.map((path, idx) => {
+                                        const url = toStorageUrl(path);
+                                        return (
+                                            <button
+                                                key={path}
+                                                type="button"
+                                                onClick={() =>
+                                                    setLightboxUrl(url)
+                                                }
+                                                className="border-base-300 bg-base-100 group relative overflow-hidden rounded-xl border"
+                                            >
+                                                <img
+                                                    src={url}
+                                                    alt={`Foto kondisi kamar ${room.nomor_kamar} #${idx + 1}`}
+                                                    className="h-28 w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                                                />
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {lightboxUrl && (
+                        <div className="border-base-300 bg-base-200/80 relative overflow-hidden rounded-2xl border p-2">
+                            <button
+                                type="button"
+                                onClick={() => setLightboxUrl(null)}
+                                className="btn btn-circle btn-xs btn-neutral absolute top-3 right-3 z-10"
+                                aria-label="Tutup pratinjau gambar"
+                            >
+                                <X className="size-3.5" />
+                            </button>
+                            <img
+                                src={lightboxUrl}
+                                alt="Pratinjau foto kondisi kamar"
+                                className="max-h-96 w-full rounded-xl object-contain"
+                            />
+                        </div>
+                    )}
 
                     {room.temporary_stay_hold && (
                         <div className="border-info/40 bg-info/10 rounded-2xl border p-4 text-xs">
@@ -516,24 +776,22 @@ export function RoomQuickActionModal({
                         >
                             <div>
                                 <h3 className="text-sm font-semibold">
-                                    Ubah Status Kondisi Kamar
+                                    Ubah Status Kondisi {unitTitle}
                                 </h3>
                                 <p className="text-base-content/60 text-xs">
-                                    Tandai kamar sebagai sedang rusak /
-                                    diperbaiki agar tidak dapat dipilih oleh
-                                    pendaftar baru, atau kembalikan ke kondisi
-                                    normal setelah selesai diperbaiki.
+                                    Tandai {unitTitle.toLowerCase()} sebagai
+                                    kotor atau sedang diperbaiki (maintenance)
+                                    agar tidak dipilih pendaftar baru, atau
+                                    kembalikan ke normal setelah siap dihuni.
                                 </p>
                             </div>
 
-                            <div className="grid gap-2.5 sm:grid-cols-2">
+                            <div className="grid gap-2.5 sm:grid-cols-3">
                                 <button
                                     type="button"
-                                    onClick={() =>
-                                        form.setData('status', 'normal')
-                                    }
-                                    className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition-all ${
-                                        form.data.status === 'normal'
+                                    onClick={() => setStatusChoice('normal')}
+                                    className={`flex items-start gap-2 rounded-xl border p-3 text-left transition-all ${
+                                        statusChoice === 'normal'
                                             ? 'border-success bg-success/10 ring-success/20 ring-2'
                                             : 'border-base-300 hover:border-success/50'
                                     }`}
@@ -554,11 +812,31 @@ export function RoomQuickActionModal({
                                 </button>
                                 <button
                                     type="button"
+                                    onClick={() => setStatusChoice('kotor')}
+                                    className={`flex items-start gap-2 rounded-xl border p-3 text-left transition-all ${
+                                        statusChoice === 'kotor'
+                                            ? 'border-orange-500 bg-orange-500/10 ring-2 ring-orange-500/25'
+                                            : 'border-base-300 hover:border-orange-500/60'
+                                    }`}
+                                >
+                                    <Sparkles className="mt-0.5 size-4 shrink-0 text-orange-600" />
+                                    <div className="space-y-0.5">
+                                        <p className="text-xs font-semibold">
+                                            Kotor / Perlu Dibersihkan
+                                        </p>
+                                        <p className="text-base-content/65 text-[11px]">
+                                            Kamar belum bersih (dikunci dari
+                                            pemesanan baru).
+                                        </p>
+                                    </div>
+                                </button>
+                                <button
+                                    type="button"
                                     onClick={() =>
-                                        form.setData('status', 'maintenance')
+                                        setStatusChoice('maintenance')
                                     }
-                                    className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition-all ${
-                                        form.data.status === 'maintenance'
+                                    className={`flex items-start gap-2 rounded-xl border p-3 text-left transition-all ${
+                                        statusChoice === 'maintenance'
                                             ? 'border-warning bg-warning/15 ring-warning/25 ring-2'
                                             : 'border-base-300 hover:border-warning/60'
                                     }`}
@@ -576,37 +854,224 @@ export function RoomQuickActionModal({
                                 </button>
                             </div>
 
-                            {form.errors.status && (
+                            {serverErrors.status && (
                                 <p className="text-error text-xs">
-                                    {form.errors.status}
+                                    {serverErrors.status}
                                 </p>
                             )}
 
-                            <label className="block space-y-1 text-xs">
-                                <span className="font-medium">
-                                    Catatan kondisi / perbaikan (opsional)
-                                </span>
-                                <input
-                                    type="text"
-                                    className={inputClass}
-                                    placeholder="Contoh: Pintu kamar mandi rusak, sedang perbaikan AC..."
-                                    value={form.data.catatan}
-                                    onChange={(event) =>
-                                        form.setData(
-                                            'catatan',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                            </label>
+                            {statusChoice === 'normal' &&
+                                existingPhotos.length > 0 && (
+                                    <div className="alert alert-info py-2 text-xs">
+                                        <span>
+                                            Mengembalikan status ke Normal akan
+                                            otomatis menghapus{' '}
+                                            <strong>
+                                                {existingPhotos.length} foto
+                                                kondisi
+                                            </strong>{' '}
+                                            yang tersimpan.
+                                        </span>
+                                    </div>
+                                )}
+
+                            {isConditionStatus && (
+                                <div className="border-base-300 bg-base-200/35 space-y-3 rounded-xl border p-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                            <p className="text-xs font-semibold">
+                                                Foto Kondisi {unitTitle}{' '}
+                                                (Opsional, maks.{' '}
+                                                {MAX_CONDITION_PHOTOS} gambar)
+                                            </p>
+                                            <p className="text-base-content/60 text-[11px]">
+                                                Unggah foto kondisi{' '}
+                                                {statusChoice === 'kotor'
+                                                    ? 'kamar kotor'
+                                                    : 'kerusakan / perbaikan'}{' '}
+                                                (JPG, PNG, WebP · maks. 4 MB per
+                                                foto).
+                                            </p>
+                                        </div>
+                                        <span className="badge badge-sm badge-outline">
+                                            {totalSelectedPhotos}/
+                                            {MAX_CONDITION_PHOTOS} gambar
+                                        </span>
+                                    </div>
+
+                                    {existingPhotos.length > 0 && (
+                                        <div className="space-y-1.5">
+                                            <p className="text-base-content/65 text-[11px] font-medium">
+                                                Foto tersimpan saat ini:
+                                            </p>
+                                            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                                                {existingPhotos.map(
+                                                    (path, idx) => {
+                                                        const markedDelete =
+                                                            removedPhotos.includes(
+                                                                path,
+                                                            );
+                                                        return (
+                                                            <div
+                                                                key={path}
+                                                                className={`relative overflow-hidden rounded-lg border ${
+                                                                    markedDelete
+                                                                        ? 'border-error opacity-45'
+                                                                        : 'border-base-300'
+                                                                }`}
+                                                            >
+                                                                <img
+                                                                    src={toStorageUrl(
+                                                                        path,
+                                                                    )}
+                                                                    alt={`Foto tersimpan ${idx + 1}`}
+                                                                    className="h-16 w-full object-cover"
+                                                                />
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        toggleRemoveExistingPhoto(
+                                                                            path,
+                                                                        )
+                                                                    }
+                                                                    title={
+                                                                        markedDelete
+                                                                            ? 'Batalkan hapus foto'
+                                                                            : 'Hapus foto ini'
+                                                                    }
+                                                                    className={`btn btn-circle btn-xs absolute top-1 right-1 ${
+                                                                        markedDelete
+                                                                            ? 'btn-neutral'
+                                                                            : 'btn-error'
+                                                                    }`}
+                                                                >
+                                                                    {markedDelete ? (
+                                                                        <X className="size-3" />
+                                                                    ) : (
+                                                                        <Trash2 className="size-3" />
+                                                                    )}
+                                                                </button>
+                                                            </div>
+                                                        );
+                                                    },
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {newUploads.length > 0 && (
+                                        <div className="space-y-1.5">
+                                            <p className="text-base-content/65 text-[11px] font-medium">
+                                                Foto baru siap diunggah:
+                                            </p>
+                                            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                                                {newUploads.map((item, idx) => (
+                                                    <div
+                                                        key={item.previewUrl}
+                                                        className="border-primary/40 relative overflow-hidden rounded-lg border"
+                                                    >
+                                                        <img
+                                                            src={
+                                                                item.previewUrl
+                                                            }
+                                                            alt={`Foto baru ${idx + 1}`}
+                                                            className="h-16 w-full object-cover"
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                removeNewUpload(
+                                                                    idx,
+                                                                )
+                                                            }
+                                                            aria-label="Hapus foto pilihan"
+                                                            className="btn btn-circle btn-xs btn-error absolute top-1 right-1"
+                                                        >
+                                                            <X className="size-3" />
+                                                        </button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <input
+                                            ref={fileInputRef}
+                                            type="file"
+                                            accept="image/jpeg,image/png,image/webp"
+                                            multiple
+                                            disabled={remainingPhotoSlots === 0}
+                                            onChange={handlePickPhotos}
+                                            className="hidden"
+                                        />
+                                        <button
+                                            type="button"
+                                            disabled={remainingPhotoSlots === 0}
+                                            onClick={() =>
+                                                fileInputRef.current?.click()
+                                            }
+                                            className="btn btn-outline btn-xs gap-1.5"
+                                        >
+                                            <ImagePlus className="size-3.5" />
+                                            {remainingPhotoSlots === 0
+                                                ? 'Batas 5 foto tercapai'
+                                                : `Tambah Foto Kondisi (sisa ${remainingPhotoSlots})`}
+                                        </button>
+                                    </div>
+
+                                    {(photoError ||
+                                        serverErrors.condition_photos ||
+                                        Object.keys(serverErrors).some((k) =>
+                                            k.startsWith('condition_photos.'),
+                                        )) && (
+                                        <p className="text-error text-xs">
+                                            {photoError ??
+                                                serverErrors.condition_photos ??
+                                                Object.entries(
+                                                    serverErrors,
+                                                ).find(([k]) =>
+                                                    k.startsWith(
+                                                        'condition_photos.',
+                                                    ),
+                                                )?.[1]}
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+
+                            {isConditionStatus && (
+                                <label className="block space-y-1 text-xs">
+                                    <span className="font-medium">
+                                        Catatan kondisi /{' '}
+                                        {statusChoice === 'kotor'
+                                            ? 'kebersihan'
+                                            : 'perbaikan'}{' '}
+                                        (opsional)
+                                    </span>
+                                    <input
+                                        type="text"
+                                        className={inputClass}
+                                        placeholder={
+                                            statusChoice === 'kotor'
+                                                ? 'Contoh: Lantai kotor dan ada sisa sampah penghuni lama...'
+                                                : 'Contoh: Pintu kamar mandi rusak, sedang perbaikan AC...'
+                                        }
+                                        value={catatan}
+                                        onChange={(event) =>
+                                            setCatatan(event.target.value)
+                                        }
+                                    />
+                                </label>
+                            )}
 
                             <div className="flex justify-end gap-2">
                                 <button
                                     type="submit"
                                     className="btn btn-primary btn-sm"
-                                    disabled={form.processing || isUnchanged}
+                                    disabled={processing || !hasChanges}
                                 >
-                                    {form.processing
+                                    {processing
                                         ? 'Menyimpan...'
                                         : 'Simpan Status Kamar'}
                                 </button>

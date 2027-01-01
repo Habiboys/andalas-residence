@@ -37,6 +37,7 @@ class ReturnResidenceKeys
             $placement = $r->placement()->lockForUpdate()->firstOrFail();
             $student = $r->studentProfile()->lockForUpdate()->firstOrFail();
             $room = Kamar::whereKey($placement->kamar_id)->lockForUpdate()->firstOrFail();
+            $endedPeriodeId = $placement->periode_id;
             $placement->update(['status' => 'berakhir', 'tanggal_selesai' => today()]);
             $student->update(['status_huni' => 'keluar']);
             $student->residenceHistories()->create(['event' => 'checked_out', 'occurred_at' => now()]);
@@ -47,6 +48,7 @@ class ReturnResidenceKeys
                 app(RoomReservations::class)->syncRoomStatus($room, $r->id);
             }
             $checkout?->update(['status' => 'selesai', 'selesai_at' => now(), 'diproses_oleh' => $officer->id]);
+            app(ActivateUpcomingHunianPlacement::class)->handle($student, $endedPeriodeId, $officer->id);
             AuditLogService::log($officer, 'residence_keys_returned', $r, null, ['condition' => $condition, 'notes' => $notes]);
         });
     }

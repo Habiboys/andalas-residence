@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from '@inertiajs/react';
 import {
     Building2,
+    Calendar,
     CheckCircle2,
     DoorOpen,
     Layers,
     Search,
+    Sparkles,
     Users,
     Wrench,
 } from 'lucide-react';
@@ -31,11 +33,20 @@ type Gedung = {
     }>;
 };
 
+type PeriodMapMeta = {
+    id: string;
+    nama_periode: string;
+    angkatan_maba?: number | string | null;
+    tanggal_mulai?: string | null;
+    tanggal_selesai?: string | null;
+};
+
 type QuickFilter =
     | 'all'
     | 'kosong'
     | 'terisi_sebagian'
     | 'penuh'
+    | 'kotor'
     | 'maintenance'
     | 'checkout'
     | 'damage';
@@ -44,31 +55,63 @@ const ALL_FLOORS_KEY = '__all__';
 
 export default function PemetaanKamar({
     gedung = [],
+    upcoming_gedung = null,
+    period_maps = null,
     can_update_room_status = false,
     role,
 }: {
     gedung?: Gedung[];
+    upcoming_gedung?: Gedung[] | null;
+    period_maps?: {
+        current?: PeriodMapMeta | null;
+        upcoming?: PeriodMapMeta | null;
+    } | null;
     can_update_room_status?: boolean;
     role?: string;
 }) {
-    const [selectedGedung, setSelectedGedung] = useState(gedung[0]?.id ?? '');
+    const hasUpcomingMap = Boolean(
+        period_maps?.upcoming && Array.isArray(upcoming_gedung),
+    );
+    const [periodSide, setPeriodSide] = useState<'current' | 'upcoming'>(
+        'current',
+    );
+    const effectiveSide = hasUpcomingMap ? periodSide : 'current';
+    const activeGedungList = useMemo(
+        () =>
+            effectiveSide === 'upcoming' && upcoming_gedung
+                ? upcoming_gedung
+                : gedung,
+        [effectiveSide, gedung, upcoming_gedung],
+    );
+
+    const [selectedGedung, setSelectedGedung] = useState(
+        activeGedungList[0]?.id ?? '',
+    );
     const [selectedLantai, setSelectedLantai] = useState(
-        gedung[0]?.lantai?.[0]?.id ?? ALL_FLOORS_KEY,
+        activeGedungList[0]?.lantai?.[0]?.id ?? ALL_FLOORS_KEY,
     );
     const [quickFilter, setQuickFilter] = useState<QuickFilter>('all');
     const [roomQuery, setRoomQuery] = useState('');
     const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
 
     useEffect(() => {
-        if (gedung?.length && !selectedGedung) {
-            setSelectedGedung(gedung[0].id);
-            setSelectedLantai(gedung[0].lantai?.[0]?.id ?? ALL_FLOORS_KEY);
+        if (
+            activeGedungList.length > 0 &&
+            (!selectedGedung ||
+                !activeGedungList.some((g) => g.id === selectedGedung))
+        ) {
+            setSelectedGedung(activeGedungList[0].id);
+            setSelectedLantai(
+                activeGedungList[0].lantai?.[0]?.id ?? ALL_FLOORS_KEY,
+            );
         }
-    }, [gedung, selectedGedung]);
+    }, [activeGedungList, selectedGedung]);
 
     const activeBuilding = useMemo(
-        () => gedung.find((g) => g.id === selectedGedung) ?? gedung[0],
-        [gedung, selectedGedung],
+        () =>
+            activeGedungList.find((g) => g.id === selectedGedung) ??
+            activeGedungList[0],
+        [activeGedungList, selectedGedung],
     );
 
     const lantaiForGedung = useMemo(
@@ -121,6 +164,7 @@ export default function PemetaanKamar({
             (k) => k.status === 'terisi_sebagian',
         ).length;
         const penuh = floorRooms.filter((k) => k.status === 'penuh').length;
+        const kotor = floorRooms.filter((k) => k.status === 'kotor').length;
         const maintenance = floorRooms.filter(
             (k) => k.status === 'maintenance',
         ).length;
@@ -146,6 +190,7 @@ export default function PemetaanKamar({
             kosong,
             sebagian,
             penuh,
+            kotor,
             maintenance,
             checkout,
             damage,
@@ -178,6 +223,7 @@ export default function PemetaanKamar({
                 quickFilter === 'kosong' ||
                 quickFilter === 'terisi_sebagian' ||
                 quickFilter === 'penuh' ||
+                quickFilter === 'kotor' ||
                 quickFilter === 'maintenance'
             ) {
                 return k.status === quickFilter;
@@ -252,6 +298,92 @@ export default function PemetaanKamar({
                 }
             />
 
+            {hasUpcomingMap && (
+                <Card className="space-y-3 p-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide">
+                            <Calendar className="text-primary size-4" />
+                            <span>Pilih Tahun Ajaran Pemetaan {unitTitle}</span>
+                        </div>
+                        <div
+                            role="tablist"
+                            aria-label="Pilih pemetaan kamar berdasarkan tahun ajaran"
+                            className="bg-base-200 grid grid-cols-1 gap-1.5 rounded-xl p-1 sm:inline-grid sm:grid-cols-2"
+                        >
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={effectiveSide === 'current'}
+                                onClick={() => {
+                                    setPeriodSide('current');
+                                    setSelectedRoomId(null);
+                                    setQuickFilter('all');
+                                }}
+                                className={`rounded-lg px-3.5 py-2 text-left text-xs font-semibold transition sm:text-center ${
+                                    effectiveSide === 'current'
+                                        ? 'bg-base-100 text-primary shadow-xs'
+                                        : 'text-base-content/70 hover:text-base-content'
+                                }`}
+                            >
+                                Pemetaan {unitTitle} Tahun Ajaran Sekarang
+                                {period_maps?.current?.nama_periode
+                                    ? ` (${period_maps.current.nama_periode})`
+                                    : ''}
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={effectiveSide === 'upcoming'}
+                                onClick={() => {
+                                    setPeriodSide('upcoming');
+                                    setSelectedRoomId(null);
+                                    setQuickFilter('all');
+                                }}
+                                className={`rounded-lg px-3.5 py-2 text-left text-xs font-semibold transition sm:text-center ${
+                                    effectiveSide === 'upcoming'
+                                        ? 'bg-primary text-primary-content shadow-xs'
+                                        : 'text-base-content/70 hover:text-base-content'
+                                }`}
+                            >
+                                Pemetaan {unitTitle} Tahun Ajaran Baru
+                                {period_maps?.upcoming?.nama_periode
+                                    ? ` (${period_maps.upcoming.nama_periode})`
+                                    : ''}
+                            </button>
+                        </div>
+                    </div>
+                    {effectiveSide === 'upcoming' ? (
+                        <p className="border-primary/25 bg-primary/5 text-base-content/80 rounded-xl border px-3.5 py-2.5 text-xs">
+                            Menampilkan ketersediaan {unitLower} untuk{' '}
+                            <strong>
+                                Tahun Ajaran Baru{' '}
+                                {period_maps?.upcoming?.nama_periode}
+                            </strong>{' '}
+                            (mulai 1 Juli). Seluruh slot Mahasiswa Binaan tahun
+                            ajaran berjalan dianggap kosong, sedangkan penghuni
+                            Mahasiswa Hunian tetap tercatat. Pemetaan ini
+                            otomatis menjadi pemetaan tahun ajaran sekarang saat
+                            memasuki 1 Juli.
+                        </p>
+                    ) : (
+                        <p className="text-base-content/65 text-xs">
+                            Menampilkan penghuni aktif pada{' '}
+                            <strong>
+                                Tahun Ajaran Sekarang{' '}
+                                {period_maps?.current?.nama_periode}
+                            </strong>
+                            . Pendaftaran Tahun Ajaran Baru{' '}
+                            <strong>
+                                {period_maps?.upcoming?.nama_periode}
+                            </strong>{' '}
+                            sedang dibuka dan dapat dipantau pada tab{' '}
+                            <strong>Pemetaan {unitTitle} Tahun Ajaran Baru</strong>
+                            .
+                        </p>
+                    )}
+                </Card>
+            )}
+
             {/* Building & Floor Selector Bar */}
             <Card className="space-y-4 p-4 md:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-4">
@@ -265,14 +397,14 @@ export default function PemetaanKamar({
                             value={selectedGedung}
                             onChange={(e) => {
                                 setSelectedGedung(e.target.value);
-                                const first = gedung?.find(
+                                const first = activeGedungList.find(
                                     (g) => g.id === e.target.value,
                                 )?.lantai?.[0];
                                 setSelectedLantai(first?.id ?? ALL_FLOORS_KEY);
                                 setQuickFilter('all');
                             }}
                         >
-                            {(gedung ?? []).map((g) => (
+                            {activeGedungList.map((g) => (
                                 <option key={g.id} value={g.id}>
                                     {g.nama_gedung}
                                 </option>
@@ -356,7 +488,7 @@ export default function PemetaanKamar({
             </Card>
 
             {/* Interactive KPI Status Strip */}
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
                 <button
                     type="button"
                     onClick={() => toggleStatusFilter('kosong')}
@@ -417,6 +549,27 @@ export default function PemetaanKamar({
                         </p>
                         <p className="text-error text-2xl font-bold">
                             {stats.penuh}
+                        </p>
+                    </div>
+                </button>
+                <button
+                    type="button"
+                    onClick={() => toggleStatusFilter('kotor')}
+                    className={`bg-base-100 flex items-center gap-3.5 rounded-2xl border p-4 text-left shadow-xs transition-all hover:shadow-sm ${
+                        quickFilter === 'kotor'
+                            ? 'border-orange-500 ring-2 ring-orange-500/20'
+                            : 'border-base-300'
+                    }`}
+                >
+                    <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-orange-500/15 text-orange-600">
+                        <Sparkles className="size-5" />
+                    </div>
+                    <div>
+                        <p className="text-base-content/60 text-xs font-medium uppercase">
+                            Kotor
+                        </p>
+                        <p className="text-2xl font-bold text-orange-600">
+                            {stats.kotor}
                         </p>
                     </div>
                 </button>

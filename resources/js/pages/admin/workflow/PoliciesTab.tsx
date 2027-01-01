@@ -109,6 +109,9 @@ export default function PoliciesTab({
     pricingUrl = null,
     periodsUrl = null,
     activePeriod = null,
+    upcomingPeriod = null,
+    nextAcademicYearPreview = null,
+    activeBinaanCount = 0,
     templates = [],
     kipkRecipients = [],
     initialStep = 1,
@@ -129,7 +132,24 @@ export default function PoliciesTab({
         angkatan_maba?: number | string | null;
         tanggal_mulai?: string | null;
         tanggal_selesai?: string | null;
+        registration_opened_at?: string | null;
     } | null;
+    upcomingPeriod?: {
+        id: string;
+        nama_periode: string;
+        angkatan_maba?: number | string | null;
+        tanggal_mulai?: string | null;
+        tanggal_selesai?: string | null;
+        registration_opened_at?: string | null;
+        binaan_notified_at?: string | null;
+    } | null;
+    nextAcademicYearPreview?: {
+        nama_periode: string;
+        angkatan_maba: number;
+        tanggal_mulai: string;
+        tanggal_selesai: string;
+    } | null;
+    activeBinaanCount?: number;
     templates?: TemplateItem[];
     kipkRecipients?: KipkRecipientItem[];
     initialStep?: number;
@@ -181,6 +201,12 @@ export default function PoliciesTab({
         settings: initialSettingsFor(firstCategory),
     });
     const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
+    const [activateUpcomingModalOpen, setActivateUpcomingModalOpen] =
+        useState(false);
+    const [activatingUpcoming, setActivatingUpcoming] = useState(false);
+    const [activateUpcomingError, setActivateUpcomingError] = useState<
+        string | null
+    >(null);
     const [addBuildingModalOpen, setAddBuildingModalOpen] = useState(false);
     const [attachingBuildingId, setAttachingBuildingId] = useState<
         string | null
@@ -222,11 +248,16 @@ export default function PoliciesTab({
         // Sync local form settings immediately when server publishes a new policy version.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activePolicyVersionKey]);
-    const activePeriodExpired = isPeriodExpired(activePeriod?.tanggal_selesai);
-    const periodNeedsAttention = !activePeriod || activePeriodExpired;
+    const effectiveRegistrationPeriod = upcomingPeriod ?? activePeriod;
+    const activePeriodExpired = isPeriodExpired(
+        effectiveRegistrationPeriod?.tanggal_selesai,
+    );
+    const periodNeedsAttention =
+        !effectiveRegistrationPeriod || activePeriodExpired;
     const showPeriodWarningModal =
         !alwaysOpen &&
-        (activePeriodExpired || (!activePeriod && Boolean(periodsUrl))) &&
+        (activePeriodExpired ||
+            (!effectiveRegistrationPeriod && Boolean(periodsUrl))) &&
         !periodWarningDismissed;
     const hasOpenFlag = Boolean(active?.published_at && active.settings.open);
     const activeAlwaysOpen =
@@ -497,6 +528,27 @@ export default function PoliciesTab({
         });
     }
 
+    function confirmActivateUpcomingPeriod() {
+        setActivatingUpcoming(true);
+        setActivateUpcomingError(null);
+        router.post(
+            workflow.activateUpcomingPeriod.url(),
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: () => setActivateUpcomingModalOpen(false),
+                onError: (errors) =>
+                    setActivateUpcomingError(
+                        String(
+                            Object.values(errors)[0] ??
+                                'Gagal mengaktifkan pendaftaran Tahun Ajaran Baru.',
+                        ),
+                    ),
+                onFinish: () => setActivatingUpcoming(false),
+            },
+        );
+    }
+
     function confirmDeleteTemplate() {
         if (!deletingTemplate) {
             return;
@@ -532,8 +584,10 @@ export default function PoliciesTab({
                             </strong>{' '}
                             · Periode:{' '}
                             <strong>
-                                {activePeriod?.nama_periode ??
-                                    'Otomatis dibuat saat buka'}
+                                {upcomingPeriod
+                                    ? `${upcomingPeriod.nama_periode} (Pendaftaran TA Baru)`
+                                    : (activePeriod?.nama_periode ??
+                                      'Otomatis dibuat saat buka')}
                             </strong>
                         </p>
                     </div>
@@ -631,20 +685,28 @@ export default function PoliciesTab({
                         className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 text-sm ${
                             activePeriodExpired && !alwaysOpen
                                 ? 'border-warning bg-warning/10'
-                                : 'bg-base-200/50 border-base-300'
+                                : upcomingPeriod
+                                  ? 'border-primary/35 bg-primary/5'
+                                  : 'bg-base-200/50 border-base-300'
                         }`}
                     >
-                        <div className="space-y-0.5">
+                        <div className="space-y-1">
                             <p className="flex flex-wrap items-center gap-2 font-semibold">
                                 <span>
                                     Periode Tahun Ajaran Aktif:{' '}
                                     {activePeriod
                                         ? `${activePeriod.nama_periode}${activePeriod.angkatan_maba ? ` (Angkatan Maba ${activePeriod.angkatan_maba})` : ''}`
-                                        : 'Belum ada periode aktif di Data Master'}
+                                        : 'Otomatis berjalan setiap 1 Juli – 30 Juni'}
                                 </span>
-                                {activePeriodExpired && (
+                                {activePeriodExpired && !upcomingPeriod && (
                                     <span className="badge badge-warning badge-xs">
                                         Periode Berakhir
+                                    </span>
+                                )}
+                                {upcomingPeriod && (
+                                    <span className="badge badge-primary badge-xs">
+                                        Pendaftaran TA{' '}
+                                        {upcomingPeriod.nama_periode} Aktif
                                     </span>
                                 )}
                             </p>
@@ -656,26 +718,67 @@ export default function PoliciesTab({
                                         s.d.{' '}
                                         {formatDate(
                                             activePeriod.tanggal_selesai,
-                                        )}
+                                        )}{' '}
+                                        · Pergantian tahun ajaran baru otomatis
+                                        setiap <strong>1 Juli – 30 Juni</strong>
+                                        .
                                     </p>
                                 )}
-                            {activePeriodExpired && !alwaysOpen && (
-                                <p className="text-warning-content text-xs font-medium">
-                                    Periode aktif sudah melewati batas akhir.
-                                    Buat atau aktifkan periode baru di Data
-                                    Master sebelum membuka pendaftaran kategori
-                                    ini.
+                            {upcomingPeriod && (
+                                <p className="text-primary text-xs font-medium">
+                                    Pendaftaran Tahun Ajaran Baru{' '}
+                                    <strong>
+                                        {upcomingPeriod.nama_periode}
+                                    </strong>{' '}
+                                    (Angkatan Maba{' '}
+                                    {upcomingPeriod.angkatan_maba} ·{' '}
+                                    {formatDate(upcomingPeriod.tanggal_mulai)}{' '}
+                                    s.d.{' '}
+                                    {formatDate(upcomingPeriod.tanggal_selesai)}
+                                    ) sedang dibuka. Pemberitahuan ke Mahasiswa
+                                    Binaan sudah dikirim dan pemetaan kamar TA
+                                    Baru aktif.
                                 </p>
                             )}
+                            {activePeriodExpired &&
+                                !upcomingPeriod &&
+                                !alwaysOpen && (
+                                    <p className="text-warning-content text-xs font-medium">
+                                        Periode aktif sudah melewati batas
+                                        akhir. Aktifkan Pendaftaran Tahun Ajaran
+                                        Baru sebelum membuka pendaftaran
+                                        kategori ini.
+                                    </p>
+                                )}
                         </div>
-                        {periodsUrl && (
-                            <Link
-                                href={periodsUrl}
-                                className="btn btn-xs btn-outline"
-                            >
-                                Kelola Periode Tahun Ajaran
-                            </Link>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                            {!upcomingPeriod ? (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setActivateUpcomingError(null);
+                                        setActivateUpcomingModalOpen(true);
+                                    }}
+                                    className="btn btn-primary btn-sm gap-1.5"
+                                >
+                                    <Calendar className="size-4" />
+                                    Aktifkan Pendaftaran Tahun Ajaran Baru
+                                </button>
+                            ) : (
+                                <span className="badge badge-success badge-md gap-1.5 px-3 py-3 font-semibold">
+                                    <CheckCircle2 className="size-3.5" />
+                                    TA Baru {upcomingPeriod.nama_periode} Aktif
+                                </span>
+                            )}
+                            {periodsUrl && (
+                                <Link
+                                    href={periodsUrl}
+                                    className="btn btn-xs btn-outline"
+                                >
+                                    Kelola Periode
+                                </Link>
+                            )}
+                        </div>
                     </div>
 
                     <div className="space-y-2">
@@ -1881,6 +1984,118 @@ export default function PoliciesTab({
                     message={`Template "${deletingTemplate.original_name}" akan dihapus dari sistem. Tindakan ini tidak dapat dibatalkan.`}
                     confirmLabel="Hapus Template"
                 />
+            )}
+
+            {!upcomingPeriod && (
+                <Modal
+                    open={activateUpcomingModalOpen}
+                    onClose={() => {
+                        if (!activatingUpcoming) {
+                            setActivateUpcomingModalOpen(false);
+                        }
+                    }}
+                    title="Aktifkan Pendaftaran Tahun Ajaran Baru"
+                >
+                    <div className="space-y-4 text-sm">
+                        <div className="border-primary/25 bg-primary/5 space-y-1.5 rounded-xl border p-3.5">
+                            <p className="font-semibold">
+                                Tahun Ajaran Baru:{' '}
+                                <span className="text-primary">
+                                    {nextAcademicYearPreview?.nama_periode ??
+                                        'Otomatis berikutnya'}
+                                </span>
+                            </p>
+                            {nextAcademicYearPreview && (
+                                <p className="text-base-content/75 text-xs">
+                                    Rentang periode otomatis:{' '}
+                                    <strong>
+                                        {formatDate(
+                                            nextAcademicYearPreview.tanggal_mulai,
+                                        )}{' '}
+                                        s.d.{' '}
+                                        {formatDate(
+                                            nextAcademicYearPreview.tanggal_selesai,
+                                        )}
+                                    </strong>{' '}
+                                    (1 Juli – 30 Juni) · Angkatan Mahasiswa
+                                    Baru:{' '}
+                                    <strong>
+                                        {nextAcademicYearPreview.angkatan_maba}
+                                    </strong>
+                                </p>
+                            )}
+                        </div>
+
+                        <ul className="text-base-content/80 list-disc space-y-1.5 pl-5 text-xs leading-relaxed">
+                            <li>
+                                Pendaftar mahasiswa baru angkatan{' '}
+                                <strong>
+                                    {nextAcademicYearPreview?.angkatan_maba ??
+                                        'baru'}
+                                </strong>{' '}
+                                otomatis dicatat sebagai{' '}
+                                <strong>Mahasiswa Binaan</strong>, sedangkan
+                                Mahasiswa Binaan tahun berjalan yang mendaftar
+                                lanjut menjadi <strong>Mahasiswa Hunian</strong>{' '}
+                                (pilihan tarif per 6 bulan terbuka).
+                            </li>
+                            <li>
+                                Penghuni <strong>Mahasiswa Hunian</strong> saat
+                                ini tetap menghuni otomatis hingga check-out
+                                tanpa perlu mendaftar ulang.
+                            </li>
+                            <li>
+                                Seluruh slot Mahasiswa Binaan tahun berjalan
+                                dianggap kosong pada pemetaan &amp; pilihan
+                                kamar Tahun Ajaran Baru. Menu{' '}
+                                <strong>Pemetaan / Monitoring Kamar</strong>{' '}
+                                akan memisahkan tampilan Tahun Ajaran Sekarang
+                                dan Tahun Ajaran Baru hingga otomatis beralih
+                                pada 1 Juli.
+                            </li>
+                            <li>
+                                Email pemberitahuan &amp; pop-up login otomatis
+                                dikirim ke{' '}
+                                <strong>
+                                    {activeBinaanCount} Mahasiswa Binaan aktif
+                                </strong>
+                                .
+                            </li>
+                        </ul>
+
+                        {activateUpcomingError && (
+                            <p
+                                role="alert"
+                                className="alert alert-error py-2 text-xs"
+                            >
+                                {activateUpcomingError}
+                            </p>
+                        )}
+
+                        <div className="flex flex-wrap justify-end gap-2 pt-1">
+                            <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                disabled={activatingUpcoming}
+                                onClick={() =>
+                                    setActivateUpcomingModalOpen(false)
+                                }
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                disabled={activatingUpcoming}
+                                onClick={confirmActivateUpcomingPeriod}
+                            >
+                                {activatingUpcoming
+                                    ? 'Mengaktifkan...'
+                                    : `Ya, Aktifkan TA ${nextAcademicYearPreview?.nama_periode ?? 'Baru'}`}
+                            </button>
+                        </div>
+                    </div>
+                </Modal>
             )}
 
             <Modal

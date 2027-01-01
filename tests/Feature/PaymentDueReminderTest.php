@@ -66,12 +66,20 @@ it('sends installment payment reminders at configured offsets without duplicatin
     expect($action->handle(Carbon::parse('2026-12-17 09:00:00', 'Asia/Jakarta'))['sent'])->toBe(0);
     Notification::assertNothingSent();
 
+    // H-30 (1 Dec), H-15 (16 Dec), H-7 (24 Dec) -> sent for non-monthly invoices.
+    expect($action->handle(Carbon::parse('2026-12-01 08:00:00', 'Asia/Jakarta'))['sent'])->toBe(1);
+    expect($action->handle(Carbon::parse('2026-12-16 08:00:00', 'Asia/Jakarta'))['sent'])->toBe(1);
+    expect($action->handle(Carbon::parse('2026-12-24 08:00:00', 'Asia/Jakarta'))['sent'])->toBe(1);
+
     // H-3 (28 Dec) -> sent once, repeated run same day -> skipped.
     expect($action->handle(Carbon::parse('2026-12-28 08:00:00', 'Asia/Jakarta'))['sent'])->toBe(1);
     expect($action->handle(Carbon::parse('2026-12-28 15:00:00', 'Asia/Jakarta'))['sent'])->toBe(0);
 
-    // H-2 (29 Dec) -> skipped.
-    expect($action->handle(Carbon::parse('2026-12-29 08:00:00', 'Asia/Jakarta'))['sent'])->toBe(0);
+    // H-2 (29 Dec) -> sent.
+    expect($action->handle(Carbon::parse('2026-12-29 08:00:00', 'Asia/Jakarta'))['sent'])->toBe(1);
+
+    // H-5 (26 Dec) -> skipped.
+    expect($action->handle(Carbon::parse('2026-12-26 08:00:00', 'Asia/Jakarta'))['sent'])->toBe(0);
 
     // H-0 (31 Dec, due date today) -> sent with Termin 2 Rp 6.500.000.
     expect($action->handle(Carbon::parse('2026-12-31 07:00:00', 'Asia/Jakarta'))['sent'])->toBe(1);
@@ -79,7 +87,7 @@ it('sends installment payment reminders at configured offsets without duplicatin
     // H+1 (1 Jan, overdue) -> sent.
     expect($action->handle(Carbon::parse('2027-01-01 07:00:00', 'Asia/Jakarta'))['sent'])->toBe(1);
 
-    Notification::assertSentToTimes($user, PaymentDueReminderNotification::class, 3);
+    Notification::assertSentToTimes($user, PaymentDueReminderNotification::class, 7);
     Notification::assertSentTo($user, PaymentDueReminderNotification::class, function (PaymentDueReminderNotification $n) use ($invoice): bool {
         return $n->invoiceId === $invoice->id
             && $n->terminKe === 2

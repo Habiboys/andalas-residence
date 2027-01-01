@@ -75,7 +75,7 @@ export default function ResidenceWorkflowPage(props: WorkflowProps) {
         public: {
             title: 'Sewa Umum & Summer Course',
             subtitle:
-                'Pendaftaran dan pengelolaan kamar kosong untuk penyewa umum harian/bulanan maupun kegiatan Summer Course.',
+                'Pantau dan kelola daftar pengajuan Sewa Umum & Summer Course yang masuk dari halaman beranda.',
         },
         finance: {
             title: 'Rekening Koran DPUB & Invoice Institusi',
@@ -626,12 +626,7 @@ export default function ResidenceWorkflowPage(props: WorkflowProps) {
                 </div>
             )}
 
-            {tab === 'public' && (
-                <PublicTab
-                    catalog={props.publicBookingCatalog ?? {}}
-                    stays={props.publicStays}
-                />
-            )}
+            {tab === 'public' && <PublicTab stays={props.publicStays} />}
 
             {tab === 'opening' && (
                 <PoliciesTab
@@ -644,6 +639,11 @@ export default function ResidenceWorkflowPage(props: WorkflowProps) {
                     pricingUrl={props.pricingUrl ?? null}
                     periodsUrl={props.periodsUrl ?? null}
                     activePeriod={props.activePeriod ?? null}
+                    upcomingPeriod={props.upcomingPeriod ?? null}
+                    nextAcademicYearPreview={
+                        props.nextAcademicYearPreview ?? null
+                    }
+                    activeBinaanCount={props.activeBinaanCount ?? 0}
                     policies={props.policies}
                     templates={props.templates ?? []}
                     kipkRecipients={props.kipkRecipients ?? []}

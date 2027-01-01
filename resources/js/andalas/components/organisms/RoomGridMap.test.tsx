@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vite-plus/test';
-import { RoomDetailModal } from './RoomGridMap';
+import { RoomDetailModal, RoomQuickActionModal } from './RoomGridMap';
 
 it('opens the room detail with assets, residents and their payment status', () => {
     const html = renderToStaticMarkup(
@@ -93,4 +93,33 @@ it('uses the placement import confirmation in the room resident detail', () => {
     expect(html).toContain('Sudah membayar - konfirmasi impor');
     expect(html).toContain('Rincian transaksi belum direkonsiliasi');
     expect(html).not.toContain('Belum bayar');
+});
+
+it('displays kotor status option, saved condition photos, notes, and max-5 photo uploader in RoomQuickActionModal', () => {
+    const html = renderToStaticMarkup(
+        <RoomQuickActionModal
+            canUpdateStatus
+            onClose={() => {}}
+            room={{
+                id: 'room-kotor',
+                nomor_kamar: '1A.09',
+                kapasitas: 2,
+                status: 'kotor',
+                condition_notes: 'Lantai belum dipel',
+                condition_photos: [
+                    'room-conditions/room-kotor/photo1.jpg',
+                    'room-conditions/room-kotor/photo2.jpg',
+                ],
+                penempatan_kamar: [],
+            }}
+        />,
+    );
+
+    expect(html).toContain('Kotor / Perlu Dibersihkan');
+    expect(html).toContain('Maintenance / Perbaikan');
+    expect(html).toContain('Kondisi Kamar Kotor');
+    expect(html).toContain('Lantai belum dipel');
+    expect(html).toContain('/storage/room-conditions/room-kotor/photo1.jpg');
+    expect(html).toContain('2/5 gambar');
+    expect(html).toContain('maks. 5 gambar');
 });

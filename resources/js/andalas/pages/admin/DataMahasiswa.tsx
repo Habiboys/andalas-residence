@@ -82,6 +82,9 @@ type Props = AcademicOptions & {
     periode: PeriodeRow[];
     gedung?: GedungOption[];
     can_manage?: boolean;
+    can_create?: boolean;
+    can_edit?: boolean;
+    can_delete?: boolean;
     can_adjust_scheme?: boolean;
     scoped_building_only?: boolean;
     is_asn_building?: boolean;
@@ -120,15 +123,23 @@ export default function DataMahasiswa({
     departemen = [],
     gedung = [],
     can_manage = true,
+    can_create,
+    can_edit,
+    can_delete,
     can_adjust_scheme = false,
     scoped_building_only = false,
     is_asn_building = false,
 }: Props) {
+    const canCreate = can_create ?? can_manage;
+    const canEdit = can_edit ?? can_manage;
+    const canDelete = can_delete ?? can_manage;
+
     const [open, setOpen] = useState(false);
     const [viewing, setViewing] = useState<MhsRow | null>(null);
     const [editing, setEditing] = useState<MhsRow | null>(null);
     const [deleting, setDeleting] = useState<MhsRow | null>(null);
     const [deletingBusy, setDeletingBusy] = useState(false);
+    const [deleteError, setDeleteError] = useState<string | null>(null);
     const [adjustingScheme, setAdjustingScheme] = useState<MhsRow | null>(null);
 
     // Filter state (synced to both table display and Excel export)
@@ -357,8 +368,21 @@ export default function DataMahasiswa({
             return;
         }
         setDeletingBusy(true);
+        setDeleteError(null);
         router.delete(mahasiswaDestroy.url({ id: deleting.id }), {
-            onSuccess: () => setDeleting(null),
+            preserveScroll: true,
+            onSuccess: () => {
+                setDeleting(null);
+                setDeleteError(null);
+            },
+            onError: (err) => {
+                const firstError = Object.values(err).find(
+                    (value) => typeof value === 'string' && value.trim() !== '',
+                );
+                setDeleteError(
+                    firstError ?? 'Gagal menghapus data penghuni.',
+                );
+            },
             onFinish: () => setDeletingBusy(false),
         });
     }
@@ -499,8 +523,15 @@ export default function DataMahasiswa({
                     )}
                     <RowActions
                         onDetail={() => setViewing(r)}
-                        onEdit={can_manage ? () => openEdit(r) : undefined}
-                        onDelete={can_manage ? () => setDeleting(r) : undefined}
+                        onEdit={canEdit ? () => openEdit(r) : undefined}
+                        onDelete={
+                            canDelete
+                                ? () => {
+                                      setDeleteError(null);
+                                      setDeleting(r);
+                                  }
+                                : undefined
+                        }
                     />
                 </div>
             ),
@@ -531,7 +562,7 @@ export default function DataMahasiswa({
                             <FileSpreadsheet className="size-4" />
                             Export Excel
                         </a>
-                        {can_manage && (
+                        {canCreate && (
                             <Button
                                 onClick={openCreate}
                                 size="sm"
@@ -971,11 +1002,18 @@ export default function DataMahasiswa({
 
             <ConfirmDialog
                 open={!!deleting}
-                onClose={() => setDeleting(null)}
+                onClose={() => {
+                    setDeleting(null);
+                    setDeleteError(null);
+                }}
                 onConfirm={confirmDelete}
                 loading={deletingBusy}
                 title="Hapus Penghuni"
-                message={`Hapus data penghuni ${deleting?.user?.nama ?? ''}? Tindakan ini tidak dapat dibatalkan.`}
+                message={
+                    deleteError
+                        ? `${deleteError} (Penghuni: ${deleting?.user?.nama ?? ''})`
+                        : `Hapus data penghuni ${deleting?.user?.nama ?? ''} beserta riwayat pendaftaran, penempatan, dan tagihannya? Tindakan ini tidak dapat dibatalkan.`
+                }
             />
 
             <ResidentSchemeModal

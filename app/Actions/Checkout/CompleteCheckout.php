@@ -97,6 +97,7 @@ class CompleteCheckout
                     continue;
                 }
 
+                $endedPeriodeId = $targetPlacement->periode_id;
                 $targetPlacement->update(['status' => 'berakhir', 'tanggal_selesai' => now()->toDateString()]);
                 $target->mahasiswa()->update(['status_huni' => 'keluar']);
                 $target->mahasiswa->residenceHistories()->create([
@@ -113,6 +114,8 @@ class CompleteCheckout
                         'allocation_status' => 'released',
                     ]);
                 }
+
+                app(ActivateUpcomingHunianPlacement::class)->handle($target->mahasiswa, $endedPeriodeId, $officerId);
 
                 $target->update([
                     'status' => CheckoutRequestStatus::Selesai,

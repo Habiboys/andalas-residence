@@ -111,10 +111,86 @@ const MAHASISWA_NAV: NavGroup[] = [
     },
 ];
 
+const LANDING_PAGE_ITEMS: NavItem[] = [
+    {
+        label: 'Beranda & Hero',
+        page: 'landing-page/beranda',
+        icon: Home,
+    },
+    { label: 'Sejarah', page: 'landing-page/sejarah', icon: FileText },
+    { label: 'Visi & Misi', page: 'landing-page/visi-misi', icon: Eye },
+    {
+        label: 'Struktur Organisasi',
+        page: 'landing-page/struktur-organisasi',
+        icon: Users,
+    },
+    { label: 'Berita', page: 'landing-page/berita', icon: Megaphone },
+    {
+        label: 'Pengumuman',
+        page: 'landing-page/pengumuman',
+        icon: Megaphone,
+    },
+    {
+        label: 'Regulasi',
+        page: 'landing-page/regulasi',
+        icon: FileText,
+    },
+    { label: 'SOP', page: 'landing-page/sop', icon: FileText },
+    { label: 'Panduan', page: 'landing-page/panduan', icon: FileText },
+    { label: 'Program', page: 'landing-page/program', icon: List },
+    { label: 'Testimoni', page: 'landing-page/testimoni', icon: Quote },
+    {
+        label: 'Galeri & Kehidupan Asrama',
+        page: 'landing-page/galeri',
+        icon: FileText,
+    },
+    {
+        label: 'Kontak & Identitas Situs',
+        page: 'landing-page/kontak',
+        icon: Pencil,
+    },
+    {
+        label: 'Pustaka Media',
+        page: 'landing-page/media',
+        icon: FileText,
+    },
+];
+
 const ADMIN_LAYANAN_NAV: NavGroup[] = [
     { items: [{ label: 'Dashboard Layanan', page: 'dashboard', icon: Home }] },
     {
-        group: 'Layanan',
+        group: 'Gedung & Kamar',
+        items: [
+            {
+                label: 'Kelola Gedung',
+                page: 'kelola-bangunan',
+                icon: Building2,
+            },
+            {
+                label: 'Kelola Kamar',
+                page: 'kelola-kamar',
+                icon: BedDouble,
+            },
+            {
+                label: 'Harga Gedung',
+                page: 'pengaturan-harga',
+                icon: CreditCard,
+            },
+        ],
+    },
+    {
+        group: 'Operasional',
+        items: [
+            {
+                label: 'Verifikasi Pembayaran',
+                page: 'verifikasi-pembayaran',
+                icon: Landmark,
+            },
+            { label: 'Pemetaan Kamar', page: 'pemetaan-kamar', icon: Map },
+        ],
+    },
+    {
+        group: 'Penghuni',
         items: [
             { label: 'Data Penghuni', page: 'data-mahasiswa', icon: Users },
             {
@@ -122,21 +198,18 @@ const ADMIN_LAYANAN_NAV: NavGroup[] = [
                 page: 'riwayat-penghuni',
                 icon: History,
             },
-            {
-                label: 'Review Pendaftaran',
-                page: 'registration-review',
-                icon: Inbox,
-            },
-            {
-                label: 'Verifikasi Pembayaran',
-                page: 'verifikasi-pembayaran',
-                icon: Landmark,
-            },
-            {
-                label: 'Harga Gedung',
-                page: 'pengaturan-harga',
-                icon: CreditCard,
-            },
+        ],
+    },
+    {
+        group: 'Aset & Fasilitas',
+        items: [
+            { label: 'Stok Keseluruhan', page: 'stok-aset', icon: Package },
+            { label: 'Kelola Aset', page: 'kelola-aset', icon: Package },
+        ],
+    },
+    {
+        group: 'Keuangan',
+        items: [
             {
                 label: 'Rekap Tagihan (Clearing UKT)',
                 page: 'rekap-tagihan',
@@ -144,6 +217,10 @@ const ADMIN_LAYANAN_NAV: NavGroup[] = [
             },
             { label: 'Keuangan', page: 'keuangan', icon: Wallet },
         ],
+    },
+    {
+        group: 'Landing Page',
+        items: LANDING_PAGE_ITEMS,
     },
 ];
 
@@ -360,50 +437,7 @@ const ADMIN_NAV: NavGroup[] = [
     },
     {
         group: 'Landing Page',
-        items: [
-            {
-                label: 'Beranda & Hero',
-                page: 'landing-page/beranda',
-                icon: Home,
-            },
-            { label: 'Sejarah', page: 'landing-page/sejarah', icon: FileText },
-            { label: 'Visi & Misi', page: 'landing-page/visi-misi', icon: Eye },
-            {
-                label: 'Struktur Organisasi',
-                page: 'landing-page/struktur-organisasi',
-                icon: Users,
-            },
-            { label: 'Berita', page: 'landing-page/berita', icon: Megaphone },
-            {
-                label: 'Pengumuman',
-                page: 'landing-page/pengumuman',
-                icon: Megaphone,
-            },
-            {
-                label: 'Regulasi',
-                page: 'landing-page/regulasi',
-                icon: FileText,
-            },
-            { label: 'SOP', page: 'landing-page/sop', icon: FileText },
-            { label: 'Panduan', page: 'landing-page/panduan', icon: FileText },
-            { label: 'Program', page: 'landing-page/program', icon: List },
-            { label: 'Testimoni', page: 'landing-page/testimoni', icon: Quote },
-            {
-                label: 'Galeri & Kehidupan Asrama',
-                page: 'landing-page/galeri',
-                icon: FileText,
-            },
-            {
-                label: 'Kontak & Identitas Situs',
-                page: 'landing-page/kontak',
-                icon: Pencil,
-            },
-            {
-                label: 'Pustaka Media',
-                page: 'landing-page/media',
-                icon: FileText,
-            },
-        ],
+        items: LANDING_PAGE_ITEMS,
     },
     {
         group: 'Lainnya',

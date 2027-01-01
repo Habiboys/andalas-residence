@@ -1,15 +1,26 @@
 import { Link } from '@inertiajs/react';
 import {
+    AlertTriangle,
+    ArrowUpRight,
+    BedDouble,
     Building2,
     CalendarCheck2,
+    CheckCircle2,
     ClipboardCheck,
+    Clock,
+    DoorOpen,
     FileCheck2,
+    GraduationCap,
+    Home,
     LayoutGrid,
     LogOut,
     Plus,
     QrCode,
+    Sparkles,
+    UserCheck,
     UserPlus,
     Users,
+    Wallet,
     Wrench,
 } from 'lucide-react';
 import {
@@ -19,13 +30,19 @@ import {
     pemetaanKamar,
     penempatanPenghuni,
     perizinan,
+    temporaryStays,
 } from '@/routes/fasilitator';
 import { buat as buatKegiatan } from '@/routes/fasilitator/jadwal-kegiatan';
 import { workflow as residenceWorkflow } from '@/routes/residence';
 import { index as damageReportIndex } from '@/actions/App/Http/Controllers/DamageReportController';
-import { ChartCard, OccupancyChart } from '../../components/charts';
+import {
+    ChartCard,
+    OccupancyChart,
+    StackedBarChart,
+    TrendBarChart,
+} from '../../components/charts';
 import { PageHeader, Card } from '../../components/ui';
-import { formatBuildingLabel } from '../../lib/format';
+import { formatBuildingLabel, formatRupiah } from '../../lib/format';
 import type { DashboardStats } from '../../lib/types';
 
 type RecentSession = {
@@ -39,9 +56,45 @@ type RecentSession = {
     participants_count: number;
 };
 
+type SubuhDailyPoint = {
+    date: string;
+    label: string;
+    hadir: number;
+    izin: number;
+    alfa: number;
+    total: number;
+    persen_hadir: number;
+};
+
+type IqobMonthlyPoint = {
+    month: string;
+    label: string;
+    iqob: number;
+    muslim_iqob: number;
+    non_muslim_iqob: number;
+};
+
 type FasilitatorSummary = {
+    month?: string;
+    month_label?: string;
+    penghuni_aktif?: number;
+    mahasiswa_binaan?: number;
+    mahasiswa_hunian?: number;
+    umum_summer_course?: number;
+    belum_checkin?: number;
     binaan_aktif: number;
+    total_kamar?: number;
+    kamar_terisi?: number;
+    kamar_ready_kosong?: number;
     kamar_rusak: number;
+    kamar_kotor?: number;
+    slot_tersedia?: number;
+    total_slot?: number;
+    kamar_piutang?: number;
+    total_piutang_nominal?: number;
+    binaan_sedang_izin?: number;
+    binaan_stay_asrama?: number;
+    binaan_iqob_bulan_ini?: number;
     sesi_hari_ini: number;
     sesi_aktif: { id: string; judul: string; expires_at: string } | null;
     izin_berjalan: number;
@@ -49,6 +102,10 @@ type FasilitatorSummary = {
     checkout_menunggu: number;
     kerusakan_terbuka: number;
     recent_sessions: RecentSession[];
+    charts?: {
+        subuh_daily: SubuhDailyPoint[];
+        iqob_monthly: IqobMonthlyPoint[];
+    };
 };
 
 export default function FasilitatorDashboard({
@@ -79,13 +136,45 @@ export default function FasilitatorDashboard({
     const requiresGo = assigned_building?.requires_go ?? supportsBinaan;
     const unitNoun = isAsnBuilding ? 'unit' : 'kamar';
     const unitNounTitle = isAsnBuilding ? 'Unit' : 'Kamar';
-    const totalRooms = stats?.okupansi.total_kamar ?? 0;
-    const emptyRooms = stats?.okupansi.kosong ?? 0;
-    const occupiedRooms = Math.max(0, totalRooms - emptyRooms);
-    const occupancyPct =
-        totalRooms > 0 ? Math.round((occupiedRooms / totalRooms) * 100) : 0;
 
     const summary = fasilitator_summary;
+    const totalRooms = summary?.total_kamar ?? stats?.okupansi.total_kamar ?? 0;
+    const readyEmptyRooms =
+        summary?.kamar_ready_kosong ?? stats?.okupansi.kosong ?? 0;
+    const occupiedRooms =
+        summary?.kamar_terisi ?? Math.max(0, totalRooms - readyEmptyRooms);
+    const dirtyRooms = summary?.kamar_kotor ?? 0;
+    const damagedRooms = summary?.kamar_rusak ?? 0;
+    const availableSlots = summary?.slot_tersedia ?? 0;
+    const totalSlots = summary?.total_slot ?? 0;
+    const kamarPiutang = summary?.kamar_piutang ?? 0;
+    const totalPiutangNominal = summary?.total_piutang_nominal ?? 0;
+
+    const penghuniAktif =
+        summary?.penghuni_aktif ?? stats?.penghuni_aktif ?? 0;
+    const mahasiswaBinaan =
+        summary?.mahasiswa_binaan ?? summary?.binaan_aktif ?? 0;
+    const mahasiswaHunian = summary?.mahasiswa_hunian ?? 0;
+    const umumSummerCourse = summary?.umum_summer_course ?? 0;
+    const belumCheckin = summary?.belum_checkin ?? 0;
+
+    const binaanSedangIzin =
+        summary?.binaan_sedang_izin ?? summary?.izin_berjalan ?? 0;
+    const binaanStayAsrama =
+        summary?.binaan_stay_asrama ??
+        Math.max(0, mahasiswaBinaan - binaanSedangIzin);
+    const binaanIqobBulanIni = summary?.binaan_iqob_bulan_ini ?? 0;
+    const monthLabel =
+        summary?.month_label ??
+        new Date().toLocaleDateString('id-ID', {
+            month: 'long',
+            year: 'numeric',
+        });
+
+    const subuhDaily = summary?.charts?.subuh_daily ?? [];
+    const iqobMonthly = summary?.charts?.iqob_monthly ?? [];
+    const recapHref = jadwalKegiatan.url({ query: { tab: 'rekap' } });
+
     const quickLinks = [
         ...(supportsBinaan
             ? [
@@ -99,8 +188,8 @@ export default function FasilitatorDashboard({
                   {
                       title: 'Monitoring Perizinan',
                       desc:
-                          (summary?.izin_berjalan ?? 0) > 0
-                              ? `${summary?.izin_berjalan} mahasiswa sedang izin`
+                          binaanSedangIzin > 0
+                              ? `${binaanSedangIzin} mahasiswa sedang izin`
                               : 'Pantau izin pulang & kegiatan',
                       href: perizinan.url(),
                       icon: CalendarCheck2,
@@ -166,7 +255,7 @@ export default function FasilitatorDashboard({
     ];
 
     return (
-        <div className="space-y-5">
+        <div className="space-y-6">
             <PageHeader
                 title={
                     isAsnBuilding
@@ -175,14 +264,14 @@ export default function FasilitatorDashboard({
                 }
                 subtitle={
                     isAsnBuilding
-                        ? 'Ringkasan operasional, hunian unit, check-out, dan pemeliharaan Rusun ASN'
+                        ? 'Ringkasan operasional, hunian unit, piutang, check-out, dan pemeliharaan Rusun ASN'
                         : supportsBinaan
-                          ? 'Ringkasan operasional, hunian, perizinan, dan absensi gedung penugasan Anda'
-                          : 'Ringkasan operasional, hunian kamar, check-out, dan pemeliharaan gedung penugasan Anda'
+                          ? 'Ringkasan operasional, penghuni, kondisi kamar, piutang, perizinan, dan pembinaan gedung penugasan Anda'
+                          : 'Ringkasan operasional, penghuni, kondisi kamar, piutang, dan pemeliharaan gedung penugasan Anda'
                 }
             />
 
-            {/* Assigned Building Hero Card (Clean format: (A) RPX) */}
+            {/* Assigned Building Hero Card (Format: (A) RPX) */}
             <section
                 className="border-base-300 bg-base-100 rounded-2xl border p-4 shadow-xs sm:p-5"
                 aria-label="Gedung penugasan"
@@ -202,25 +291,34 @@ export default function FasilitatorDashboard({
                             <p className="text-base-content/65 mt-1 text-xs leading-relaxed sm:text-sm">
                                 {buildingLabel
                                     ? isAsnBuilding
-                                        ? 'Seluruh data penghuni ASN / Dosen, unit hunian, check-out, dan pemeliharaan di halaman ini mengikuti Rusun ASN.'
+                                        ? 'Seluruh data penghuni ASN / Dosen, unit hunian, piutang, check-out, dan pemeliharaan mengikuti Rusun ASN.'
                                         : supportsBinaan
-                                          ? 'Seluruh data penghuni, kamar, perizinan, dan absensi binaan di halaman ini mengikuti gedung penugasan Anda.'
-                                          : 'Seluruh data penghuni, kamar, check-out, dan pemeliharaan di halaman ini mengikuti gedung penugasan Anda.'
+                                          ? 'Seluruh data penghuni, kamar, slot hunian, piutang, perizinan, dan absensi binaan mengikuti gedung penugasan Anda.'
+                                          : 'Seluruh data penghuni, kamar, slot hunian, piutang, check-out, dan pemeliharaan mengikuti gedung penugasan Anda.'
                                     : 'Hubungi admin untuk menetapkan gedung penugasan melalui Akun Internal.'}
                             </p>
                         </div>
                     </div>
 
                     {assigned_building && (
-                        <div className="flex flex-col gap-2 sm:shrink-0 sm:flex-row">
+                        <div className="flex flex-wrap gap-2 sm:shrink-0">
                             {supportsBinaan ? (
-                                <Link
-                                    href={buatKegiatan.url()}
-                                    className="btn btn-primary btn-sm sm:btn-md gap-1.5"
-                                >
-                                    <Plus className="size-4" />
-                                    Buat Kegiatan &amp; QR
-                                </Link>
+                                <>
+                                    <Link
+                                        href={recapHref}
+                                        className="btn btn-outline btn-sm sm:btn-md gap-1.5"
+                                    >
+                                        <ClipboardCheck className="size-4" />
+                                        Rekap Absensi
+                                    </Link>
+                                    <Link
+                                        href={buatKegiatan.url()}
+                                        className="btn btn-primary btn-sm sm:btn-md gap-1.5"
+                                    >
+                                        <Plus className="size-4" />
+                                        Buat Kegiatan &amp; QR
+                                    </Link>
+                                </>
                             ) : (
                                 <Link
                                     href={pemetaanKamar.url()}
@@ -253,142 +351,383 @@ export default function FasilitatorDashboard({
                 )}
             </section>
 
-            {/* Primary 4-KPI Strip (2x2 on Mobile, 4-col on Desktop) */}
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <Card className="p-4">
-                    <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
-                        <span>Penghuni Aktif</span>
-                        <Users className="text-primary size-4" />
-                    </div>
-                    <p className="mt-2 text-2xl font-bold">
-                        {stats?.penghuni_aktif ?? 0}
-                    </p>
-                    <p className="text-base-content/60 mt-0.5 text-xs">
-                        {isAsnBuilding
-                            ? 'Penghuni ASN / Dosen aktif'
-                            : supportsBinaan
-                              ? `${summary?.binaan_aktif ?? 0} Mahasiswa Binaan`
-                              : 'Penghuni aktif gedung ini'}
-                    </p>
-                </Card>
-
-                <Card className="p-4">
-                    <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
-                        <span>Okupansi {unitNounTitle}</span>
-                        <LayoutGrid className="text-success size-4" />
-                    </div>
-                    <p className="text-success mt-2 text-2xl font-bold">
-                        {totalRooms > 0
-                            ? `${occupiedRooms}/${totalRooms}`
-                            : '0/0'}
-                    </p>
-                    <p className="text-base-content/60 mt-0.5 text-xs">
-                        {occupancyPct}% terisi · {emptyRooms} kosong
-                    </p>
-                </Card>
-
-                {supportsBinaan ? (
-                    <>
-                        <Card className="p-4">
-                            <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
-                                <span>Hadir Hari Ini</span>
-                                <QrCode className="text-emerald-600 size-4" />
-                            </div>
-                            <p className="mt-2 text-2xl font-bold text-emerald-700">
-                                {absensi?.length ?? 0}
-                            </p>
-                            <p className="text-base-content/60 mt-0.5 text-xs">
-                                {summary?.sesi_hari_ini ?? 0} sesi dibuka hari
-                                ini
-                            </p>
-                        </Card>
-
-                        <Card className="p-4">
-                            <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
-                                <span>Sedang Izin</span>
-                                <CalendarCheck2 className="text-sky-600 size-4" />
-                            </div>
-                            <p className="mt-2 text-2xl font-bold text-sky-700">
-                                {summary?.izin_berjalan ?? 0}
-                            </p>
-                            <p className="text-base-content/60 mt-0.5 text-xs">
-                                {(summary?.izin_menunggu ?? 0) > 0
-                                    ? `${summary?.izin_menunggu} menunggu verifikasi`
-                                    : 'Izin aktif gedung ini'}
-                            </p>
-                        </Card>
-                    </>
-                ) : (
-                    <>
-                        <Card className="p-4">
-                            <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
-                                <span>Check-out Aktif</span>
-                                <LogOut className="text-rose-600 size-4" />
-                            </div>
-                            <p className="mt-2 text-2xl font-bold text-rose-700">
-                                {summary?.checkout_menunggu ?? 0}
-                            </p>
-                            <p className="text-base-content/60 mt-0.5 text-xs">
-                                Menunggu finalisasi fasilitator
-                            </p>
-                        </Card>
-
-                        <Card className="p-4">
-                            <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
-                                <span>Laporan Kerusakan</span>
-                                <Wrench className="text-amber-600 size-4" />
-                            </div>
-                            <p className="mt-2 text-2xl font-bold text-amber-700">
-                                {summary?.kerusakan_terbuka ?? 0}
-                            </p>
-                            <p className="text-base-content/60 mt-0.5 text-xs">
-                                {summary?.kamar_rusak ?? 0} {unitNoun} perbaikan
-                            </p>
-                        </Card>
-                    </>
-                )}
-            </div>
-
-            {/* Operational Counters Row (only for binaan buildings where top KPIs show Absensi/Izin) */}
-            {supportsBinaan && (
-                <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+            {/* Section 1: Data Penghuni */}
+            <section className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-base-content/70 text-xs font-semibold tracking-wide uppercase">
+                        Ringkasan Penghuni
+                    </h3>
                     <Link
-                        href={checkoutApproval.url()}
-                        className="border-base-300 bg-base-100 hover:border-primary/50 rounded-xl border p-3 transition"
+                        href={dataPenghuni.url()}
+                        className="text-primary inline-flex items-center gap-1 text-xs font-semibold hover:underline"
                     >
-                        <p className="text-base-content/60 text-[11px] font-medium">
-                            Check-out Aktif
+                        Buka Data Penghuni
+                        <ArrowUpRight className="size-3.5" />
+                    </Link>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+                    <Link
+                        href={dataPenghuni.url()}
+                        className="border-base-300 bg-base-100 hover:border-primary/50 rounded-2xl border p-4 shadow-xs transition hover:shadow-sm"
+                    >
+                        <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                            <span>Penghuni Aktif</span>
+                            <Users className="text-primary size-4" />
+                        </div>
+                        <p className="mt-2 text-2xl font-bold">
+                            {penghuniAktif.toLocaleString('id-ID')}
                         </p>
-                        <p className="mt-1 text-lg font-bold">
-                            {summary?.checkout_menunggu ?? 0}
+                        <p className="text-base-content/55 mt-0.5 text-[11px]">
+                            Total menghuni aktif saat ini
                         </p>
                     </Link>
+
                     <Link
-                        href={damageReportIndex.url()}
-                        className="border-base-300 bg-base-100 hover:border-primary/50 rounded-xl border p-3 transition"
+                        href={dataPenghuni.url()}
+                        className="border-base-300 bg-base-100 hover:border-emerald-500/50 rounded-2xl border p-4 shadow-xs transition hover:shadow-sm"
                     >
-                        <p className="text-base-content/60 text-[11px] font-medium">
-                            Laporan Kerusakan
+                        <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                            <span>Mahasiswa Binaan</span>
+                            <GraduationCap className="size-4 text-emerald-600" />
+                        </div>
+                        <p className="mt-2 text-2xl font-bold text-emerald-700">
+                            {mahasiswaBinaan.toLocaleString('id-ID')}
                         </p>
-                        <p className="mt-1 text-lg font-bold">
-                            {summary?.kerusakan_terbuka ?? 0}
+                        <p className="text-base-content/55 mt-0.5 text-[11px]">
+                            Wajib absensi pembinaan
                         </p>
                     </Link>
+
                     <Link
-                        href={pemetaanKamar.url()}
-                        className="border-base-300 bg-base-100 hover:border-primary/50 rounded-xl border p-3 transition"
+                        href={dataPenghuni.url()}
+                        className="border-base-300 bg-base-100 hover:border-sky-500/50 rounded-2xl border p-4 shadow-xs transition hover:shadow-sm"
                     >
-                        <p className="text-base-content/60 text-[11px] font-medium">
-                            Kamar Perbaikan
+                        <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                            <span>
+                                {isAsnBuilding
+                                    ? 'Penghuni ASN'
+                                    : 'Mahasiswa Hunian'}
+                            </span>
+                            <UserCheck className="size-4 text-sky-600" />
+                        </div>
+                        <p className="mt-2 text-2xl font-bold text-sky-700">
+                            {mahasiswaHunian.toLocaleString('id-ID')}
                         </p>
-                        <p className="mt-1 text-lg font-bold">
-                            {summary?.kamar_rusak ?? 0}
+                        <p className="text-base-content/55 mt-0.5 text-[11px]">
+                            {isAsnBuilding
+                                ? 'Dosen / Tenaga Kependidikan'
+                                : 'Non-binaan / reguler'}
+                        </p>
+                    </Link>
+
+                    <Link
+                        href={
+                            isAsnBuilding
+                                ? dataPenghuni.url()
+                                : temporaryStays.url()
+                        }
+                        className="border-base-300 bg-base-100 hover:border-violet-500/50 rounded-2xl border p-4 shadow-xs transition hover:shadow-sm"
+                    >
+                        <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                            <span>Umum / Summer Course</span>
+                            <BedDouble className="size-4 text-violet-600" />
+                        </div>
+                        <p className="mt-2 text-2xl font-bold text-violet-700">
+                            {umumSummerCourse.toLocaleString('id-ID')}
+                        </p>
+                        <p className="text-base-content/55 mt-0.5 text-[11px]">
+                            Penyewa umum &amp; tamu program
+                        </p>
+                    </Link>
+
+                    <Link
+                        href={residenceWorkflow.url()}
+                        className="border-base-300 bg-base-100 hover:border-amber-500/50 col-span-2 rounded-2xl border p-4 shadow-xs transition hover:shadow-sm lg:col-span-1"
+                    >
+                        <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                            <span>Belum Check-in</span>
+                            <Clock className="size-4 text-amber-600" />
+                        </div>
+                        <p className="mt-2 text-2xl font-bold text-amber-700">
+                            {belumCheckin.toLocaleString('id-ID')}
+                        </p>
+                        <p className="text-base-content/55 mt-0.5 text-[11px]">
+                            Sudah dialokasikan, menunggu masuk
                         </p>
                     </Link>
                 </div>
+            </section>
+
+            {/* Section 2: Kondisi Kamar, Slot Tersedia & Kamar Piutang */}
+            <section className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-base-content/70 text-xs font-semibold tracking-wide uppercase">
+                        Status {unitNounTitle}, Slot Tersedia &amp; Piutang
+                    </h3>
+                    <Link
+                        href={pemetaanKamar.url()}
+                        className="text-primary inline-flex items-center gap-1 text-xs font-semibold hover:underline"
+                    >
+                        Buka Monitoring {unitNounTitle}
+                        <ArrowUpRight className="size-3.5" />
+                    </Link>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+                    <Link
+                        href={pemetaanKamar.url()}
+                        className="border-base-300 bg-base-100 hover:border-primary/50 rounded-2xl border p-4 shadow-xs transition hover:shadow-sm"
+                    >
+                        <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                            <span>{unitNounTitle} Terisi</span>
+                            <CheckCircle2 className="text-primary size-4" />
+                        </div>
+                        <p className="mt-2 text-2xl font-bold">
+                            {occupiedRooms}
+                            <span className="text-base-content/45 text-sm font-medium">
+                                /{totalRooms}
+                            </span>
+                        </p>
+                        <p className="text-base-content/55 mt-0.5 text-[11px]">
+                            Sedang ditempati / dibooking
+                        </p>
+                    </Link>
+
+                    <Link
+                        href={pemetaanKamar.url()}
+                        className="border-base-300 bg-base-100 hover:border-success/50 rounded-2xl border p-4 shadow-xs transition hover:shadow-sm"
+                    >
+                        <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                            <span>Ready Kosong</span>
+                            <DoorOpen className="text-success size-4" />
+                        </div>
+                        <p className="text-success mt-2 text-2xl font-bold">
+                            {readyEmptyRooms}
+                        </p>
+                        <p className="text-base-content/55 mt-0.5 text-[11px]">
+                            Bersih &amp; siap dihuni
+                        </p>
+                    </Link>
+
+                    <Link
+                        href={pemetaanKamar.url()}
+                        className="border-base-300 bg-base-100 hover:border-error/50 rounded-2xl border p-4 shadow-xs transition hover:shadow-sm"
+                    >
+                        <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                            <span>{unitNounTitle} Rusak</span>
+                            <Wrench className="text-error size-4" />
+                        </div>
+                        <p className="text-error mt-2 text-2xl font-bold">
+                            {damagedRooms}
+                        </p>
+                        <p className="text-base-content/55 mt-0.5 text-[11px]">
+                            Maintenance / laporan aktif
+                        </p>
+                    </Link>
+
+                    <Link
+                        href={pemetaanKamar.url()}
+                        className="border-base-300 bg-base-100 rounded-2xl border p-4 shadow-xs transition hover:border-orange-500/50 hover:shadow-sm"
+                    >
+                        <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                            <span>{unitNounTitle} Kotor</span>
+                            <Sparkles className="size-4 text-orange-600" />
+                        </div>
+                        <p className="mt-2 text-2xl font-bold text-orange-600">
+                            {dirtyRooms}
+                        </p>
+                        <p className="text-base-content/55 mt-0.5 text-[11px]">
+                            Perlu dibersihkan
+                        </p>
+                    </Link>
+
+                    <Link
+                        href={pemetaanKamar.url()}
+                        className="border-base-300 bg-base-100 hover:border-info/50 rounded-2xl border p-4 shadow-xs transition hover:shadow-sm"
+                    >
+                        <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                            <span>Slot Tersedia</span>
+                            <BedDouble className="text-info size-4" />
+                        </div>
+                        <p className="text-info mt-2 text-2xl font-bold">
+                            {availableSlots.toLocaleString('id-ID')}
+                        </p>
+                        <p className="text-base-content/55 mt-0.5 text-[11px]">
+                            Dari {totalSlots} slot (sewa per kamar = 0 sisa)
+                        </p>
+                    </Link>
+
+                    <Link
+                        href={dataPenghuni.url()}
+                        className="border-base-300 bg-base-100 hover:border-warning/50 rounded-2xl border p-4 shadow-xs transition hover:shadow-sm"
+                    >
+                        <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                            <span>{unitNounTitle} Piutang</span>
+                            <Wallet className="text-warning size-4" />
+                        </div>
+                        <p className="text-warning mt-2 text-2xl font-bold">
+                            {kamarPiutang}
+                        </p>
+                        <p className="text-base-content/55 mt-0.5 truncate text-[11px]">
+                            {totalPiutangNominal > 0
+                                ? formatRupiah(totalPiutangNominal)
+                                : 'Tidak ada tunggakan aktif'}
+                        </p>
+                    </Link>
+                </div>
+            </section>
+
+            {/* Section 3: Pembinaan Mahasiswa Binaan (Izin, Stay, Iqob Bulan Ini -> Link ke Rekap Absensi) */}
+            {supportsBinaan && (
+                <section className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-base-content/70 text-xs font-semibold tracking-wide uppercase">
+                            Pembinaan &amp; Kehadiran Mahasiswa Binaan ({monthLabel})
+                        </h3>
+                        <Link
+                            href={recapHref}
+                            className="text-primary inline-flex items-center gap-1 text-xs font-semibold hover:underline"
+                        >
+                            Buka Rekap Absensi
+                            <ArrowUpRight className="size-3.5" />
+                        </Link>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                        <Link
+                            href={perizinan.url()}
+                            className="border-base-300 bg-base-100 hover:border-sky-500/50 rounded-2xl border p-4 shadow-xs transition hover:shadow-sm"
+                        >
+                            <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                                <span>Binaan Sedang Izin</span>
+                                <CalendarCheck2 className="size-4 text-sky-600" />
+                            </div>
+                            <p className="mt-2 text-2xl font-bold text-sky-700">
+                                {binaanSedangIzin}
+                            </p>
+                            <p className="text-base-content/55 mt-0.5 text-[11px]">
+                                {(summary?.izin_menunggu ?? 0) > 0
+                                    ? `${summary?.izin_menunggu} izin menunggu verifikasi`
+                                    : 'Sedang izin / pulang kampung'}
+                            </p>
+                        </Link>
+
+                        <Link
+                            href={dataPenghuni.url()}
+                            className="border-base-300 bg-base-100 hover:border-emerald-500/50 rounded-2xl border p-4 shadow-xs transition hover:shadow-sm"
+                        >
+                            <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                                <span>Binaan Stay di Asrama</span>
+                                <Home className="size-4 text-emerald-600" />
+                            </div>
+                            <p className="mt-2 text-2xl font-bold text-emerald-700">
+                                {binaanStayAsrama}
+                            </p>
+                            <p className="text-base-content/55 mt-0.5 text-[11px]">
+                                Berada di asrama hari ini
+                            </p>
+                        </Link>
+
+                        <Link
+                            href={recapHref}
+                            className="border-error/35 bg-error/5 hover:border-error/70 group rounded-2xl border p-4 shadow-xs transition hover:shadow-sm"
+                        >
+                            <div className="text-error flex items-center justify-between text-xs font-semibold">
+                                <span>Penerima Iqob Bulan Ini</span>
+                                <AlertTriangle className="size-4" />
+                            </div>
+                            <p className="text-error mt-2 text-2xl font-bold">
+                                {binaanIqobBulanIni}
+                            </p>
+                            <p className="text-error/80 mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium group-hover:underline">
+                                Lihat rincian di Rekap Absensi
+                                <ArrowUpRight className="size-3" />
+                            </p>
+                        </Link>
+
+                        <Link
+                            href={jadwalKegiatan.url()}
+                            className="border-base-300 bg-base-100 hover:border-primary/50 rounded-2xl border p-4 shadow-xs transition hover:shadow-sm"
+                        >
+                            <div className="text-base-content/60 flex items-center justify-between text-xs font-medium">
+                                <span>Hadir Subuh Hari Ini</span>
+                                <QrCode className="text-primary size-4" />
+                            </div>
+                            <p className="text-primary mt-2 text-2xl font-bold">
+                                {absensi?.length ?? 0}
+                            </p>
+                            <p className="text-base-content/55 mt-0.5 text-[11px]">
+                                {summary?.sesi_hari_ini ?? 0} sesi dibuka hari
+                                ini
+                            </p>
+                        </Link>
+                    </div>
+                </section>
             )}
 
-            {/* Middle Row: Occupancy Chart + Recent Attendance Sessions (or Building Operations Summary) */}
+            {/* Section 4: Diagrams — Subuh Harian & Penerima Iqob Per Bulan */}
+            {supportsBinaan && (
+                <div className="grid gap-4 lg:grid-cols-2">
+                    <ChartCard
+                        title="Kehadiran Subuh per Hari"
+                        subtitle="Distribusi Hadir, Izin/Pulkam/Sakit, dan Alfa kegiatan Shalat Subuh gedung penugasan (14 hari kegiatan terakhir)"
+                    >
+                        <StackedBarChart
+                            data={subuhDaily}
+                            xKey="label"
+                            series={[
+                                {
+                                    key: 'hadir',
+                                    name: 'Hadir',
+                                    color: '#16a34a',
+                                },
+                                {
+                                    key: 'izin',
+                                    name: 'Izin / Pulkam / Sakit',
+                                    color: '#0284c7',
+                                },
+                                {
+                                    key: 'alfa',
+                                    name: 'Alfa',
+                                    color: '#dc2626',
+                                },
+                            ]}
+                            valueFormatter={(v) =>
+                                `${Math.round(v)} mahasiswa`
+                            }
+                        />
+                    </ChartCard>
+
+                    <ChartCard
+                        title="Penerima Iqob per Bulan"
+                        subtitle="Jumlah mahasiswa binaan yang menerima status Iqob dalam 6 bulan terakhir"
+                    >
+                        {iqobMonthly.length === 0 ? (
+                            <div className="text-base-content/60 flex h-70 items-center justify-center text-sm">
+                                Belum ada data penerima Iqob.
+                            </div>
+                        ) : (
+                            <TrendBarChart
+                                data={iqobMonthly}
+                                xKey="label"
+                                series={[
+                                    {
+                                        key: 'iqob',
+                                        name: 'Penerima Iqob',
+                                        color: '#dc2626',
+                                    },
+                                ]}
+                                valueFormatter={(v) =>
+                                    `${Math.round(v)} mahasiswa`
+                                }
+                            />
+                        )}
+                    </ChartCard>
+                </div>
+            )}
+
+            {/* Operational Counters & Occupancy Row */}
             <div className="grid gap-4 lg:grid-cols-2">
                 <ChartCard
                     title="Keterisian Hunian"
@@ -398,7 +737,10 @@ export default function FasilitatorDashboard({
                             : 'Kamar terisi dibandingkan total kamar di gedung penugasan'
                     }
                 >
-                    <OccupancyChart total={totalRooms} empty={emptyRooms} />
+                    <OccupancyChart
+                        total={totalRooms}
+                        empty={Math.max(0, totalRooms - occupiedRooms)}
+                    />
                 </ChartCard>
 
                 {supportsBinaan ? (
@@ -541,15 +883,15 @@ export default function FasilitatorDashboard({
                                 >
                                     <div>
                                         <p className="font-medium">
-                                            {unitNounTitle} Dalam Perbaikan
+                                            {unitNounTitle} Rusak &amp; Kotor
                                         </p>
                                         <p className="text-base-content/60 text-xs">
-                                            Kelola status siap huni &amp;
-                                            maintenance {unitNoun}
+                                            Kelola status siap huni, kotor,
+                                            &amp; maintenance {unitNoun}
                                         </p>
                                     </div>
                                     <span className="badge badge-outline font-semibold">
-                                        {summary?.kamar_rusak ?? 0}
+                                        {damagedRooms + dirtyRooms}
                                     </span>
                                 </Link>
                             </div>

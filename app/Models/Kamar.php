@@ -8,16 +8,29 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * @property list<string>|null $photos
+ * @property list<string>|null $condition_photos
  */
 class Kamar extends BaseModel
 {
+    /** @var list<string> */
+    public const UNAVAILABLE_STATUSES = ['maintenance', 'kotor'];
+
     protected $table = 'kamar';
 
-    protected $fillable = ['lantai_id', 'nomor_kamar', 'kapasitas', 'status', 'tipe_kamar', 'tarif_per_periode', 'fasilitas', 'foto', 'photos'];
+    protected $fillable = ['lantai_id', 'nomor_kamar', 'kapasitas', 'status', 'tipe_kamar', 'tarif_per_periode', 'fasilitas', 'foto', 'photos', 'condition_photos', 'condition_notes'];
 
     protected function casts(): array
     {
-        return ['photos' => 'array', 'tarif_per_periode' => 'decimal:2'];
+        return [
+            'photos' => 'array',
+            'condition_photos' => 'array',
+            'tarif_per_periode' => 'decimal:2',
+        ];
+    }
+
+    public function isUnavailable(): bool
+    {
+        return in_array($this->status, self::UNAVAILABLE_STATUSES, true);
     }
 
     /** @return BelongsTo<Lantai, $this> */

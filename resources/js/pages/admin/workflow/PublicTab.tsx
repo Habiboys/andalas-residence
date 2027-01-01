@@ -1,11 +1,6 @@
 import { Link } from '@inertiajs/react';
-import { ArrowLeft, List, Plus } from 'lucide-react';
-import { useState } from 'react';
-import { OfficerPublicStayForm } from '@/andalas/components/OfficerPublicStayForm';
-import type { PublicBookingCatalog } from '@/andalas/components/PublicStayBookingSection';
 import {
     Badge,
-    Button,
     DataTable,
     StatusBadge,
     type DataColumn,
@@ -14,15 +9,7 @@ import { formatDate, formatRupiah } from '@/andalas/lib/format';
 import { WorkflowPanel } from './shared';
 import type { PublicStay } from './types';
 
-export default function PublicTab({
-    catalog = {},
-    stays = [],
-}: {
-    catalog?: PublicBookingCatalog;
-    stays?: PublicStay[];
-}) {
-    const [activeView, setActiveView] = useState<'list' | 'create'>('list');
-
+export default function PublicTab({ stays = [] }: { stays?: PublicStay[] }) {
     const columns: DataColumn<PublicStay>[] = [
         {
             key: 'nama',
@@ -93,7 +80,7 @@ export default function PublicTab({
             render: (row) => (
                 <StatusBadge
                     status={
-                        row.keys_returned_at
+                        row.keys_returned_at || row.ended_at
                             ? 'selesai'
                             : row.checked_in_at
                               ? 'aktif'
@@ -102,9 +89,11 @@ export default function PublicTab({
                     label={
                         row.keys_returned_at
                             ? 'Kunci kembali'
-                            : row.checked_in_at
-                              ? 'Menghuni'
-                              : 'Belum check-in'
+                            : row.ended_at
+                              ? 'Masa sewa selesai'
+                              : row.checked_in_at
+                                ? 'Menghuni'
+                                : 'Belum check-in'
                     }
                 />
             ),
@@ -138,79 +127,18 @@ export default function PublicTab({
 
     return (
         <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div role="tablist" className="tabs tabs-box">
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeView === 'list'}
-                        onClick={() => setActiveView('list')}
-                        className={`tab gap-1.5 ${activeView === 'list' ? 'tab-active font-semibold' : ''}`}
-                    >
-                        <List className="size-3.5" aria-hidden="true" />
-                        Daftar Sewaan ({stays.length})
-                    </button>
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeView === 'create'}
-                        onClick={() => setActiveView('create')}
-                        className={`tab gap-1.5 ${activeView === 'create' ? 'tab-active font-semibold' : ''}`}
-                    >
-                        <Plus className="size-3.5" aria-hidden="true" />
-                        Form Tambah Pengajuan
-                    </button>
-                </div>
-
-                {activeView === 'list' ? (
-                    <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => setActiveView('create')}
-                        className="gap-1.5"
-                    >
-                        <Plus className="size-4" aria-hidden="true" />
-                        Tambah Pengajuan Sewa
-                    </Button>
-                ) : (
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => setActiveView('list')}
-                        className="gap-1.5"
-                    >
-                        <ArrowLeft className="size-4" aria-hidden="true" />
-                        Kembali ke Daftar Sewaan
-                    </Button>
-                )}
-            </div>
-
-            {activeView === 'list' ? (
-                <WorkflowPanel
-                    title={`Daftar Sewa Umum & Summer Course (${stays.length})`}
-                    subtitle="Pantau daftar seluruh penyewa umum dan peserta Summer Course yang tercatat. Klik Tambah Pengajuan Sewa untuk mendaftarkan penyewa baru."
-                >
-                    <DataTable
-                        columns={columns}
-                        data={stays}
-                        searchKeys={['nama', 'room']}
-                        searchPlaceholder="Cari nama, identitas, instansi, atau kamar..."
-                        emptyMessage="Belum ada data Sewa Umum maupun Summer Course tercatat."
-                    />
-                </WorkflowPanel>
-            ) : (
-                <WorkflowPanel
-                    title="Form Pengajuan Sewa Umum & Summer Course"
-                    subtitle="Pilih kategori hunian, lengkapi data pemohon, lalu pilih satu atau beberapa kamar kosong yang tersedia."
-                >
-                    <OfficerPublicStayForm
-                        catalog={catalog}
-                        allowSummerCourse
-                        onSuccess={() => setActiveView('list')}
-                    />
-                </WorkflowPanel>
-            )}
+            <WorkflowPanel
+                title={`Daftar Sewa Umum & Summer Course (${stays.length})`}
+                subtitle="Pantau dan kelola daftar seluruh penyewa umum dan peserta Summer Course yang mengajukan dari halaman beranda."
+            >
+                <DataTable
+                    columns={columns}
+                    data={stays}
+                    searchKeys={['nama', 'room']}
+                    searchPlaceholder="Cari nama, identitas, instansi, atau kamar..."
+                    emptyMessage="Belum ada data Sewa Umum maupun Summer Course tercatat."
+                />
+            </WorkflowPanel>
         </div>
     );
 }

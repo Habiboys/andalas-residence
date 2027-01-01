@@ -370,7 +370,7 @@ class ExecutiveDashboardMetrics
             $isMaintenance = $status === 'maintenance';
             $isOccupied = in_array($status, ['terisi_sebagian', 'penuh'], true)
                 || isset($activePlacementRoomIds[$room->id]);
-            $isDirty = ! $isOccupied && isset($dirtyRoomIds[$room->id]);
+            $isDirty = $status === 'kotor' || (! $isOccupied && ! $isMaintenance && isset($dirtyRoomIds[$room->id]));
 
             if ($isMaintenance) {
                 $maintenanceCount++;

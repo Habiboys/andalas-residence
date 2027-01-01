@@ -69,6 +69,7 @@ class AutoApproveExpiredCheckouts
                     ]);
                 }
 
+                $endedPeriodeId = $placement->periode_id;
                 if ($placement->status === 'aktif') {
                     $placement->update([
                         'status' => 'berakhir',
@@ -92,6 +93,8 @@ class AutoApproveExpiredCheckouts
                     ]);
                 }
 
+                app(ActivateUpcomingHunianPlacement::class)->handle($request->mahasiswa, $endedPeriodeId, null);
+
                 if ($room !== null) {
                     $activeOccupants = PenempatanKamar::query()
                         ->whereBelongsTo($room, 'kamar')
@@ -101,7 +104,7 @@ class AutoApproveExpiredCheckouts
 
                     if ($hasFindings) {
                         $room->update(['status' => 'maintenance']);
-                    } elseif ($room->status !== 'maintenance') {
+                    } elseif (! $room->isUnavailable()) {
                         $room->update(['status' => match (true) {
                             $occupied === 0 => 'kosong',
                             $occupied >= $room->kapasitas => 'penuh',

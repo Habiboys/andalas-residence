@@ -30,12 +30,16 @@ class SendPaymentDueReminders
     {
         $tz = (string) config('residence.timezone', 'Asia/Jakarta');
         $today = ($asOf !== null ? $asOf->copy() : now())->timezone($tz)->startOfDay();
-        $offsets = array_map(
+        $defaultOffsets = array_map(
             static fn (mixed $value): int => (int) $value,
-            (array) config('residence.payment_reminder_offsets_days', [3, 1, 0, -1, -3, -7]),
+            (array) config('residence.payment_reminder_offsets_days', [30, 15, 7, 3, 2, 1, 0, -1, -3, -7]),
+        );
+        $monthlyOffsets = array_map(
+            static fn (mixed $value): int => (int) $value,
+            (array) config('residence.payment_reminder_monthly_offsets_days', [3, 2, 1, 0, -1, -3, -7]),
         );
 
-        if ($offsets === []) {
+        if ($defaultOffsets === [] && $monthlyOffsets === []) {
             return ['sent' => 0, 'skipped' => 0];
         }
 
@@ -58,9 +62,9 @@ class SendPaymentDueReminders
             ->whereIn('status', [TagihanStatus::Terbit->value, TagihanStatus::Sebagian->value])
             ->where('total', '>', 0)
             ->orderBy('id')
-            ->chunkById(100, function (Collection $invoices) use ($today, $tz, $offsets, $bankAccounts, &$sent, &$skipped): void {
+            ->chunkById(100, function (Collection $invoices) use ($today, $tz, $defaultOffsets, $monthlyOffsets, $bankAccounts, &$sent, &$skipped): void {
                 foreach ($invoices as $candidate) {
-                    $dispatched = DB::transaction(function () use ($candidate, $today, $tz, $offsets, $bankAccounts): bool {
+                    $dispatched = DB::transaction(function () use ($candidate, $today, $tz, $defaultOffsets, $monthlyOffsets, $bankAccounts): bool {
                         $invoice = Tagihan::query()
                             ->lockForUpdate()
                             ->with([
@@ -111,8 +115,11 @@ class SendPaymentDueReminders
                             return false;
                         }
 
+                        $applicableOffsets = $this->isMonthlyInvoice($registration)
+                            ? $monthlyOffsets
+                            : $defaultOffsets;
                         $daysUntilDue = (int) $today->diffInDays($target['due_date'], false);
-                        if (! in_array($daysUntilDue, $offsets, true)) {
+                        if (! in_array($daysUntilDue, $applicableOffsets, true)) {
                             return false;
                         }
 
@@ -207,6 +214,15 @@ class SendPaymentDueReminders
         }
 
         return false;
+    }
+
+    private function isMonthlyInvoice(?ResidenceRegistration $registration): bool
+    {
+        if ($registration === null) {
+            return false;
+        }
+
+        return $registration->rate_unit === 'month' || $registration->payment_plan === 'monthly';
     }
 
     /**

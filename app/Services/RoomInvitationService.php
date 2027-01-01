@@ -19,9 +19,14 @@ class RoomInvitationService
 
     public function assertCanInvite(ResidenceRegistration $registration): void
     {
+        $period = $registration->periode;
+        $periodOpen = $period !== null && ($period->status === 'aktif' || $period->isUpcomingOpen());
         $hasPlace = $registration->completed_at
             ? $registration->placement?->status === 'aktif'
-            : app(RoomReservations::class)->held()->whereKey($registration->id)->exists();
+            : app(RoomReservations::class)
+                ->held(null, null, $period?->isUpcomingOpen() ? $period->id : null)
+                ->whereKey($registration->id)
+                ->exists();
 
         if (
             $registration->is_kipk
@@ -29,7 +34,7 @@ class RoomInvitationService
             || ! $hasPlace
             || $registration->ended_at
             || $registration->isClosed()
-            || $registration->periode?->status !== 'aktif'
+            || ! $periodOpen
             || $registration->ends_at?->isPast()
         ) {
             throw ValidationException::withMessages(['invitation' => 'Undangan membutuhkan alokasi kamar non-KIP-K yang masih berlaku.']);
@@ -44,8 +49,9 @@ class RoomInvitationService
         if (! $invitee || $invitee->id === $sender->id || $invitee->status !== 'aktif' || ! $invitee->mahasiswaProfil) {
             throw ValidationException::withMessages([$errorKey => 'NIM harus milik mahasiswa non-KIP-K lain dengan akun aktif.']);
         }
+        $lifecycle = app(ResidenceLifecycle::class);
         if (
-            app(ResidenceLifecycle::class)->isKipk($invitee->mahasiswaProfil)
+            $lifecycle->isKipk($invitee->mahasiswaProfil, $registration->periode)
             || $invitee->client_profile_category?->value === 'local_kipk'
         ) {
             throw ValidationException::withMessages([$errorKey => "Teman yang diundang ({$trimmedNim}) tidak boleh mahasiswa KIP-K. NIM harus milik mahasiswa non-KIP-K lain dengan akun aktif."]);
@@ -59,12 +65,14 @@ class RoomInvitationService
         if ($senderJenjang && $inviteeJenjang && strtoupper($senderJenjang) !== strtoupper($inviteeJenjang)) {
             throw ValidationException::withMessages([$errorKey => "Teman yang diundang ({$trimmedNim}) harus memiliki jenjang pendidikan yang sama ({$senderJenjang})."]);
         }
-        if (! app(ResidenceLifecycle::class)->isLocal($invitee->mahasiswaProfil) && app(ResidenceLifecycle::class)->isLocal($sender->mahasiswaProfil)) {
+        if (! $lifecycle->isLocal($invitee->mahasiswaProfil) && $lifecycle->isLocal($sender->mahasiswaProfil)) {
             throw ValidationException::withMessages([$errorKey => 'NIM harus milik mahasiswa non-KIP-K lain dengan akun aktif.']);
         }
+        $inviteeHasPlacement = $invitee->mahasiswaProfil->penempatanKamar()->where('status', 'aktif')->exists();
+        $inviteeCanContinue = $inviteeHasPlacement && $lifecycle->canContinueToNewPeriod($invitee->mahasiswaProfil, $registration->periode);
         if (
-            $invitee->mahasiswaProfil->penempatanKamar()->where('status', 'aktif')->exists()
-            || ResidenceRegistration::where('student_profile_id', $invitee->mahasiswaProfil->id)->whereNull('completed_at')->whereNotIn('status', ['draft', 'rejected', 'cancelled'])->exists()
+            ($inviteeHasPlacement && ! $inviteeCanContinue)
+            || ResidenceRegistration::where('student_profile_id', $invitee->mahasiswaProfil->id)->whereNull('completed_at')->whereNull('ended_at')->whereNotIn('status', ['draft', 'rejected', 'cancelled'])->exists()
         ) {
             throw ValidationException::withMessages([$errorKey => "Teman yang diundang ({$trimmedNim}) sudah memilih kamar (sudah memiliki hunian atau pendaftaran berjalan)."]);
         }
@@ -73,7 +81,7 @@ class RoomInvitationService
         if ($registration->workflow_version === 2 && in_array($registration->billing_basis, ['room', 'group'], true)) {
             try {
                 app(ResidencePolicyService::class)->assertProfile($invitee->mahasiswaProfil);
-                app(ResidencePolicyService::class)->validateRoom($registration->policy, $room, $invitee->mahasiswaProfil);
+                app(ResidencePolicyService::class)->validateRoom($registration->policy, $room, $invitee->mahasiswaProfil, $registration->periode);
             } catch (ValidationException $exception) {
                 $firstMessage = collect($exception->errors())->flatten()->first() ?? 'Calon penghuni tidak memenuhi syarat kamar.';
                 throw ValidationException::withMessages([$errorKey => (string) $firstMessage]);

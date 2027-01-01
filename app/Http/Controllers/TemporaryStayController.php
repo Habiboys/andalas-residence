@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Checkout\EndTemporaryStays;
 use App\Actions\Registration\CreateTemporaryStay;
 use App\Models\Kamar;
 use App\Models\ResidenceRegistration;
@@ -19,6 +20,8 @@ class TemporaryStayController extends Controller
     /** @return array<string, mixed> */
     public function payload(Request $request): array
     {
+        app(EndTemporaryStays::class)->releaseExpiredIfDue();
+
         $isManager = ResidenceWorkflowAccess::manager($request->user());
         $facilitator = $request->user()->hasRole('fasilitator') && ! $isManager;
         $buildings = ResidenceBuildingAccess::ids($request->user());

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Actions\Checkout\CreateCheckoutRequest;
+use App\Actions\Checkout\EndTemporaryStays;
 use App\Actions\Checkout\ReturnResidenceKeys;
 use App\Actions\Placement\ApplyPendingRoomPlacement;
 use App\Actions\Registration\AllocateResidenceRoom;
@@ -39,6 +40,7 @@ use App\Models\TransaksiKeuangan;
 use App\Models\User;
 use App\Models\VirtualAccount;
 use App\Notifications\ResidenceWorkflowNotification;
+use App\Services\AcademicPeriodService;
 use App\Services\AuditLogService;
 use App\Services\ResidenceBuildingAccess;
 use App\Services\ResidenceLifecycle;
@@ -68,6 +70,10 @@ class ResidenceWorkflowController extends Controller
 {
     public function index(Request $request): Response|RedirectResponse
     {
+        app(EndTemporaryStays::class)->releaseExpiredIfDue();
+        $academicService = app(AcademicPeriodService::class);
+        $academicService->promoteUpcomingIfStarted();
+
         $user = $request->user();
         $studentView = $request->routeIs('mahasiswa.registration.status');
         $manager = ! $studentView && ResidenceWorkflowAccess::manager($user);
@@ -154,7 +160,10 @@ class ResidenceWorkflowController extends Controller
 
                 return ResidencePolicy::orderBy('category')->orderByDesc('version')->get();
             })() : [],
-            'activePeriod' => $manager ? Periode::where('status', 'aktif')->first(['id', 'nama_periode', 'angkatan_maba', 'tanggal_mulai', 'tanggal_selesai']) : null,
+            'activePeriod' => $manager ? $academicService->currentActivePeriod()?->only(['id', 'nama_periode', 'angkatan_maba', 'tanggal_mulai', 'tanggal_selesai', 'registration_opened_at']) : null,
+            'upcomingPeriod' => $manager ? $academicService->upcomingOpenPeriod()?->only(['id', 'nama_periode', 'angkatan_maba', 'tanggal_mulai', 'tanggal_selesai', 'registration_opened_at', 'binaan_notified_at']) : null,
+            'nextAcademicYearPreview' => $manager && $section === 'opening' ? $academicService->nextAcademicYearSpec($academicService->currentActivePeriod()) : null,
+            'activeBinaanCount' => $manager && $section === 'opening' ? $academicService->activeBinaanStudents()->count() : 0,
             'kipkRecipients' => $manager && $section === 'opening'
                 ? KipkRecipient::orderByDesc('angkatan')->orderBy('nim')->get(['id', 'nim', 'nama', 'angkatan'])
                 : [],
@@ -198,6 +207,9 @@ class ResidenceWorkflowController extends Controller
 
     public function show(Request $request, ResidenceRegistration $registration): Response
     {
+        app(EndTemporaryStays::class)->releaseExpiredIfDue();
+        $registration->refresh();
+
         $user = $request->user();
         $manager = ResidenceWorkflowAccess::manager($user);
         $finance = $user->can('pembayaran.verify');
@@ -283,7 +295,7 @@ class ResidenceWorkflowController extends Controller
             : $registration?->reserved_room_id;
 
         return Kamar::with('lantai.gedung')
-            ->where('status', '!=', 'maintenance')
+            ->whereNotIn('status', Kamar::UNAVAILABLE_STATUSES)
             ->whereHas('lantai', function ($q) use ($user, $manager, $registration): void {
                 $q->where('booking_open', true)
                     ->when(! $manager && $registration === null, fn ($floors) => $floors->whereIn('gedung_id', ResidenceBuildingAccess::ids($user)));
@@ -297,10 +309,11 @@ class ResidenceWorkflowController extends Controller
                 if (! RoomEligibility::allowsType($room->lantai->gedung, $room->tipe_kamar, $room->kapasitas)) {
                     return false;
                 }
+                $rate = null;
                 if ($registration) {
                     try {
                         $policyService->validateRoom($registration->policy, $room, $registration->studentProfile);
-                        $policyService->rate($registration, $room);
+                        $rate = $policyService->rate($registration, $room);
                     } catch (ValidationException) {
                         return false;
                     }
@@ -311,7 +324,22 @@ class ResidenceWorkflowController extends Controller
                 if ($availablePlaces <= 0) {
                     return false;
                 }
+                $isExclusiveRegistration = $registration !== null && (
+                    in_array($registration->billing_basis, ['room', 'group'], true)
+                    || in_array($registration->stay_kind, ['non_student', 'summer_course'], true)
+                );
+                if ($isExclusiveRegistration && ($occupied > 0 || $held > 0)) {
+                    return false;
+                }
                 $room->setAttribute('available_places', $availablePlaces);
+                $room->setAttribute('room_gender', RoomEligibility::roomGender($room->lantai->gedung, $room->tipe_kamar));
+                if ($registration !== null && $rate !== null) {
+                    $quantity = (float) ($registration->tagihan?->items?->sum('kuantitas') ?: 1);
+                    $gross = round((float) ($rate['amount'] ?? 0) * max(1.0, $quantity), 2);
+                    $sponsorTotal = (float) ($registration->tagihan?->sponsor_total ?? 0);
+                    $room->setAttribute('estimated_total', max(0.0, round($gross - $sponsorTotal, 2)));
+                    $room->setAttribute('estimated_unit_rate', (float) ($rate['amount'] ?? 0));
+                }
 
                 return true;
             })
@@ -534,21 +562,22 @@ class ResidenceWorkflowController extends Controller
             if ($settings['open'] && $settings['building_ids'] === []) {
                 throw ValidationException::withMessages(['settings.building_ids' => 'Belum ada gedung dengan konfigurasi siap untuk kategori ini. Lengkapi Gedung & Kamar.']);
             }
-            $activePeriod = Periode::where('status', 'aktif')->first();
+            $academicService = app(AcademicPeriodService::class);
+            $activePeriod = $academicService->registrationTargetPeriod();
             if ($settings['open'] && ! $effectiveAlwaysOpen && $activePeriod !== null && $activePeriod->tanggal_selesai !== null && $activePeriod->tanggal_selesai->lt(today())) {
                 throw ValidationException::withMessages([
-                    'settings.open' => 'Periode aktif ("'.$activePeriod->nama_periode.'") sudah melewati batas tanggal berakhir ('.$activePeriod->tanggal_selesai->format('d/m/Y').'). Buat atau aktifkan periode baru di Data Master terlebih dahulu.',
+                    'settings.open' => 'Periode aktif ("'.$activePeriod->nama_periode.'") sudah melewati batas tanggal berakhir ('.$activePeriod->tanggal_selesai->format('d/m/Y').'). Aktifkan Pendaftaran Tahun Ajaran Baru terlebih dahulu.',
                 ]);
             }
             if ($settings['open'] && $activePeriod === null) {
-                $year = (int) now()->format('Y');
+                $spec = $academicService->specForStartYear($academicService->academicYearStartYear());
                 $period = Periode::firstOrCreate(
-                    ['nama_periode' => $year.'/'.($year + 1)],
+                    ['nama_periode' => $spec['nama_periode']],
                     [
                         'status' => 'aktif',
-                        'angkatan_maba' => $year,
-                        'tanggal_mulai' => today()->toDateString(),
-                        'tanggal_selesai' => today()->addYear()->toDateString(),
+                        'angkatan_maba' => $spec['angkatan_maba'],
+                        'tanggal_mulai' => $spec['tanggal_mulai'],
+                        'tanggal_selesai' => $spec['tanggal_selesai'],
                     ],
                 );
                 if ($period->status !== 'aktif') {
@@ -571,6 +600,27 @@ class ResidenceWorkflowController extends Controller
         });
 
         return back()->with('toast', ['type' => 'success', 'message' => $request->validated('settings.open') ? 'Pendaftaran kategori dibuka.' : 'Pendaftaran kategori ditutup.']);
+    }
+
+    public function activateUpcomingPeriod(Request $request): RedirectResponse
+    {
+        abort_unless(ResidenceWorkflowAccess::manager($request->user()), 403);
+
+        $result = app(AcademicPeriodService::class)->activateUpcomingRegistration($request->user());
+        /** @var Periode $period */
+        $period = $result['period'];
+        $notifiedCount = (int) $result['notified_count'];
+        $emailedCount = (int) $result['emailed_count'];
+        $alreadyOpen = (bool) $result['already_open'];
+
+        $message = $alreadyOpen
+            ? "Pendaftaran Tahun Ajaran Baru {$period->nama_periode} sudah aktif sebelumnya."
+            : "Pendaftaran Tahun Ajaran Baru {$period->nama_periode} (1 Juli – 30 Juni) berhasil diaktifkan. Pemberitahuan dikirim ke {$notifiedCount} Mahasiswa Binaan ({$emailedCount} email terkirim).";
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'message' => $message,
+        ]);
     }
 
     public function attachPolicyBuilding(Request $request): RedirectResponse

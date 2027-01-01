@@ -19,7 +19,7 @@ class PublicResidenceCatalog
         return array_values(Gedung::with(['lantai.kamar.lantai.gedung', 'lantai.kamar.penempatanKamar' => fn ($q) => $q->where('status', 'aktif')->with('registration')])->orderBy('kode_gedung')->get()->map(function (Gedung $building) use ($policies, $holds, $rates): array {
             $rooms = $building->lantai->flatMap->kamar;
             $available = function (Kamar $room) use ($holds): int {
-                if ($room->status === 'maintenance' || ! $room->lantai->booking_open || ! RoomEligibility::allowsType($room->lantai->gedung, $room->tipe_kamar, $room->kapasitas)) {
+                if ($room->isUnavailable() || ! $room->lantai->booking_open || ! RoomEligibility::allowsType($room->lantai->gedung, $room->tipe_kamar, $room->kapasitas)) {
                     return 0;
                 }
                 $reserved = $holds->get($room->id);

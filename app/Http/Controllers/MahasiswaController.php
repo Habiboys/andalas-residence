@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Dev\ResetResidentAccounts;
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Registration\CreateTemporaryStay;
 use App\Models\Gedung;
 use App\Models\MahasiswaProfil;
-use App\Models\Tagihan;
 use App\Services\AuditLogService;
 use App\Services\ResidenceBuildingAccess;
 use App\Services\StudentCohort;
@@ -53,20 +53,38 @@ class MahasiswaController extends Controller
     {
         $this->authorizePermission($request, 'mahasiswa.update');
 
+        if ($request->user()->hasRole('fasilitator') && ! $request->user()->hasRole('superadmin')) {
+            $buildingIds = ResidenceBuildingAccess::ids($request->user());
+            $inAssignedBuilding = $buildingIds !== [] && (
+                $mahasiswa->penempatanKamar()
+                    ->where('status', 'aktif')
+                    ->whereHas('kamar.lantai', fn ($floors) => $floors->whereIn('gedung_id', $buildingIds))
+                    ->exists()
+                || $mahasiswa->residenceRegistrations()
+                    ->whereNotIn('status', ['draft', 'rejected', 'cancelled'])
+                    ->whereNull('ended_at')
+                    ->whereNull('keys_returned_at')
+                    ->whereHas('reservedRoom.lantai', fn ($floors) => $floors->whereIn('gedung_id', $buildingIds))
+                    ->exists()
+            );
+
+            abort_unless($inAssignedBuilding, 403, 'Anda hanya dapat mengubah data penghuni pada gedung penugasan Anda.');
+        }
+
         $targetCategory = $request->input('client_profile_category', $mahasiswa->user->client_profile_category?->value);
         $isNonStudent = in_array($targetCategory, ['non_student', 'asn'], true);
-        $academicChanged = $request->hasAny(['prodi_id', 'faculty_id', 'departemen_id']);
+        $academicChanged = $request->filled('prodi_id') || $request->filled('faculty_id') || $request->filled('departemen_id');
 
         $validated = $request->validate([
-            'nim_nip' => 'sometimes|string|max:50|unique:users,nim_nip,'.$mahasiswa->user_id,
+            'nim_nip' => 'sometimes|nullable|string|max:50|unique:users,nim_nip,'.$mahasiswa->user_id,
             'nama' => 'sometimes|string|max:150',
             'email' => 'sometimes|email|unique:users,email,'.$mahasiswa->user_id,
             'password' => 'nullable|string|min:8',
             'no_hp' => 'nullable|string|max:20',
             'no_hp_orang_tua' => 'nullable|string|max:20',
-            'faculty_id' => [Rule::excludeIf($isNonStudent), Rule::requiredIf($academicChanged && ! $isNonStudent), 'uuid', 'exists:faculty,id'],
-            'departemen_id' => [Rule::excludeIf($isNonStudent), Rule::requiredIf($academicChanged && ! $isNonStudent), 'uuid', Rule::exists('departemen', 'id')->where('faculty_id', $request->input('faculty_id'))],
-            'prodi_id' => [Rule::excludeIf($isNonStudent), Rule::requiredIf($academicChanged && ! $isNonStudent), 'uuid', Rule::exists('prodi', 'id')->where('departemen_id', $request->input('departemen_id'))],
+            'faculty_id' => [Rule::excludeIf($isNonStudent), Rule::requiredIf($academicChanged && ! $isNonStudent), 'nullable', 'uuid', 'exists:faculty,id'],
+            'departemen_id' => [Rule::excludeIf($isNonStudent), Rule::requiredIf($academicChanged && ! $isNonStudent), 'nullable', 'uuid', Rule::exists('departemen', 'id')->where('faculty_id', $request->input('faculty_id'))],
+            'prodi_id' => [Rule::excludeIf($isNonStudent), Rule::requiredIf($academicChanged && ! $isNonStudent), 'nullable', 'uuid', Rule::exists('prodi', 'id')->where('departemen_id', $request->input('departemen_id'))],
             'periode_id' => 'prohibited',
             'client_profile_category' => ['sometimes', Rule::in(['student', 'local_kipk', 'local_non_kipk', 'international_student', 'international_free_facility', 'non_student', 'asn'])],
             'gender' => 'sometimes|in:laki_laki,perempuan',
@@ -76,11 +94,20 @@ class MahasiswaController extends Controller
         ]);
 
         $category = $validated['client_profile_category'] ?? $mahasiswa->user->client_profile_category?->value;
-        $validated['angkatan'] = in_array($category, ['non_student', 'asn'], true)
-            ? null
-            : StudentCohort::fromNim($validated['nim_nip'] ?? $mahasiswa->user->nim_nip);
+        $effectiveNim = trim((string) ($validated['nim_nip'] ?? $mahasiswa->user->nim_nip ?? ''));
+        if (in_array($category, ['non_student', 'asn'], true)) {
+            $validated['angkatan'] = null;
+        } elseif ($effectiveNim !== '' && preg_match('/^\d{4,50}$/D', $effectiveNim) === 1) {
+            $validated['angkatan'] = StudentCohort::fromNim($effectiveNim);
+        } elseif (array_key_exists('nim_nip', $validated) && filled($validated['nim_nip']) && ! $mahasiswa->is_external_campus && ! $mahasiswa->is_international) {
+            $validated['angkatan'] = StudentCohort::fromNim($effectiveNim);
+        } else {
+            $validated['angkatan'] = $mahasiswa->angkatan;
+        }
         if ($isNonStudent) {
             $validated['prodi_id'] = null;
+        } elseif (! $academicChanged) {
+            unset($validated['prodi_id']);
         }
 
         DB::transaction(function () use ($validated, $mahasiswa, $isNonStudent) {
@@ -119,20 +146,26 @@ class MahasiswaController extends Controller
     {
         $this->authorizePermission($request, 'mahasiswa.delete');
 
-        if ($mahasiswa->penempatanKamar()->exists() || $mahasiswa->residenceRegistrations()->exists()
-            || $mahasiswa->pembayaran()->exists() || Tagihan::where('mahasiswa_id', $mahasiswa->id)->exists()) {
-            throw ValidationException::withMessages(['mahasiswa' => 'Akun yang memiliki riwayat hunian atau tagihan tidak dapat dihapus.']);
-        }
+        $mahasiswa->loadMissing('user');
+        $residentName = $mahasiswa->user?->nama ?? 'Penghuni';
+        $before = [
+            'mahasiswa_id' => $mahasiswa->id,
+            'user_id' => $mahasiswa->user_id,
+            'nama' => $residentName,
+            'nim_nip' => $mahasiswa->user?->nim_nip,
+            'email' => $mahasiswa->user?->email,
+        ];
 
-        DB::transaction(function () use ($mahasiswa) {
-            $user = $mahasiswa->user;
-            $mahasiswa->delete();
-            $user?->delete();
-        });
+        $result = app(ResetResidentAccounts::class)->deleteSingleResident($mahasiswa);
+
+        AuditLogService::log($request->user(), 'delete_mahasiswa', $mahasiswa, $before, [
+            'deleted_counts' => $result['deleted_counts'],
+            'rooms_recalculated' => $result['rooms_recalculated'],
+        ], $request);
 
         return redirect()->back()->with('toast', [
             'type' => 'success',
-            'message' => 'Data penghuni dihapus.',
+            'message' => "Data penghuni {$residentName} berhasil dihapus.",
         ]);
     }
 

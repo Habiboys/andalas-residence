@@ -87,3 +87,39 @@ it('keeps Pemetaan Kamar heading for admin roles', () => {
     expect(html).toContain('Pemetaan Kamar');
     expect(html).toContain('Semua Lantai');
 });
+
+it('shows separate current and upcoming academic year room map tabs when early registration is active', () => {
+    const html = renderToStaticMarkup(
+        <PemetaanKamar
+            role="superadmin"
+            can_update_room_status
+            gedung={sampleBuilding}
+            upcoming_gedung={sampleBuilding}
+            period_maps={{
+                current: { id: 'p-cur', nama_periode: '2026/2027' },
+                upcoming: { id: 'p-new', nama_periode: '2027/2028' },
+            }}
+        />,
+    );
+
+    expect(html).toContain('Pemetaan Kamar Tahun Ajaran Sekarang (2026/2027)');
+    expect(html).toContain('Pemetaan Kamar Tahun Ajaran Baru (2027/2028)');
+});
+
+it('hides the upcoming academic year switcher once promoted into the single current period', () => {
+    const html = renderToStaticMarkup(
+        <PemetaanKamar
+            role="fasilitator"
+            can_update_room_status
+            gedung={sampleBuilding}
+            upcoming_gedung={null}
+            period_maps={{
+                current: { id: 'p-new', nama_periode: '2027/2028' },
+                upcoming: null,
+            }}
+        />,
+    );
+
+    expect(html).toContain('Monitoring Kamar');
+    expect(html).not.toContain('Pemetaan Kamar Tahun Ajaran Baru');
+});

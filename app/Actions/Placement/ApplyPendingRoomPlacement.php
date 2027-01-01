@@ -92,7 +92,7 @@ class ApplyPendingRoomPlacement
                 ->lockForUpdate()
                 ->find($pending->kamar_id);
 
-            if ($room === null || $room->status === 'maintenance') {
+            if ($room === null || $room->isUnavailable()) {
                 return null;
             }
 
@@ -141,7 +141,7 @@ class ApplyPendingRoomPlacement
                 'occurred_at' => now(),
             ]);
 
-            if ($room->status !== 'maintenance') {
+            if (! $room->isUnavailable()) {
                 $occupied = $activeOccupants + 1 + app(RoomReservations::class)->count($room);
                 $room->update([
                     'status' => match (true) {

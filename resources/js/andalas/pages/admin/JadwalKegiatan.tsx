@@ -103,6 +103,7 @@ type Props = {
     role?: string;
     activity_session_id?: string | null;
     can_manage?: boolean;
+    initial_tab?: string | null;
     initial_recap?: BuildingRecapPayload | null;
 };
 
@@ -197,9 +198,10 @@ export default function AdminJadwalKegiatan({
     role,
     activity_session_id,
     can_manage = false,
+    initial_tab = null,
     initial_recap = null,
 }: Props) {
-    const [viewTab, setViewTab] = useState(0);
+    const [viewTab, setViewTab] = useState(initial_tab === 'rekap' ? 1 : 0);
     const [gpsError, setGpsError] = useState('');
     const [sessionId, setSessionId] = useState<string | null>(null);
     const [preview, setPreview] = useState<Preview | null>(null);

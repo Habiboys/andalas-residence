@@ -481,43 +481,46 @@ class ResidenceWorkflow
             'ready_at' => $ready ? ($r->ready_at ?? now()) : null,
             'allocation_status' => $allocationStatus,
         ];
+        $isUpcomingRegistration = $r->periode?->isUpcomingOpen() ?? false;
         if ($ready && $r->stay_kind === 'regular' && $r->residence_policy_id !== null) {
             $updates['checkin_classification'] = $r->checkin_classification
-                ?? (app(ResidenceLifecycle::class)->isBinaan($r->studentProfile) ? 'binaan' : 'hunian');
+                ?? (app(ResidenceLifecycle::class)->isBinaanForPeriod($r->studentProfile, $r->periode) ? 'binaan' : 'hunian');
             if ($r->studentProfile->status_huni !== 'aktif') {
                 $r->studentProfile->update([
                     'status_huni' => 'aktif',
-                    'tanggal_masuk' => $r->studentProfile->tanggal_masuk ?? today(),
+                    'tanggal_masuk' => $r->studentProfile->tanggal_masuk ?? ($r->starts_at ?? today()),
                 ]);
             }
 
-            // Seamless Binaan -> Mahasiswa Hunian continuation when keeping the exact same room in a new academic period
-            $existingSameRoomPlacement = $r->studentProfile->penempatanKamar()
-                ->where('status', 'aktif')
-                ->where('kamar_id', $r->reserved_room_id)
-                ->where('periode_id', '!=', $r->periode_id)
-                ->first();
-            if ($existingSameRoomPlacement !== null) {
-                $existingSameRoomPlacement->update([
-                    'periode_id' => $r->periode_id,
-                    'tanggal_mulai' => $r->starts_at ?? today(),
-                    'tanggal_selesai' => $r->ends_at,
-                ]);
-                $r->studentProfile->update(['periode_id' => $r->periode_id]);
-                $r->studentProfile->residenceHistories()->create([
-                    'event' => 'reentered',
-                    'occurred_at' => now(),
-                ]);
-                $updates = [
-                    ...$updates,
-                    'checkin_classification' => 'hunian',
-                    'penempatan_kamar_id' => $existingSameRoomPlacement->id,
-                    'completed_at' => now(),
-                    'checked_in_at' => now(),
-                    'status' => 'accepted',
-                    'reservation_expires_at' => null,
-                    'allocation_status' => 'occupied',
-                ];
+            // Seamless Binaan -> Mahasiswa Hunian continuation when keeping the exact same room once the new academic period is active
+            if (! $isUpcomingRegistration) {
+                $existingSameRoomPlacement = $r->studentProfile->penempatanKamar()
+                    ->where('status', 'aktif')
+                    ->where('kamar_id', $r->reserved_room_id)
+                    ->where('periode_id', '!=', $r->periode_id)
+                    ->first();
+                if ($existingSameRoomPlacement !== null) {
+                    $existingSameRoomPlacement->update([
+                        'periode_id' => $r->periode_id,
+                        'tanggal_mulai' => $r->starts_at ?? today(),
+                        'tanggal_selesai' => $r->ends_at,
+                    ]);
+                    $r->studentProfile->update(['periode_id' => $r->periode_id]);
+                    $r->studentProfile->residenceHistories()->create([
+                        'event' => 'reentered',
+                        'occurred_at' => now(),
+                    ]);
+                    $updates = [
+                        ...$updates,
+                        'checkin_classification' => 'hunian',
+                        'penempatan_kamar_id' => $existingSameRoomPlacement->id,
+                        'completed_at' => now(),
+                        'checked_in_at' => now(),
+                        'status' => 'accepted',
+                        'reservation_expires_at' => null,
+                        'allocation_status' => 'occupied',
+                    ];
+                }
             }
         } elseif (! $ready
             && ! $hasSubmittedProof
@@ -526,7 +529,8 @@ class ResidenceWorkflow
             && $r->funding === 'personal'
             && $r->stay_kind === 'regular'
             && $r->residence_policy_id !== null
-            && $r->studentProfile->status_huni === 'aktif') {
+            && $r->studentProfile->status_huni === 'aktif'
+            && ! $r->studentProfile->penempatanKamar()->where('status', 'aktif')->exists()) {
             // Suspend active resident status back to calon when unverified proof is rejected
             $r->studentProfile->update([
                 'status_huni' => 'calon',

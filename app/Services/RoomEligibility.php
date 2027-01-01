@@ -229,9 +229,9 @@ class RoomEligibility
 
     public static function validate(Kamar $room, User $user, string $field = 'kamar_id', ?string $registrationId = null): void
     {
-        $registration = $registrationId ? ResidenceRegistration::find($registrationId) : null;
+        $registration = $registrationId ? ResidenceRegistration::with('periode')->find($registrationId) : null;
         if ($registration?->workflow_version === 2) {
-            app(ResidencePolicyService::class)->validateRoom($registration->policy, $room, $registration->studentProfile);
+            app(ResidencePolicyService::class)->validateRoom($registration->policy, $room, $registration->studentProfile, $registration->periode);
         } elseif (! $room->lantai?->gedung || ! self::allows($room->lantai->gedung, $user)) {
             throw ValidationException::withMessages([$field => 'Gedung tidak menerima kategori atau jenis kelamin penghuni Anda.']);
         }
@@ -244,15 +244,22 @@ class RoomEligibility
             throw ValidationException::withMessages([$field => 'Tipe atau kapasitas kamar tidak sesuai master tipe gedung.']);
         }
 
+        $targetPeriod = $registration?->periode;
         $ownStudentId = $registration !== null ? $registration->student_profile_id : $user->mahasiswaProfil?->id;
-        $otherOccupants = $room->penempatanKamar()
-            ->where('status', 'aktif')
-            ->when(
-                $registration !== null && $ownStudentId !== null,
-                fn ($q) => $q->where('mahasiswa_id', '!=', $ownStudentId)
-            )
-            ->count();
-        if ($room->status === 'maintenance' || $otherOccupants + app(RoomReservations::class)->count($room, $registrationId) >= $room->kapasitas) {
+        $reservations = app(RoomReservations::class);
+        $otherOccupants = $reservations->occupiedCountForPeriod(
+            $room,
+            $targetPeriod,
+            ($registration !== null && $ownStudentId !== null) ? $ownStudentId : null,
+        );
+        $heldCount = $reservations->count(
+            $room,
+            $registrationId,
+            null,
+            null,
+            $targetPeriod?->isUpcomingOpen() ? $targetPeriod->id : null,
+        );
+        if ($room->isUnavailable() || $otherOccupants + $heldCount >= $room->kapasitas) {
             throw ValidationException::withMessages([$field => 'Kamar tidak tersedia atau sudah penuh. Pilih kamar lain.']);
         }
         if ($registration?->workflow_version !== 2) {

@@ -213,3 +213,26 @@ it('tailors sidebar menus and labels for ASN residents and ASN building facilita
     expect(asnFasHtml).not.toContain('Monitoring Perizinan');
     expect(asnFasHtml).not.toContain('Sewa Umum &amp; Summer Course');
 });
+
+it('grants Gedung & Kamar, Pemetaan Kamar, Aset & Fasilitas, and Landing Page to admin_layanan while removing Review Pendaftaran', () => {
+    const html = renderToStaticMarkup(
+        <Sidebar
+            role="admin_layanan"
+            currentPage="pemetaan-kamar"
+            setPage={() => {}}
+        />,
+    );
+
+    expect(html).toContain('Submenu Gedung &amp; Kamar');
+    expect(html).toContain('Kelola Gedung');
+    expect(html).toContain('Kelola Kamar');
+    expect(html).toContain('Harga Gedung');
+    expect(html).toMatch(/aria-current="page"[^>]*>[\s\S]*?Pemetaan Kamar/);
+    expect(html).toContain('Aset &amp; Fasilitas');
+    expect(html).toContain('Stok Keseluruhan');
+    expect(html).toContain('Kelola Aset');
+    expect(html).toContain('Submenu Landing Page');
+    expect(html).toContain('Beranda &amp; Hero');
+    expect(html).toContain('Pustaka Media');
+    expect(html).not.toContain('Review Pendaftaran');
+});

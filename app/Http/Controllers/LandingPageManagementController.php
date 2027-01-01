@@ -50,7 +50,11 @@ class LandingPageManagementController extends Controller
 
         return Inertia::render('admin/landing-manage', [
             'initialUser' => app(RolePageController::class)->userPayload($request),
-            'role' => $request->user()->hasRole('superadmin') ? 'superadmin' : 'staff_admin',
+            'role' => match (true) {
+                $request->user()->hasRole('superadmin') => 'superadmin',
+                $request->user()->hasRole('admin_layanan') => 'admin_layanan',
+                default => 'staff_admin',
+            },
             'page' => 'landing-page/'.$section,
             'section' => $section,
             'record' => $record,

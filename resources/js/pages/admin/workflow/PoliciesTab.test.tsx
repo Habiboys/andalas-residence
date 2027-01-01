@@ -22,6 +22,9 @@ vi.mock('@inertiajs/react', () => ({
 vi.mock('@/actions/App/Http/Controllers/ResidenceWorkflowController', () => ({
     policy: { url: () => '/residence-process/policies' },
     attachPolicyBuilding: { url: () => '/residence-process/policies/buildings' },
+    activateUpcomingPeriod: {
+        url: () => '/residence-process/periods/activate-upcoming',
+    },
 }));
 
 it('shows Kedaluwarsa instead of Dibuka when an open policy deadline is in the past and shows Dibuka for future WIB deadline', () => {
@@ -262,4 +265,55 @@ it('renders Step 4 Grup Pendaftaran with WhatsApp group URL input and Step 5 sum
     expect(step5Html).toContain('Tahap 5 — Ringkasan');
     expect(step5Html).toContain('Grup WhatsApp Pendaftaran');
     expect(step5Html).toContain('https://chat.whatsapp.com/ABC123DEF');
+});
+
+it('renders Aktifkan Pendaftaran Tahun Ajaran Baru button and switches to active badge once opened', () => {
+    const baseProps = {
+        buildings: [],
+        policyCatalog: {
+            local_non_kipk: [],
+            local_kipk: [],
+            international: [],
+            summer_course: [],
+            non_student: [],
+            asn: [],
+        },
+        policies: [],
+        masterHousingUrl: null,
+        activePeriod: {
+            id: 'p-2026',
+            nama_periode: '2026/2027',
+            angkatan_maba: 2026,
+            tanggal_mulai: '2026-07-01',
+            tanggal_selesai: '2027-06-30',
+        },
+        nextAcademicYearPreview: {
+            nama_periode: '2027/2028',
+            angkatan_maba: 2027,
+            tanggal_mulai: '2027-07-01',
+            tanggal_selesai: '2028-06-30',
+        },
+        activeBinaanCount: 42,
+    };
+
+    const beforeHtml = renderToStaticMarkup(
+        <PoliciesTab {...baseProps} upcomingPeriod={null} />,
+    );
+    expect(beforeHtml).toContain('Aktifkan Pendaftaran Tahun Ajaran Baru');
+
+    const afterHtml = renderToStaticMarkup(
+        <PoliciesTab
+            {...baseProps}
+            upcomingPeriod={{
+                id: 'p-2027',
+                nama_periode: '2027/2028',
+                angkatan_maba: 2027,
+                tanggal_mulai: '2027-07-01',
+                tanggal_selesai: '2028-06-30',
+                registration_opened_at: '2027-04-15T08:00:00Z',
+            }}
+        />,
+    );
+    expect(afterHtml).toContain('TA Baru 2027/2028 Aktif');
+    expect(afterHtml).not.toContain('Aktifkan Pendaftaran Tahun Ajaran Baru');
 });

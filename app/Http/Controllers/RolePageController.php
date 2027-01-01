@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Checkout\EndTemporaryStays;
 use App\Actions\Placement\ApplyPendingRoomPlacement;
 use App\Actions\Registration\CreateTemporaryStay;
 use App\Enums\ClientProfileCategory;
@@ -10,7 +11,6 @@ use App\Enums\ResidenceRegistrationStatus;
 use App\Jobs\SendDamageReportNotification;
 use App\Models\ActivityAttendance;
 use App\Models\Aset;
-use App\Models\AttendanceSession;
 use App\Models\AuditLog;
 use App\Models\CheckoutRequest;
 use App\Models\City;
@@ -53,10 +53,12 @@ use App\Models\Tagihan;
 use App\Models\TransaksiKeuangan;
 use App\Models\User;
 use App\Models\VirtualAccount;
+use App\Services\AcademicPeriodService;
 use App\Services\AttendanceEligibility;
 use App\Services\AttendanceStatusResolver;
 use App\Services\DamageReportAccess;
 use App\Services\ExecutiveDashboardMetrics;
+use App\Services\FacilitatorDashboardMetrics;
 use App\Services\MasterDataService;
 use App\Services\MonthlyAttendanceRecapService;
 use App\Services\MonthlyLeaveAllowance;
@@ -84,6 +86,8 @@ class RolePageController extends Controller
 {
     public function show(Request $request): Response
     {
+        app(AcademicPeriodService::class)->promoteUpcomingIfStarted();
+
         $component = (string) $request->route()->defaults['component'];
         $role = (string) $request->route()->defaults['role'];
         if (in_array($role, ['admin', 'staff_admin'], true) && $request->user()?->hasRole('superadmin')) {
@@ -197,7 +201,7 @@ class RolePageController extends Controller
                 'pembayaran' => $this->payments($request),
                 ...($request->user()->hasAnyRole(['superadmin', 'staff_admin', 'admin_layanan', 'pimpinan']) ? [
                     'executive_dashboard' => app(ExecutiveDashboardMetrics::class)->build($request->user()),
-                    'gedung' => $this->gedungTree($request->user()),
+                    ...$this->periodMapPayload($request->user()),
                     'can_update_room_status' => $request->user()->can('gedung.manage') || $request->user()->can('room-availability.manage'),
                 ] : []),
                 ...($request->user()->hasRole('pimpinan') ? [
@@ -235,7 +239,7 @@ class RolePageController extends Controller
                     ->where('status', 'aktif')
                     ->latest('tanggal_mulai')
                     ->first();
-                $activeMabaYear = Periode::where('status', 'aktif')->value('angkatan_maba');
+                $activeMabaYear = app(AcademicPeriodService::class)->registrationTargetPeriod()?->angkatan_maba;
 
                 return [
                     'profile' => $profile?->only([
@@ -603,6 +607,9 @@ class RolePageController extends Controller
                     'prodi' => Prodi::orderBy('name')->get(['id', 'name', 'jenjang', 'departemen_id']),
                     'periode' => MasterDataService::periodeList(),
                     'can_manage' => ! $isFacilitator && ($user->can('mahasiswa.create') || $user->can('mahasiswa.update')),
+                    'can_create' => ! $isFacilitator && $user->can('mahasiswa.create'),
+                    'can_edit' => $user->can('mahasiswa.update'),
+                    'can_delete' => ! $isFacilitator && $user->can('mahasiswa.delete'),
                     'can_adjust_scheme' => $canAdjustScheme,
                     'scoped_building_only' => $isFacilitator,
                     'is_asn_building' => $isFacilitator && $gedungList->isNotEmpty() && $gedungList->every(fn (Gedung $g): bool => $g->isAsnBuilding()),
@@ -732,7 +739,7 @@ class RolePageController extends Controller
                     : null,
             ],
             'monitoring-kamar' => [
-                'gedung' => $this->gedungTree($request->user()),
+                ...$this->periodMapPayload($request->user()),
                 'can_update_room_status' => $request->user()->can('gedung.manage') || $request->user()->can('room-availability.manage') || $request->user()->hasRole('fasilitator'),
             ],
             'penempatan-kamar' => [
@@ -766,7 +773,7 @@ class RolePageController extends Controller
                     ->get(),
             ],
             'pemetaan-kamar' => [
-                'gedung' => $this->gedungTree($request->user()),
+                ...$this->periodMapPayload($request->user()),
                 'can_update_room_status' => $request->user()->can('gedung.manage') || $request->user()->can('room-availability.manage') || $request->user()->hasRole('fasilitator'),
             ],
             'kelola-bangunan' => ['gedung' => $this->buildingManagementTree()],
@@ -1073,6 +1080,7 @@ class RolePageController extends Controller
             'gedung' => $buildings->map(fn (Gedung $g): array => ['id' => $g->id, 'kode_gedung' => $g->kode_gedung, 'nama_gedung' => $g->nama_gedung])->values(),
             'activity_session_id' => $request->session()->get('activity_session_id'),
             'can_manage' => $request->user()->can('kegiatan.manage'),
+            'initial_tab' => is_string($request->query('tab')) ? $request->query('tab') : null,
             'initial_recap' => $selectedBuilding !== null
                 ? app(MonthlyAttendanceRecapService::class)->buildingRecap($selectedBuilding, $month)
                 : null,
@@ -1109,94 +1117,7 @@ class RolePageController extends Controller
     /** @return array<string, mixed> */
     private function facilitatorDashboardSummary(Request $request): array
     {
-        $ids = ResidenceBuildingAccess::ids($request->user());
-        if ($ids === []) {
-            return [
-                'binaan_aktif' => 0,
-                'kamar_rusak' => 0,
-                'sesi_hari_ini' => 0,
-                'sesi_aktif' => null,
-                'izin_berjalan' => 0,
-                'izin_menunggu' => 0,
-                'checkout_menunggu' => 0,
-                'kerusakan_terbuka' => 0,
-                'recent_sessions' => [],
-            ];
-        }
-
-        $eligibility = app(AttendanceEligibility::class);
-        $now = now();
-        $activePlacements = PenempatanKamar::with('mahasiswa.user')
-            ->where('status', 'aktif')
-            ->whereHas('kamar.lantai', fn ($floors) => $floors->whereIn('gedung_id', $ids))
-            ->get();
-        $binaanAktif = $activePlacements->filter(
-            fn (PenempatanKamar $p): bool => $p->mahasiswa !== null && $eligibility->isEligible($p->mahasiswa, $now)
-        )->count();
-
-        $kamarRusak = Kamar::whereHas('lantai', fn ($floors) => $floors->whereIn('gedung_id', $ids))
-            ->whereIn('status', ['rusak', 'perbaikan'])
-            ->count();
-
-        $sessionsQuery = AttendanceSession::whereHas('kegiatan', fn ($k) => $k->whereIn('gedung_id', $ids));
-        $sesiHariIni = (clone $sessionsQuery)->whereDate('opens_at', today())->count();
-        $activeSession = (clone $sessionsQuery)
-            ->with('kegiatan:id,judul')
-            ->whereNull('closed_at')
-            ->where('expires_at', '>', $now)
-            ->latest('opens_at')
-            ->first();
-
-        $recentSessions = (clone $sessionsQuery)
-            ->with(['kegiatan:id,judul,lokasi'])
-            ->withCount([
-                'participants',
-                'attendances as present_count' => fn ($q) => $q->where('is_present', true),
-            ])
-            ->latest('opens_at')
-            ->limit(4)
-            ->get()
-            ->map(fn (AttendanceSession $s): array => [
-                'id' => $s->id,
-                'judul' => $s->kegiatan?->judul ?? 'Kegiatan',
-                'lokasi' => $s->kegiatan?->lokasi,
-                'opens_at' => $s->opens_at->toIso8601String(),
-                'expires_at' => $s->expires_at->toIso8601String(),
-                'active' => $s->closed_at === null && $now->lt($s->expires_at),
-                'present_count' => (int) $s->present_count,
-                'participants_count' => (int) $s->participants_count,
-            ])
-            ->values()
-            ->all();
-
-        $izinBerjalan = PengajuanIzinPulang::whereIn('gedung_id', $ids)
-            ->whereIn('status', ['sedang_izin', 'sudah_sampai'])
-            ->count();
-        $izinMenunggu = PengajuanIzinPulang::whereIn('gedung_id', $ids)
-            ->where('status', 'diajukan')
-            ->count();
-        $checkoutMenunggu = CheckoutRequest::whereNotIn('status', ['selesai', 'ditolak'])
-            ->whereHas('placement.kamar.lantai', fn ($floors) => $floors->whereIn('gedung_id', $ids))
-            ->count();
-        $kerusakanTerbuka = DamageReportAccess::query($request->user())
-            ->whereNotIn('status', ['selesai', 'dibatalkan', 'ditolak'])
-            ->count();
-
-        return [
-            'binaan_aktif' => $binaanAktif,
-            'kamar_rusak' => $kamarRusak,
-            'sesi_hari_ini' => $sesiHariIni,
-            'sesi_aktif' => $activeSession ? [
-                'id' => $activeSession->id,
-                'judul' => $activeSession->kegiatan?->judul ?? 'Kegiatan',
-                'expires_at' => $activeSession->expires_at->toIso8601String(),
-            ] : null,
-            'izin_berjalan' => $izinBerjalan,
-            'izin_menunggu' => $izinMenunggu,
-            'checkout_menunggu' => $checkoutMenunggu,
-            'kerusakan_terbuka' => $kerusakanTerbuka,
-            'recent_sessions' => $recentSessions,
-        ];
+        return app(FacilitatorDashboardMetrics::class)->build($request->user());
     }
 
     /** @return array<string, mixed> */
@@ -1388,6 +1309,8 @@ class RolePageController extends Controller
 
     private function gedungTree(?User $user = null): array
     {
+        app(EndTemporaryStays::class)->releaseExpiredIfDue();
+
         $detailed = $user === null || ! $user->hasRole('mahasiswa');
         $isFacilitator = $user !== null && $user->hasRole('fasilitator') && ! $user->hasRole('superadmin');
         $isGo = $user !== null && $user->hasRole('go') && ! $user->hasRole('superadmin');
@@ -1542,7 +1465,7 @@ class RolePageController extends Controller
                             'ends_at' => $roomTempHolds->first()->ends_at?->toDateString(),
                         ]
                         : null;
-                    if ($roomTempHolds->isNotEmpty() && ($room['status'] ?? '') !== 'maintenance') {
+                    if ($roomTempHolds->isNotEmpty() && ! in_array($room['status'] ?? '', Kamar::UNAVAILABLE_STATUSES, true)) {
                         $buildings[$bIndex]['lantai'][$fIndex]['kamar'][$rIndex]['status'] = 'penuh';
                     }
                 }
@@ -1550,6 +1473,242 @@ class RolePageController extends Controller
         }
 
         return $buildings;
+    }
+
+    /** @return array<string, mixed> */
+    private function periodMapPayload(?User $user): array
+    {
+        $academicService = app(AcademicPeriodService::class);
+        $currentPeriod = $academicService->currentActivePeriod();
+        $upcomingPeriod = $academicService->upcomingOpenPeriod();
+        $currentTree = $this->gedungTree($user);
+        $upcomingTree = $upcomingPeriod !== null
+            ? $this->gedungTreeForUpcomingPeriod($user, $upcomingPeriod, $currentPeriod)
+            : null;
+
+        $formatPeriod = fn (?Periode $period): ?array => $period === null ? null : [
+            'id' => $period->id,
+            'nama_periode' => $period->nama_periode,
+            'angkatan_maba' => $period->angkatan_maba,
+            'tanggal_mulai' => $period->tanggal_mulai?->toDateString(),
+            'tanggal_selesai' => $period->tanggal_selesai?->toDateString(),
+        ];
+
+        return [
+            'gedung' => $currentTree,
+            'upcoming_gedung' => $upcomingTree,
+            'period_maps' => [
+                'current' => $formatPeriod($currentPeriod),
+                'upcoming' => $formatPeriod($upcomingPeriod),
+            ],
+        ];
+    }
+
+    private function gedungTreeForUpcomingPeriod(?User $user, Periode $upcomingPeriod, ?Periode $currentPeriod): array
+    {
+        $detailed = $user === null || ! $user->hasRole('mahasiswa');
+        $isFacilitator = $user !== null && $user->hasRole('fasilitator') && ! $user->hasRole('superadmin');
+        $isGo = $user !== null && $user->hasRole('go') && ! $user->hasRole('superadmin');
+        $isAssignedGo = $isGo && ResidenceBuildingAccess::ids($user) !== [];
+        $scoped = $isFacilitator || $isAssignedGo;
+        $ids = $scoped ? ResidenceBuildingAccess::ids($user) : [];
+
+        $academicService = app(AcademicPeriodService::class);
+        $reservations = app(RoomReservations::class);
+        $upcomingStart = $upcomingPeriod->tanggal_mulai;
+
+        $openDamageByRoom = LaporanKerusakan::query()
+            ->with([
+                'aset:id,nama_aset',
+                'pelapor:id,nama',
+                'teknisi:id,nama',
+                'items:id,laporan_kerusakan_id,description,location_label,completed_at',
+            ])
+            ->whereNotIn('status', ['selesai', 'ditolak', 'dibatalkan'])
+            ->whereNotNull('kamar_id')
+            ->latest('tanggal_lapor')
+            ->get()
+            ->groupBy('kamar_id');
+
+        $upcomingRegsByRoom = $reservations
+            ->held(null, null, $upcomingPeriod->id)
+            ->with([
+                'studentProfile.user',
+                'studentProfile.prodi',
+                'tagihan',
+                ...($detailed ? [
+                    'studentProfile.pembayaran' => fn ($query) => $query->latest('tanggal_bayar'),
+                ] : []),
+            ])
+            ->get()
+            ->groupBy('reserved_room_id');
+
+        $buildingModels = Gedung::when($scoped, fn ($query) => $query->whereIn('id', $ids))
+            ->when($isGo, fn ($query) => $query->requiresGoInspection())
+            ->orderBy('kode_gedung')
+            ->with([
+                'lantai.kamar.penempatanKamar' => fn ($query) => $query->where('status', 'aktif'),
+                'lantai.kamar.penempatanKamar.mahasiswa.user',
+                'lantai.kamar.penempatanKamar.mahasiswa.prodi',
+                'lantai.kamar.penempatanKamar.registration.tagihan',
+                'lantai.kamar.penempatanKamar.periode',
+                ...$detailed ? [
+                    'lantai.kamar.aset',
+                    'lantai.kamar.penempatanKamar.mahasiswa.pembayaran' => fn ($query) => $query->latest('tanggal_bayar'),
+                ] : [],
+            ])
+            ->get();
+
+        return $buildingModels->map(function (Gedung $building) use (
+            $academicService,
+            $currentPeriod,
+            $upcomingPeriod,
+            $upcomingStart,
+            $openDamageByRoom,
+            $upcomingRegsByRoom,
+            $detailed,
+        ): array {
+            $buildingRequiresGo = in_array(
+                strtoupper(trim((string) $building->kode_gedung)),
+                Gedung::GO_INSPECTION_CODES,
+                true,
+            );
+            $buildingArray = $building->toArray();
+
+            $buildingArray['lantai'] = $building->lantai->map(function ($floor) use (
+                $academicService,
+                $currentPeriod,
+                $upcomingPeriod,
+                $upcomingStart,
+                $openDamageByRoom,
+                $upcomingRegsByRoom,
+                $buildingRequiresGo,
+                $detailed,
+            ): array {
+                $floorArray = $floor->toArray();
+                $floorArray['kamar'] = $floor->kamar->map(function (Kamar $room) use (
+                    $academicService,
+                    $currentPeriod,
+                    $upcomingPeriod,
+                    $upcomingStart,
+                    $openDamageByRoom,
+                    $upcomingRegsByRoom,
+                    $buildingRequiresGo,
+                    $detailed,
+                ): array {
+                    $carryOverPlacements = $room->penempatanKamar->filter(function (PenempatanKamar $placement) use (
+                        $academicService,
+                        $currentPeriod,
+                        $upcomingPeriod,
+                        $upcomingStart,
+                    ): bool {
+                        if ($placement->periode_id === $upcomingPeriod->id) {
+                            return true;
+                        }
+                        $reg = $placement->registration;
+                        if ($reg !== null && in_array($reg->stay_kind, ['non_student', 'summer_course'], true)) {
+                            if ($reg->ends_at !== null && $upcomingStart !== null && $reg->ends_at->lte($upcomingStart)) {
+                                return false;
+                            }
+                        }
+
+                        return ! $academicService->isCurrentPeriodBinaanPlacement($placement, $currentPeriod);
+                    })->values();
+
+                    $placedStudentIds = $carryOverPlacements->pluck('mahasiswa_id')->filter()->all();
+                    $entries = $carryOverPlacements->map(fn (PenempatanKamar $p): array => $p->toArray())->all();
+
+                    $roomUpcomingRegs = $upcomingRegsByRoom->get($room->id, collect());
+                    foreach ($roomUpcomingRegs as $reg) {
+                        if (in_array($reg->student_profile_id, $placedStudentIds, true)) {
+                            continue;
+                        }
+                        $profile = $reg->studentProfile;
+                        $regUser = $profile?->user;
+                        $entries[] = [
+                            'id' => 'upcoming-reg-'.$reg->id,
+                            'status' => 'terdaftar_ta_baru',
+                            'tanggal_mulai' => $reg->starts_at?->toDateString() ?? $upcomingPeriod->tanggal_mulai?->toDateString(),
+                            'tanggal_selesai' => $reg->ends_at?->toDateString() ?? $upcomingPeriod->tanggal_selesai?->toDateString(),
+                            'registration' => [
+                                'id' => $reg->id,
+                                'status' => $reg->status,
+                                'allocation_status' => $reg->allocation_status,
+                                'tagihan' => $reg->tagihan?->toArray(),
+                            ],
+                            'mahasiswa' => [
+                                'id' => $profile?->id,
+                                'angkatan' => $profile?->angkatan,
+                                'unit_kerja' => $profile?->unit_kerja,
+                                'status_huni' => 'terdaftar_ta_baru',
+                                'tanggal_masuk' => $reg->starts_at?->toDateString() ?? $upcomingPeriod->tanggal_mulai?->toDateString(),
+                                'prodi' => $profile?->prodi?->toArray(),
+                                'pembayaran' => $detailed ? ($profile?->pembayaran?->toArray() ?? []) : [],
+                                'user' => $regUser !== null ? [
+                                    'id' => $regUser->id,
+                                    'nama' => $regUser->nama,
+                                    'nim_nip' => $regUser->nim_nip,
+                                    'email' => $regUser->email,
+                                    'no_hp' => $regUser->no_hp,
+                                    'gender' => $regUser->gender,
+                                    'client_profile_category' => $regUser->getRawOriginal('client_profile_category'),
+                                ] : null,
+                            ],
+                        ];
+                    }
+
+                    $hasExclusiveUpcoming = $roomUpcomingRegs->contains(fn (ResidenceRegistration $r): bool => in_array($r->billing_basis, ['room', 'group'], true)
+                        || in_array($r->stay_kind, ['non_student', 'summer_course'], true));
+
+                    $computedStatus = $room->isUnavailable()
+                        ? $room->status
+                        : ($hasExclusiveUpcoming || count($entries) >= (int) $room->kapasitas
+                            ? 'penuh'
+                            : (count($entries) === 0 ? 'kosong' : 'terisi_sebagian'));
+
+                    $roomDamages = $openDamageByRoom->get($room->id, collect());
+                    $roomArray = $room->toArray();
+                    $roomArray['status'] = $computedStatus;
+                    $roomArray['penempatan_kamar'] = $entries;
+                    $roomArray['okupansi'] = count($entries);
+                    $roomArray['requires_go_inspection'] = $buildingRequiresGo;
+                    $roomArray['pending_checkout_count'] = 0;
+                    $roomArray['needs_go_inspection'] = false;
+                    $roomArray['go_inspection_status'] = 'none';
+                    $roomArray['go_checkout_request_id'] = null;
+                    $roomArray['go_inspected_at'] = null;
+                    $roomArray['go_inspector_name'] = null;
+                    $roomArray['go_pending_occupants'] = [];
+                    $roomArray['temporary_stay_hold'] = null;
+                    $roomArray['open_damage_count'] = $roomDamages->count();
+                    $roomArray['open_damage_reports'] = $roomDamages
+                        ->map(fn (LaporanKerusakan $rep): array => [
+                            'id' => $rep->id,
+                            'nomor_tiket' => $rep->nomor_tiket,
+                            'status' => $rep->status instanceof \BackedEnum ? $rep->status->value : (string) $rep->status,
+                            'deskripsi' => $rep->deskripsi,
+                            'aset_nama' => $rep->aset?->nama_aset,
+                            'pelapor_nama' => $rep->pelapor?->nama,
+                            'teknisi_nama' => $rep->teknisi?->nama,
+                            'tanggal_lapor' => $rep->tanggal_lapor?->toIso8601String(),
+                            'items' => $rep->items->map(fn (DamageReportItem $item): array => [
+                                'id' => $item->id,
+                                'description' => $item->description,
+                                'location_label' => $item->location_label,
+                                'completed' => $item->completed_at !== null,
+                            ])->values()->all(),
+                        ])
+                        ->values()
+                        ->all();
+
+                    return $roomArray;
+                })->values()->all();
+
+                return $floorArray;
+            })->values()->all();
+
+            return $buildingArray;
+        })->values()->all();
     }
 
     private function leavePayload(Request $request): array
@@ -1702,6 +1861,7 @@ class RolePageController extends Controller
     private function registrationPayload(Request $request): array
     {
         $student = $request->user()->mahasiswaProfil;
+        $targetPeriod = app(AcademicPeriodService::class)->registrationTargetPeriod();
         $policy = null;
         $policyService = app(ResidencePolicyService::class);
         $resolvedCategory = $student ? $policyService->category($student) : 'local_non_kipk';
@@ -1713,7 +1873,7 @@ class RolePageController extends Controller
                 $policyClosedReason = collect($exception->errors())->flatten()->first();
             }
         }
-        $rooms = $policy && $student ? app(ResidencePolicyService::class)->catalog($policy, $student) : collect();
+        $rooms = $policy && $student ? app(ResidencePolicyService::class)->catalog($policy, $student, $targetPeriod) : collect();
         $rates = collect($policy?->settings['rates'] ?? [])->map(fn ($rate) => new ResidenceRate([
             'gedung_id' => $rate['gedung_id'],
             'tipe_kamar' => $rate['type'],
@@ -1736,12 +1896,23 @@ class RolePageController extends Controller
             'tagihan.dokumen',
             'tagihan.pembayaran' => fn ($q) => $q->latest(),
         ])->where('student_profile_id', $student?->id)->latest()->get();
-        $heldIds = app(RoomReservations::class)->held()->where('student_profile_id', $student?->id)->pluck('id')->all();
-        $canInvite = $student && ! app(ResidenceLifecycle::class)->isKipk($student);
+        $reservations = app(RoomReservations::class);
+        $heldIds = $reservations->held(null, null, $targetPeriod?->isUpcomingOpen() ? $targetPeriod->id : null)
+            ->where('student_profile_id', $student?->id)
+            ->pluck('id')
+            ->merge(
+                $targetPeriod?->isUpcomingOpen()
+                    ? $reservations->held()->where('student_profile_id', $student?->id)->pluck('id')
+                    : collect()
+            )
+            ->unique()
+            ->all();
+        $canInvite = $student && ! app(ResidenceLifecycle::class)->isKipk($student, $targetPeriod);
         $workflow = app(ResidenceWorkflow::class);
         $whatsappGroupUrls = ResidencePolicyService::whatsappGroupUrlsByCategory();
         foreach ($registrations as $registration) {
-            $registration->setAttribute('can_invite', $canInvite && ! $registration->is_kipk && $registration->billing_basis === 'group' && $registration->rate_unit !== 'day' && ! $registration->ended_at && $registration->periode?->status === 'aktif'
+            $registration->setAttribute('can_invite', $canInvite && ! $registration->is_kipk && $registration->billing_basis === 'group' && $registration->rate_unit !== 'day' && ! $registration->ended_at
+                && ($registration->periode?->status === 'aktif' || $registration->periode?->isUpcomingOpen())
                 && ($rooms->contains('id', $registration->reserved_room_id ?? $registration->placement?->kamar_id) || $registration->reserved_room_id !== null)
                 && ($registration->completed_at ? $registration->placement?->status === 'aktif' : in_array($registration->id, $heldIds, true)));
             $registration->setAttribute('has_pending_group_invitations', $workflow->hasPendingGroupInvitations($registration));
@@ -1761,7 +1932,7 @@ class RolePageController extends Controller
         $invitations = RoomInvitation::where(fn ($query) => $query->where('sender_id', $request->user()->id)->orWhere('invitee_id', $request->user()->id))
             ->with(['sender:id,nama', 'invitee:id,nama', 'room.lantai.gedung', 'registration'])->latest()->get()->map(fn (RoomInvitation $invitation): array => $this->invitationPayload($invitation, $request->user(), $rates));
 
-        $activePeriod = Periode::where('status', 'aktif')->first();
+        $activePeriod = $targetPeriod;
         $canContinue = $student !== null && $activePeriod !== null && app(ResidenceLifecycle::class)->canContinueToNewPeriod($student, $activePeriod);
         $continuation = null;
         if ($canContinue) {
@@ -1811,7 +1982,9 @@ class RolePageController extends Controller
             'policy_monthly_allowed' => (bool) ($policy?->settings['monthly_allowed'] ?? false),
             'policy_month_days' => $policy?->settings['month_days'] ?? 30,
             'policy_day_basis' => $policy?->settings['day_basis'] ?? 'nights',
-            'rates' => $rates, 'periode' => Periode::where('status', 'aktif')->get(),
+            'rates' => $rates,
+            'periode' => collect([$targetPeriod])->filter()->values(),
+            'is_upcoming_academic_year' => (bool) $targetPeriod?->isUpcomingOpen(),
             'billing' => Tagihan::with(['items', 'jadwalCicilan', 'dokumen'])->where('mahasiswa_id', $student?->id)->latest()->get(),
             'rooms' => $rooms,
             'continuation' => $continuation,
@@ -2069,8 +2242,9 @@ class RolePageController extends Controller
             }
         }
 
-        $canContinue = $profile !== null && app(ResidenceLifecycle::class)->canContinueToNewPeriod($profile);
-        $activePeriodName = $canContinue ? Periode::where('status', 'aktif')->value('nama_periode') : null;
+        $targetPeriod = app(AcademicPeriodService::class)->registrationTargetPeriod();
+        $canContinue = $profile !== null && $targetPeriod !== null && app(ResidenceLifecycle::class)->canContinueToNewPeriod($profile, $targetPeriod);
+        $activePeriodName = $canContinue ? $targetPeriod->nama_periode : null;
 
         return [
             'penempatan' => $items,
@@ -2378,6 +2552,7 @@ class RolePageController extends Controller
             'assigned_building_is_asn' => $assignedBuildingIsAsn,
             'assigned_building_supports_binaan' => $assignedBuildingSupportsBinaan,
             'assigned_building_requires_go' => $assignedBuildingRequiresGo,
+            'binaan_renewal_notice' => app(AcademicPeriodService::class)->binaanRenewalNoticeFor($user),
         ];
     }
 }

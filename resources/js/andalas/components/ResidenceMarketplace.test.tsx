@@ -58,3 +58,16 @@ it('offers a useful empty state without invented listings', () => {
     expect(html).toContain('Belum ada hunian yang cocok');
     expect(html).toContain('Reset pencarian');
 });
+
+it('excludes KIP-K from the homepage resident category filter dropdown', () => {
+    const html = renderToStaticMarkup(
+        <ResidenceMarketplace listings={[building]} />,
+    );
+    expect(html).toContain('Mahasiswa lokal');
+    expect(html).toContain('Internasional / S2 / S3');
+    expect(html).toContain('ASN / Dosen (Rusun ASN)');
+    expect(html).toContain('Summer Course');
+    expect(html).toContain('Umum');
+    expect(html).not.toContain('>KIP-K<');
+    expect(html).not.toContain('value="local_kipk"');
+});

@@ -333,22 +333,55 @@ type QuickFilter =
     | 'kosong'
     | 'terisi_sebagian'
     | 'penuh'
+    | 'kotor'
     | 'maintenance'
     | 'damage';
 
 const ALL_FLOORS_KEY = '__all__';
 
+export type PeriodMapMeta = {
+    id: string;
+    nama_periode: string;
+    angkatan_maba?: number | string | null;
+    tanggal_mulai?: string | null;
+    tanggal_selesai?: string | null;
+};
+
+export type DashboardPeriodMaps = {
+    current?: PeriodMapMeta | null;
+    upcoming?: PeriodMapMeta | null;
+};
+
 function DashboardRoomMapSection({
     gedung,
+    upcomingGedung = null,
+    periodMaps = null,
     canUpdateRoomStatus,
     fullMapHref,
 }: {
     gedung: DashboardBuilding[];
+    upcomingGedung?: DashboardBuilding[] | null;
+    periodMaps?: DashboardPeriodMaps | null;
     canUpdateRoomStatus: boolean;
     fullMapHref?: string;
 }) {
+    const hasUpcomingMap = Boolean(
+        periodMaps?.upcoming && Array.isArray(upcomingGedung),
+    );
+    const [periodSide, setPeriodSide] = useState<'current' | 'upcoming'>(
+        'current',
+    );
+    const effectiveSide = hasUpcomingMap ? periodSide : 'current';
+    const activeGedungList = useMemo(
+        () =>
+            effectiveSide === 'upcoming' && upcomingGedung
+                ? upcomingGedung
+                : gedung,
+        [effectiveSide, gedung, upcomingGedung],
+    );
+
     const [selectedBuildingId, setSelectedBuildingId] = useState(
-        gedung[0]?.id ?? '',
+        activeGedungList[0]?.id ?? '',
     );
     const [selectedFloorId, setSelectedFloorId] = useState(ALL_FLOORS_KEY);
     const [quickFilter, setQuickFilter] = useState<QuickFilter>('all');
@@ -356,15 +389,20 @@ function DashboardRoomMapSection({
     const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
 
     useEffect(() => {
-        if (gedung.length > 0 && !gedung.some((b) => b.id === selectedBuildingId)) {
-            setSelectedBuildingId(gedung[0].id);
+        if (
+            activeGedungList.length > 0 &&
+            !activeGedungList.some((b) => b.id === selectedBuildingId)
+        ) {
+            setSelectedBuildingId(activeGedungList[0].id);
             setSelectedFloorId(ALL_FLOORS_KEY);
         }
-    }, [gedung, selectedBuildingId]);
+    }, [activeGedungList, selectedBuildingId]);
 
     const activeBuilding = useMemo(
-        () => gedung.find((b) => b.id === selectedBuildingId) ?? gedung[0],
-        [gedung, selectedBuildingId],
+        () =>
+            activeGedungList.find((b) => b.id === selectedBuildingId) ??
+            activeGedungList[0],
+        [activeGedungList, selectedBuildingId],
     );
 
     const floors = useMemo(
@@ -406,6 +444,9 @@ function DashboardRoomMapSection({
         const penuh = roomsInSelection.filter(
             (r) => r.status === 'penuh',
         ).length;
+        const kotor = roomsInSelection.filter(
+            (r) => r.status === 'kotor',
+        ).length;
         const maintenance = roomsInSelection.filter(
             (r) => r.status === 'maintenance',
         ).length;
@@ -427,6 +468,7 @@ function DashboardRoomMapSection({
             kosong,
             sebagian,
             penuh,
+            kotor,
             maintenance,
             damage,
             totalBeds,
@@ -452,6 +494,7 @@ function DashboardRoomMapSection({
                 quickFilter === 'kosong' ||
                 quickFilter === 'terisi_sebagian' ||
                 quickFilter === 'penuh' ||
+                quickFilter === 'kotor' ||
                 quickFilter === 'maintenance'
             ) {
                 return room.status === quickFilter;
@@ -473,7 +516,7 @@ function DashboardRoomMapSection({
             .filter((group) => group.rooms.length > 0);
     }, [floors, filteredRooms, isAllFloors]);
 
-    if (gedung.length === 0) {
+    if (activeGedungList.length === 0) {
         return null;
     }
 
@@ -502,6 +545,70 @@ function DashboardRoomMapSection({
                 )}
             </div>
 
+            {hasUpcomingMap && (
+                <Card className="space-y-2.5 p-3.5">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <span className="text-xs font-semibold uppercase tracking-wide">
+                            Pemetaan Tahun Ajaran
+                        </span>
+                        <div
+                            role="tablist"
+                            aria-label="Pilih pemetaan kamar tahun ajaran pada dashboard"
+                            className="bg-base-200 grid grid-cols-1 gap-1.5 rounded-xl p-1 sm:inline-grid sm:grid-cols-2"
+                        >
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={effectiveSide === 'current'}
+                                onClick={() => {
+                                    setPeriodSide('current');
+                                    setSelectedRoomId(null);
+                                    setQuickFilter('all');
+                                }}
+                                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                                    effectiveSide === 'current'
+                                        ? 'bg-base-100 text-primary shadow-xs'
+                                        : 'text-base-content/70 hover:text-base-content'
+                                }`}
+                            >
+                                Pemetaan Kamar Tahun Ajaran Sekarang
+                                {periodMaps?.current?.nama_periode
+                                    ? ` (${periodMaps.current.nama_periode})`
+                                    : ''}
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={effectiveSide === 'upcoming'}
+                                onClick={() => {
+                                    setPeriodSide('upcoming');
+                                    setSelectedRoomId(null);
+                                    setQuickFilter('all');
+                                }}
+                                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                                    effectiveSide === 'upcoming'
+                                        ? 'bg-primary text-primary-content shadow-xs'
+                                        : 'text-base-content/70 hover:text-base-content'
+                                }`}
+                            >
+                                Pemetaan Kamar Tahun Ajaran Baru
+                                {periodMaps?.upcoming?.nama_periode
+                                    ? ` (${periodMaps.upcoming.nama_periode})`
+                                    : ''}
+                            </button>
+                        </div>
+                    </div>
+                    {effectiveSide === 'upcoming' && (
+                        <p className="text-base-content/70 text-xs">
+                            Menampilkan proyeksi kamar Tahun Ajaran Baru{' '}
+                            <strong>{periodMaps?.upcoming?.nama_periode}</strong>{' '}
+                            (slot Mahasiswa Binaan tahun berjalan dianggap
+                            kosong; penghuni Mahasiswa Hunian tetap tercatat).
+                        </p>
+                    )}
+                </Card>
+            )}
+
             <Card className="space-y-4 p-4 sm:p-5">
                 {/* Building selector + occupancy summary */}
                 <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -522,7 +629,7 @@ function DashboardRoomMapSection({
                                 setQuickFilter('all');
                             }}
                         >
-                            {gedung.map((b) => (
+                            {activeGedungList.map((b) => (
                                 <option key={b.id} value={b.id}>
                                     {b.nama_gedung}
                                 </option>
@@ -552,9 +659,9 @@ function DashboardRoomMapSection({
                 </div>
 
                 {/* Building quick chips */}
-                {gedung.length > 1 && (
+                {activeGedungList.length > 1 && (
                     <div className="flex flex-wrap gap-1.5">
-                        {gedung.map((b) => {
+                        {activeGedungList.map((b) => {
                             const active = b.id === activeBuilding?.id;
                             return (
                                 <button
@@ -649,6 +756,11 @@ function DashboardRoomMapSection({
                                 activeClass: 'btn-error',
                             },
                             {
+                                key: 'kotor',
+                                label: `Kotor (${stats.kotor})`,
+                                activeClass: 'btn-warning',
+                            },
+                            {
                                 key: 'maintenance',
                                 label: `Maintenance (${stats.maintenance})`,
                                 activeClass: 'btn-neutral',
@@ -735,6 +847,8 @@ export function ExecutiveDashboardView({
     data,
     links,
     gedung = [],
+    upcomingGedung = null,
+    periodMaps = null,
     canUpdateRoomStatus = false,
     extraBottomContent,
 }: {
@@ -743,6 +857,8 @@ export function ExecutiveDashboardView({
     data: ExecutiveDashboardData;
     links: DashboardLinks;
     gedung?: DashboardBuilding[];
+    upcomingGedung?: DashboardBuilding[] | null;
+    periodMaps?: DashboardPeriodMaps | null;
     canUpdateRoomStatus?: boolean;
     extraBottomContent?: ReactNode;
 }) {
@@ -1119,6 +1235,8 @@ export function ExecutiveDashboardView({
             {/* 6. Paling Bawah: Pemetaan Kamar dengan Filter Gedung */}
             <DashboardRoomMapSection
                 gedung={gedung}
+                upcomingGedung={upcomingGedung}
+                periodMaps={periodMaps}
                 canUpdateRoomStatus={canUpdateRoomStatus}
                 fullMapHref={links.roomMap}
             />

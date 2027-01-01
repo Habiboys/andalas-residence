@@ -15,7 +15,7 @@ import {
 } from '../../components/atoms/PaymentStatusBadge';
 import { formatDate } from '../../lib/format';
 import { registrationReview as adminReview } from '@/routes/admin';
-import { registrationReview as layananReview } from '@/routes/admin_layanan';
+import { workflow as residenceWorkflow } from '@/routes/residence';
 
 type Placement = PlacementPayment & {
     id: string;
@@ -79,11 +79,11 @@ export default function PenempatanKamar({
                 <Link
                     className="link link-primary"
                     href={(role === 'admin_layanan'
-                        ? layananReview
+                        ? residenceWorkflow
                         : adminReview
                     ).url()}
                 >
-                    Buka review pendaftaran
+                    Buka daftar pengajuan
                 </Link>
             </Card>
             <Table

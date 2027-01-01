@@ -34,14 +34,20 @@ class SubmitResidenceRegistration
                 throw ValidationException::withMessages(['periode_id' => 'Permohonan internasional/S2/S3 bersponsor dicatat melalui pengelola.']);
             }
             app(RoomReservations::class)->expire();
-            $period = Periode::where('status', 'aktif')->whereKey($data['periode_id'])->firstOrFail();
+            $period = Periode::query()
+                ->whereKey($data['periode_id'])
+                ->where(function ($query): void {
+                    $query->where('status', 'aktif')
+                        ->orWhereNotNull('registration_opened_at');
+                })
+                ->firstOrFail();
             $hasActivePlacement = $student->penempatanKamar()->where('status', 'aktif')->exists();
-            $hasPendingRegistration = $student->residenceRegistrations()->whereNull('completed_at')->whereNotIn('status', ['draft', 'rejected', 'cancelled'])->exists();
+            $hasPendingRegistration = $student->residenceRegistrations()->whereNull('completed_at')->whereNull('ended_at')->whereNotIn('status', ['draft', 'rejected', 'cancelled'])->exists();
             $canContinue = $hasActivePlacement && ! $hasPendingRegistration && $life->canContinueToNewPeriod($student, $period);
             if ($hasPendingRegistration || ($hasActivePlacement && ! $canContinue)) {
                 throw ValidationException::withMessages(['periode_id' => 'Selesaikan hunian atau pendaftaran yang sedang berjalan.']);
             }
-            $kipk = ! $isAsn && ! $isInternationalOrPostgrad && $life->isKipk($student);
+            $kipk = ! $isAsn && ! $isInternationalOrPostgrad && $life->isKipk($student, $period);
             $policyCategory = $isAsn ? 'asn' : ($isInternationalOrPostgrad ? 'international' : ($kipk ? 'local_kipk' : 'local_non_kipk'));
             $policy = app(ResidencePolicyService::class)->current($policyCategory);
             $deadline = app(ResidencePolicyService::class)->registrationDeadline($policy);
@@ -106,10 +112,15 @@ class SubmitResidenceRegistration
             }
             $agreementAccepted = (bool) ($data['agreement_accepted'] ?? false);
 
+            $checkinClassification = (! $isAsn && ! $isInternationalOrPostgrad && $life->isBinaanForPeriod($student, $period))
+                ? 'binaan'
+                : 'hunian';
+
             $r = ResidenceRegistration::create([
                 'workflow_version' => 2, 'residence_policy_id' => $policy->id,
                 'student_profile_id' => $student->id, 'periode_id' => $period->id,
                 'status' => 'submitted', 'is_kipk' => $kipk, 'submitted_at' => now(),
+                'checkin_classification' => $checkinClassification,
                 'agreement_accepted_at' => $agreementAccepted ? now() : null,
                 'agreement_clauses' => $agreementAccepted ? $agreementClauses : null,
                 'notes' => $data['notes'] ?? null,
@@ -135,13 +146,10 @@ class SubmitResidenceRegistration
                 }
                 $r->refresh();
                 $room = Kamar::query()->lockForUpdate()->findOrFail($r->reserved_room_id);
-                $activeCount = $room->penempatanKamar()
-                    ->where('status', 'aktif')
-                    ->where('mahasiswa_id', '!=', $student->id)
-                    ->count();
-                $heldCount = ResidenceRegistration::where('reserved_room_id', $room->id)
-                    ->whereNull('completed_at')
-                    ->whereNotIn('status', ['draft', 'rejected', 'cancelled'])
+                $reservations = app(RoomReservations::class);
+                $activeCount = $reservations->occupiedCountForPeriod($room, $period, $student->id, true);
+                $heldCount = $reservations->held(null, null, $period->isUpcomingOpen() ? $period->id : null)
+                    ->where('reserved_room_id', $room->id)
                     ->count();
                 $remainingSlots = max(0, (int) $room->kapasitas - $activeCount - $heldCount);
                 if (count($inviteeNims) > $remainingSlots) {

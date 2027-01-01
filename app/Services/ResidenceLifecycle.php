@@ -36,26 +36,42 @@ class ResidenceLifecycle
             && ! in_array($student->prodi?->jenjang, ['S2', 'S3'], true);
     }
 
-    public function resolveLocalCategory(string $nim, ?string $prodiId, ?int $cohort): string
+    public function resolveLocalCategory(string $nim, ?string $prodiId, ?int $cohort, ?Periode $period = null): string
     {
-        $activeMabaYear = Periode::where('status', 'aktif')->value('angkatan_maba') ?? (int) now()->format('Y');
+        $targetPeriod = $period ?? app(AcademicPeriodService::class)->registrationTargetPeriod();
+        $targetMabaYear = $targetPeriod?->angkatan_maba ?? (int) now()->format('Y');
         $isKipk = $cohort !== null
             && KipkRecipient::where('nim', $nim)->where('angkatan', $cohort)->exists()
-            && (int) $activeMabaYear === (int) $cohort
+            && (int) $targetMabaYear === (int) $cohort
             && ! LegacyResident::where('nim', $nim)->exists()
             && ! in_array(Prodi::whereKey($prodiId)->value('jenjang'), ['S2', 'S3'], true);
 
         return $isKipk ? ClientProfileCategory::LocalKipk->value : ClientProfileCategory::LocalNonKipk->value;
     }
 
+    /**
+     * Whether the student is currently classified as Mahasiswa Binaan for the running active period.
+     */
     public function isBinaan(MahasiswaProfil $student): bool
+    {
+        return $this->isBinaanForPeriod($student, Periode::where('status', 'aktif')->first());
+    }
+
+    /**
+     * Whether the student qualifies as Mahasiswa Binaan specifically for the given academic period.
+     * For an upcoming academic year (e.g. 2027/2028, angkatan_maba = 2027), ONLY incoming 2027 local S1 freshmen
+     * are binaan; current 2026 binaan registering for 2027/2028 evaluate to false (they become Mahasiswa Hunian).
+     */
+    public function isBinaanForPeriod(MahasiswaProfil $student, ?Periode $period = null): bool
     {
         if ($student->is_external_campus || $student->user->client_profile_category === ClientProfileCategory::Asn) {
             return false;
         }
-        $year = Periode::where('status', 'aktif')->value('angkatan_maba') ?? (int) now()->format('Y');
+        $year = $period !== null && $period->angkatan_maba !== null
+            ? (int) $period->angkatan_maba
+            : (int) (Periode::where('status', 'aktif')->value('angkatan_maba') ?? now()->format('Y'));
 
-        return (int) $student->angkatan === (int) $year && $this->isLocal($student)
+        return (int) $student->angkatan === $year && $this->isLocal($student)
             && ! $student->residenceRegistrations()->whereIn('stay_kind', ['summer_course', 'non_student'])->whereNull('ended_at')->where('status', 'accepted')->exists()
             && ! $this->hasEndedStay($student);
     }
@@ -85,19 +101,21 @@ class ResidenceLifecycle
         return ($year - (int) $student->angkatan) >= 4;
     }
 
-    public function isKipk(MahasiswaProfil $student): bool
+    public function isKipk(MahasiswaProfil $student, ?Periode $period = null): bool
     {
         if ($student->is_external_campus) {
             return false;
         }
 
-        return $this->isBinaan($student) && KipkRecipient::where('nim', $student->user->nim_nip)
+        $targetPeriod = $period ?? app(AcademicPeriodService::class)->registrationTargetPeriod();
+
+        return $this->isBinaanForPeriod($student, $targetPeriod) && KipkRecipient::where('nim', $student->user->nim_nip)
             ->where('angkatan', $student->angkatan)->exists();
     }
 
-    public function requiresKipkPersonalPayment(MahasiswaProfil $student): bool
+    public function requiresKipkPersonalPayment(MahasiswaProfil $student, ?Periode $period = null): bool
     {
-        return $this->isKipk($student);
+        return $this->isKipk($student, $period);
     }
 
     public function state(MahasiswaProfil $student): string
@@ -116,18 +134,20 @@ class ResidenceLifecycle
     }
 
     /**
-     * Determine whether an active resident from a previous academic period can seamlessly
-     * continue into the currently active academic period (e.g., Binaan -> Mahasiswa Hunian)
-     * without performing a physical check-out first.
+     * Determine whether an active resident from the current/previous academic period can register
+     * for the target academic period (e.g., active Mahasiswa Binaan booking for the newly opened
+     * upcoming academic year to continue as Mahasiswa Hunian) while still actively residing.
      */
-    public function canContinueToNewPeriod(MahasiswaProfil $student, ?Periode $activePeriod = null): bool
+    public function canContinueToNewPeriod(MahasiswaProfil $student, ?Periode $targetPeriod = null): bool
     {
-        $period = $activePeriod ?? Periode::where('status', 'aktif')->first();
+        $academicService = app(AcademicPeriodService::class);
+        $period = $targetPeriod ?? $academicService->registrationTargetPeriod();
         if ($period === null) {
             return false;
         }
 
         $activePlacement = $student->penempatanKamar()
+            ->with(['mahasiswa.user', 'mahasiswa.prodi', 'registration', 'periode'])
             ->where('status', 'aktif')
             ->latest('tanggal_mulai')
             ->first();
@@ -140,17 +160,27 @@ class ResidenceLifecycle
             return false;
         }
 
-        $hasRegistrationForActivePeriod = $student->residenceRegistrations()
+        // During early registration while the current academic year is still running,
+        // Mahasiswa Hunian stay automatically until checkout and only active Mahasiswa Binaan need to book for the new academic year.
+        if ($period->isUpcomingOpen()) {
+            $currentPeriod = $academicService->currentActivePeriod();
+            if (! $academicService->isCurrentPeriodBinaanPlacement($activePlacement, $currentPeriod)) {
+                return false;
+            }
+        }
+
+        $hasRegistrationForTargetPeriod = $student->residenceRegistrations()
             ->where('periode_id', $period->id)
             ->whereNotIn('status', ['draft', 'rejected', 'cancelled'])
             ->exists();
 
-        if ($hasRegistrationForActivePeriod) {
+        if ($hasRegistrationForTargetPeriod) {
             return false;
         }
 
         $hasPendingRegistration = $student->residenceRegistrations()
             ->whereNull('completed_at')
+            ->whereNull('ended_at')
             ->whereNotIn('status', ['draft', 'rejected', 'cancelled'])
             ->exists();
 

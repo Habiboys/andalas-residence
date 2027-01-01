@@ -60,9 +60,11 @@ class GedungController extends Controller
 
         $redirect = match (true) {
             $request->boolean('continue_setup') => redirect()->route('andalas.gedung.show', $gedung),
-            url()->previous() === route('andalas.gedung.create') => redirect()->route(
-                $request->user()->hasRole('admin_aset') ? 'admin_aset.kelola-bangunan' : 'admin.kelola-bangunan'
-            ),
+            url()->previous() === route('andalas.gedung.create') => redirect()->route(match (true) {
+                $request->user()->hasRole('admin_aset') => 'admin_aset.kelola-bangunan',
+                $request->user()->hasRole('admin_layanan') => 'admin_layanan.kelola-bangunan',
+                default => 'admin.kelola-bangunan',
+            }),
             default => redirect()->back(),
         };
 

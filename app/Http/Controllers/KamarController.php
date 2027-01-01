@@ -19,7 +19,9 @@ use App\Services\RoomEligibility;
 use App\Services\RoomReservations;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -135,7 +137,7 @@ class KamarController extends Controller
             'tarif_per_periode' => 'nullable|numeric|min:0',
             'fasilitas' => 'nullable|string|max:2000',
             'manage_facilities' => 'sometimes|boolean',
-            'status' => 'nullable|in:kosong,terisi_sebagian,penuh,maintenance',
+            'status' => 'nullable|in:kosong,terisi_sebagian,penuh,maintenance,kotor',
             'foto' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp', 'max:2048'],
         ]);
 
@@ -175,7 +177,7 @@ class KamarController extends Controller
             'tarif_per_periode' => 'nullable|numeric|min:0',
             'fasilitas' => 'nullable|string|max:2000',
             'manage_facilities' => 'sometimes|boolean',
-            'status' => 'sometimes|in:kosong,terisi_sebagian,penuh,maintenance',
+            'status' => 'sometimes|in:kosong,terisi_sebagian,penuh,maintenance,kotor',
             'foto' => ['nullable', 'image', 'mimes:jpeg,jpg,png,webp', 'max:2048'],
             'remove_foto' => ['sometimes', 'boolean'],
         ]);
@@ -192,7 +194,19 @@ class KamarController extends Controller
         }
         unset($attributes['manage_facilities']);
 
+        $conditionPhotosToPurge = [];
+        $nextStatus = $attributes['status'] ?? $kamar->status;
+        if (! in_array($nextStatus, Kamar::UNAVAILABLE_STATUSES, true) && is_array($kamar->condition_photos) && $kamar->condition_photos !== []) {
+            $conditionPhotosToPurge = array_values(array_filter($kamar->condition_photos, 'is_string'));
+            $attributes['condition_photos'] = null;
+            $attributes['condition_notes'] = null;
+        }
+
         app(ResidencePhotoGallery::class)->save($kamar, $request, $attributes);
+
+        if ($conditionPhotosToPurge !== []) {
+            Storage::disk('public')->delete($conditionPhotosToPurge);
+        }
 
         return redirect()->back()->with('toast', [
             'type' => 'success',
@@ -401,6 +415,10 @@ class KamarController extends Controller
         $roomNumber = $kamar->nomor_kamar;
         $buildingName = $kamar->lantai?->gedung?->nama_gedung ?? 'Asrama';
         $before = $kamar->toArray();
+        $conditionPhotosToPurge = array_values(array_filter(
+            is_array($kamar->condition_photos) ? $kamar->condition_photos : [],
+            'is_string',
+        ));
 
         DB::transaction(function () use ($kamar, $roomNumber, $buildingName): void {
             $lockedRoom = Kamar::query()->lockForUpdate()->findOrFail($kamar->id);
@@ -432,6 +450,10 @@ class KamarController extends Controller
             $lockedRoom->delete();
         });
 
+        if ($conditionPhotosToPurge !== []) {
+            Storage::disk('public')->delete($conditionPhotosToPurge);
+        }
+
         AuditLogService::log($request->user(), 'delete_kamar', $kamar, $before, null, $request);
 
         if ($request->user()->hasRole('fasilitator') && ! $request->user()->can('gedung.manage')) {
@@ -459,53 +481,134 @@ class KamarController extends Controller
         }
 
         $validated = $request->validate([
-            'status' => ['required', Rule::in(['normal', 'maintenance', 'kosong', 'terisi_sebagian', 'penuh'])],
+            'status' => ['required', Rule::in(['normal', 'maintenance', 'kotor', 'kosong', 'terisi_sebagian', 'penuh'])],
             'catatan' => ['nullable', 'string', 'max:500'],
+            'condition_photos' => ['nullable', 'array', 'max:5'],
+            'condition_photos.*' => ['required', 'image', 'mimes:jpeg,jpg,png,webp', 'max:4096'],
+            'remove_condition_photos' => ['nullable', 'array'],
+            'remove_condition_photos.*' => ['required', 'string', 'max:500'],
+        ], [
+            'condition_photos.max' => 'Maksimal 5 gambar kondisi kamar yang dapat diunggah.',
+            'condition_photos.*.image' => 'Setiap berkas kondisi kamar harus berupa gambar (JPG, PNG, atau WebP).',
+            'condition_photos.*.max' => 'Ukuran setiap gambar maksimal 4 MB.',
         ]);
 
         $oldStatus = $kamar->status;
         $targetStatus = $oldStatus;
+        $pathsToDeleteAfterCommit = [];
+        $newlyStoredPaths = [];
 
-        DB::transaction(function () use ($kamar, $validated, &$targetStatus): void {
-            $lockedRoom = Kamar::query()->lockForUpdate()->findOrFail($kamar->id);
-            $activeCount = $lockedRoom->penempatanKamar()->where('status', 'aktif')->count();
-            $normalStatus = $activeCount === 0
-                ? 'kosong'
-                : ($activeCount >= $lockedRoom->kapasitas ? 'penuh' : 'terisi_sebagian');
+        $uploadedFiles = $request->file('condition_photos', []);
+        if ($uploadedFiles instanceof UploadedFile) {
+            $uploadedFiles = [$uploadedFiles];
+        }
+        $uploadedFiles = array_values(array_filter(is_array($uploadedFiles) ? $uploadedFiles : [], fn (mixed $file): bool => $file instanceof UploadedFile));
 
-            $requested = $validated['status'];
-            if ($requested === 'maintenance') {
-                $targetStatus = 'maintenance';
-            } elseif ($requested === 'normal') {
-                $targetStatus = $normalStatus;
-            } else {
-                if ($requested === 'kosong' && $activeCount > 0) {
-                    throw ValidationException::withMessages([
-                        'status' => 'Status kamar tidak dapat diubah ke Kosong karena masih terdapat penghuni aktif.',
+        try {
+            DB::transaction(function () use (
+                $kamar,
+                $validated,
+                $uploadedFiles,
+                &$targetStatus,
+                &$pathsToDeleteAfterCommit,
+                &$newlyStoredPaths,
+            ): void {
+                $lockedRoom = Kamar::query()->lockForUpdate()->findOrFail($kamar->id);
+                $activeCount = $lockedRoom->penempatanKamar()->where('status', 'aktif')->count();
+                $normalStatus = $activeCount === 0
+                    ? 'kosong'
+                    : ($activeCount >= $lockedRoom->kapasitas ? 'penuh' : 'terisi_sebagian');
+
+                $existingPhotos = array_values(array_filter(
+                    is_array($lockedRoom->condition_photos) ? $lockedRoom->condition_photos : [],
+                    static fn (mixed $path): bool => is_string($path) && trim($path) !== '',
+                ));
+
+                $requested = $validated['status'];
+                if (in_array($requested, ['maintenance', 'kotor'], true)) {
+                    $targetStatus = $requested;
+                    $requestedRemovals = array_values(array_filter(
+                        is_array($validated['remove_condition_photos'] ?? null) ? $validated['remove_condition_photos'] : [],
+                        'is_string',
+                    ));
+                    $removedPhotos = array_values(array_intersect($existingPhotos, $requestedRemovals));
+                    $keptPhotos = array_values(array_diff($existingPhotos, $removedPhotos));
+
+                    if (count($keptPhotos) + count($uploadedFiles) > 5) {
+                        throw ValidationException::withMessages([
+                            'condition_photos' => 'Maksimal total 5 gambar kondisi kamar. Hapus gambar lama terlebih dahulu jika ingin menambah gambar baru.',
+                        ]);
+                    }
+
+                    foreach ($uploadedFiles as $file) {
+                        $stored = Storage::disk('public')->putFile('room-conditions/'.$lockedRoom->id, $file);
+                        if (is_string($stored) && $stored !== '') {
+                            $newlyStoredPaths[] = $stored;
+                        }
+                    }
+
+                    $finalPhotos = array_values(array_merge($keptPhotos, $newlyStoredPaths));
+                    $pathsToDeleteAfterCommit = $removedPhotos;
+
+                    $lockedRoom->update([
+                        'status' => $targetStatus,
+                        'condition_photos' => $finalPhotos !== [] ? $finalPhotos : null,
+                        'condition_notes' => array_key_exists('catatan', $validated)
+                            ? (filled($validated['catatan']) ? trim((string) $validated['catatan']) : null)
+                            : $lockedRoom->condition_notes,
+                    ]);
+                } else {
+                    if ($requested === 'normal') {
+                        $targetStatus = $normalStatus;
+                    } else {
+                        if ($requested === 'kosong' && $activeCount > 0) {
+                            throw ValidationException::withMessages([
+                                'status' => 'Status kamar tidak dapat diubah ke Kosong karena masih terdapat penghuni aktif.',
+                            ]);
+                        }
+                        if ($requested === 'terisi_sebagian' && ($activeCount === 0 || $activeCount >= $lockedRoom->kapasitas)) {
+                            throw ValidationException::withMessages([
+                                'status' => 'Status Terisi Sebagian hanya berlaku jika penghuni aktif berada di antara 1 hingga kurang dari kapasitas.',
+                            ]);
+                        }
+                        if ($requested === 'penuh' && $activeCount < $lockedRoom->kapasitas) {
+                            throw ValidationException::withMessages([
+                                'status' => 'Status Penuh hanya berlaku jika jumlah penghuni aktif telah mencapai kapasitas kamar.',
+                            ]);
+                        }
+                        $targetStatus = $requested;
+                    }
+
+                    $pathsToDeleteAfterCommit = $existingPhotos;
+                    $lockedRoom->update([
+                        'status' => $targetStatus,
+                        'condition_photos' => null,
+                        'condition_notes' => null,
                     ]);
                 }
-                if ($requested === 'terisi_sebagian' && ($activeCount === 0 || $activeCount >= $lockedRoom->kapasitas)) {
-                    throw ValidationException::withMessages([
-                        'status' => 'Status Terisi Sebagian hanya berlaku jika penghuni aktif berada di antara 1 hingga kurang dari kapasitas.',
-                    ]);
-                }
-                if ($requested === 'penuh' && $activeCount < $lockedRoom->kapasitas) {
-                    throw ValidationException::withMessages([
-                        'status' => 'Status Penuh hanya berlaku jika jumlah penghuni aktif telah mencapai kapasitas kamar.',
-                    ]);
-                }
-                $targetStatus = $requested;
+            });
+        } catch (\Throwable $e) {
+            if ($newlyStoredPaths !== []) {
+                Storage::disk('public')->delete($newlyStoredPaths);
             }
+            throw $e;
+        }
 
-            $lockedRoom->update(['status' => $targetStatus]);
-        });
+        if ($pathsToDeleteAfterCommit !== []) {
+            Storage::disk('public')->delete($pathsToDeleteAfterCommit);
+        }
 
         AuditLogService::log(
             $user,
             'update_status_kamar',
             $kamar,
             ['status' => $oldStatus],
-            ['status' => $targetStatus, 'catatan' => $validated['catatan'] ?? null],
+            [
+                'status' => $targetStatus,
+                'catatan' => $validated['catatan'] ?? null,
+                'uploaded_photos_count' => count($newlyStoredPaths),
+                'deleted_photos_count' => count($pathsToDeleteAfterCommit),
+            ],
             $request,
         );
 
@@ -514,6 +617,7 @@ class KamarController extends Controller
             'terisi_sebagian' => 'Terisi Sebagian',
             'penuh' => 'Penuh',
             'maintenance' => 'Dalam Perawatan / Maintenance',
+            'kotor' => 'Kotor (Perlu Dibersihkan)',
         ];
 
         return redirect()->back()->with('toast', [

@@ -29,8 +29,12 @@ class PlaceResidenceRegistration
             throw ValidationException::withMessages(['kamar_id' => 'Kamar harus berasal dari preferensi mahasiswa.']);
         }
 
-        if ($room->status === 'maintenance') {
-            throw ValidationException::withMessages(['kamar_id' => 'Kamar sedang dalam pemeliharaan.']);
+        if ($room->isUnavailable()) {
+            throw ValidationException::withMessages([
+                'kamar_id' => $room->status === 'kotor'
+                    ? 'Kamar sedang berstatus kotor dan belum siap dihuni.'
+                    : 'Kamar sedang dalam pemeliharaan.',
+            ]);
         }
 
         $existingPlacement = PenempatanKamar::query()
@@ -65,7 +69,7 @@ class PlaceResidenceRegistration
             ]);
             if ($oldRoomId && $oldRoomId !== $room->id) {
                 $oldRoom = Kamar::query()->lockForUpdate()->find($oldRoomId);
-                if ($oldRoom !== null && $oldRoom->status !== 'maintenance') {
+                if ($oldRoom !== null && ! $oldRoom->isUnavailable()) {
                     $oldActive = PenempatanKamar::where('kamar_id', $oldRoom->id)->where('status', 'aktif')->count();
                     $oldHeld = app(RoomReservations::class)->count($oldRoom, $registration->id);
                     $oldTotal = $oldActive + $oldHeld;
@@ -78,12 +82,10 @@ class PlaceResidenceRegistration
             }
         }
 
-        $occupancy = PenempatanKamar::query()
-            ->where('kamar_id', $room->id)
-            ->where('status', 'aktif')
-            ->where('mahasiswa_id', '!=', $registration->student_profile_id)
-            ->lockForUpdate()
-            ->count();
+        $reservations = app(RoomReservations::class);
+        $targetPeriod = $registration->periode;
+        $isUpcomingTarget = $targetPeriod !== null && $targetPeriod->isUpcomingOpen();
+        $occupancy = $reservations->occupiedCountForPeriod($room, $targetPeriod, $registration->student_profile_id, lock: true);
 
         if ($occupancy >= $room->kapasitas) {
             throw ValidationException::withMessages(['kamar_id' => 'Kamar sudah penuh.']);
@@ -91,20 +93,29 @@ class PlaceResidenceRegistration
         $isFullRoomBasis = in_array($registration->billing_basis, ['room', 'group'], true);
         $isTemporaryExclusive = in_array($registration->stay_kind, ['non_student', 'summer_course'], true);
         $isExclusiveRoom = $isFullRoomBasis || $isTemporaryExclusive;
-        if ($isExclusiveRoom && ! $registration->room_contract_id && ($occupancy > 0 || app(RoomReservations::class)->count($room, $registration->id) > 0)) {
+        if ($isExclusiveRoom && ! $registration->room_contract_id && ($occupancy > 0 || $reservations->count($room, $registration->id, null, null, $isUpcomingTarget ? $targetPeriod->id : null) > 0)) {
             throw ValidationException::withMessages(['kamar_id' => 'Sewa kamar eksklusif membutuhkan seluruh kamar yang kosong.']);
         }
+
+        $normalizedUnit = $registration->rate_unit === 'period' ? 'year' : (string) $registration->rate_unit;
+        $effectiveStart = ($registration->stay_kind === 'regular' && in_array($normalizedUnit, ['year', 'semester'], true))
+            ? ($targetPeriod?->tanggal_mulai?->toDateString() ?? $registration->starts_at?->toDateString() ?? now()->toDateString())
+            : ($registration->stay_kind === 'regular' && $normalizedUnit === 'month'
+                ? today()->toDateString()
+                : ($registration->starts_at?->toDateString() ?? now()->toDateString()));
 
         $placement = PenempatanKamar::query()->create([
             'mahasiswa_id' => $registration->student_profile_id,
             'kamar_id' => $room->id,
             'periode_id' => $registration->periode_id,
-            'tanggal_mulai' => $registration->starts_at ?? now()->toDateString(),
+            'tanggal_mulai' => $effectiveStart,
             'status' => 'aktif',
             'diproses_oleh' => $officerId,
         ]);
 
-        $room->update(['status' => $isExclusiveRoom || $occupancy + 1 >= $room->kapasitas ? 'penuh' : 'terisi_sebagian']);
+        if (! $isUpcomingTarget) {
+            $room->update(['status' => $isExclusiveRoom || $occupancy + 1 >= $room->kapasitas ? 'penuh' : 'terisi_sebagian']);
+        }
         $registration->studentProfile()->update(['periode_id' => $registration->periode_id]);
 
         return $placement;

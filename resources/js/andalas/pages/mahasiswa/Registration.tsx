@@ -81,8 +81,12 @@ type Props = {
         nama_periode: string;
         status: string;
         angkatan_maba?: number | string | null;
+        tanggal_mulai?: string | null;
+        tanggal_selesai?: string | null;
+        registration_opened_at?: string | null;
         reservation_hours?: number;
     }>;
+    is_upcoming_academic_year?: boolean;
     rooms?: Room[];
     rates?: Array<{
         gedung_id: string;
@@ -200,6 +204,7 @@ export default function Registration({
     policy_day_basis = 'nights',
     initialUser,
     periode = [],
+    is_upcoming_academic_year = false,
     rooms = [],
     rates = [],
     templates = [],
@@ -209,7 +214,9 @@ export default function Registration({
     room_invitations = [],
     continuation = null,
 }: Props) {
-    const periods = periode.filter((p) => p.status === 'aktif');
+    const periods = periode.filter(
+        (p) => p.status === 'aktif' || Boolean(p.registration_opened_at),
+    );
     const kipk = initialUser?.is_kipk === true;
     const isAsnInit =
         initialUser?.client_profile_category === 'asn' ||
@@ -274,15 +281,18 @@ export default function Registration({
             initialUser?.client_profile_category === 'international_student' ||
             initialUser?.client_profile_category ===
                 'international_free_facility');
+    const hasCohortComparison =
+        initialUser?.angkatan != null &&
+        selectedPeriod?.angkatan_maba != null;
     const isMaba =
         !isAsn &&
         !isExternalCampus &&
         !isInternationalOrPostgrad &&
-        ((initialUser?.angkatan != null &&
-            selectedPeriod?.angkatan_maba != null &&
-            Number(initialUser.angkatan) ===
-                Number(selectedPeriod.angkatan_maba)) ||
-            initialUser?.student_stage === 'Mahasiswa binaan');
+        (hasCohortComparison
+            ? Number(initialUser.angkatan) ===
+              Number(selectedPeriod.angkatan_maba)
+            : !canContinue &&
+              initialUser?.student_stage === 'Mahasiswa binaan');
     const isSeniorMonthlyEligible =
         !isAsn &&
         initialUser?.angkatan != null &&
@@ -499,11 +509,13 @@ export default function Registration({
                     !pending_room_placement &&
                     !(initialUser?.status_huni === 'aktif' && !canContinue) && (
                         <p>
-                            {kipk
-                                ? 'Terdaftar sebagai pendaftar KIP-K. Sistem menempatkan kamar sesuai prioritas dan kapasitas.'
-                                : isAsn
-                                  ? 'Penghuni ASN / Dosen. Pilih unit Rusun ASN yang tersedia sesuai kategori Anda.'
-                                  : `${initialUser?.student_stage ? `${initialUser.student_stage}. ` : ''}Pilih kamar yang tersedia sesuai kategori Anda.`}
+                            {canContinue && selectedPeriod
+                                ? `Pendaftaran Lanjut Hunian Tahun Ajaran ${selectedPeriod.nama_periode}${is_upcoming_academic_year ? ' (Tahun Ajaran Baru)' : ''}. Anda tercatat sebagai calon Mahasiswa Hunian sehingga pilihan tarif Per Tahun dan Per 6 Bulan tersedia.`
+                                : kipk
+                                  ? 'Terdaftar sebagai pendaftar KIP-K. Sistem menempatkan kamar sesuai prioritas dan kapasitas.'
+                                  : isAsn
+                                    ? 'Penghuni ASN / Dosen. Pilih unit Rusun ASN yang tersedia sesuai kategori Anda.'
+                                    : `${initialUser?.student_stage ? `${initialUser.student_stage}. ` : ''}Pilih kamar yang tersedia sesuai kategori Anda.`}
                         </p>
                     )}
                 {initialUser?.inactive_reason === 'letter_issued' && (
@@ -825,7 +837,9 @@ export default function Registration({
                                                 : `Lanjut Hunian Tahun Ajaran Baru (${continuation.to_period ?? 'Periode Baru'}) — Mahasiswa Hunian`}
                                         </p>
                                         <span className="badge badge-primary badge-sm">
-                                            Tanpa Check-Out Fisik
+                                            {is_upcoming_academic_year
+                                                ? 'Pendaftaran Tahun Ajaran Baru'
+                                                : 'Lanjut Hunian'}
                                         </span>
                                     </div>
                                     <p className="text-base-content/80 text-xs">
@@ -861,11 +875,13 @@ export default function Registration({
                                                 <strong>
                                                     Mahasiswa Hunian
                                                 </strong>{' '}
-                                                (berlaku sampai check-out). Anda
-                                                dapat tetap di kamar saat ini,
-                                                pindah gedung / tipe kamar,
-                                                serta memilih skema pembayaran
-                                                yang sesuai tahun studi Anda.
+                                                (pilihan tarif per tahun dan per
+                                                6 bulan tersedia). Setelah Anda
+                                                menyelesaikan check-out dari
+                                                kamar lama, sistem otomatis
+                                                mengaktifkan hunian Anda pada
+                                                kamar yang dipilih untuk tahun
+                                                ajaran baru.
                                             </>
                                         )}
                                     </p>

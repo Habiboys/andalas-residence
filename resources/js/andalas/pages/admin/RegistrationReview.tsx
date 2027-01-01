@@ -14,7 +14,6 @@ import {
 import { assignRoom, sponsor, update } from '@/routes/andalas/registrations';
 import { show as showWorkflowRegistration } from '@/routes/residence/registrations';
 import { registrationReview as adminPage } from '@/routes/admin';
-import { registrationReview as adminLayananPage } from '@/routes/admin_layanan';
 
 type Room = {
     id: string;
@@ -111,10 +110,7 @@ export default function RegistrationReview({
         if (query.sortBy) parameters.sort_by = query.sortBy;
         if (query.filters.status) parameters.status = query.filters.status;
         const routeOptions = { query: parameters };
-        const url =
-            role === 'admin_layanan'
-                ? adminLayananPage.url(routeOptions)
-                : adminPage.url(routeOptions);
+        const url = adminPage.url(routeOptions);
 
         setRequestError(null);
         router.get(

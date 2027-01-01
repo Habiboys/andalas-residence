@@ -56,6 +56,12 @@ export interface User {
     assigned_building_supports_binaan?: boolean;
     assigned_building_requires_go?: boolean;
     foto_profil?: string;
+    binaan_renewal_notice?: {
+        period_id: string;
+        period_name: string;
+        message: string;
+        register_url: string;
+    } | null;
 }
 
 interface AuthContextType {

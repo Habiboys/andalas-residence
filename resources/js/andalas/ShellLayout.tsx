@@ -40,6 +40,7 @@ import Sidebar, {
 } from './components/Sidebar';
 import { AccessibilityMenu } from './components/AccessibilityMenu';
 import { NavSearchModal } from './components/NavSearchModal';
+import { Modal } from './components/ui';
 
 const ROUTE_KEY_ALIASES: Record<string, string> = {
     'data-mahasiswa': 'mahasiswa',
@@ -73,6 +74,50 @@ function ShellInner({
     const [mobileOpen, setMobileOpen] = useState(false);
     const [userMenuOpen, setUserMenuOpen] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
+    const binaanNotice = currentUser?.binaan_renewal_notice ?? null;
+    const binaanNoticeStorageKey = binaanNotice
+        ? `andalas_binaan_notice_dismissed_${binaanNotice.period_id}`
+        : null;
+    const [binaanNoticeDismissed, setBinaanNoticeDismissed] = useState<boolean>(
+        () => {
+            if (!binaanNoticeStorageKey || typeof window === 'undefined') {
+                return false;
+            }
+            try {
+                return (
+                    window.sessionStorage.getItem(binaanNoticeStorageKey) ===
+                    '1'
+                );
+            } catch {
+                return false;
+            }
+        },
+    );
+
+    useEffect(() => {
+        if (!binaanNoticeStorageKey || typeof window === 'undefined') {
+            setBinaanNoticeDismissed(false);
+            return;
+        }
+        try {
+            setBinaanNoticeDismissed(
+                window.sessionStorage.getItem(binaanNoticeStorageKey) === '1',
+            );
+        } catch {
+            setBinaanNoticeDismissed(false);
+        }
+    }, [binaanNoticeStorageKey]);
+
+    const dismissBinaanNotice = () => {
+        setBinaanNoticeDismissed(true);
+        if (binaanNoticeStorageKey && typeof window !== 'undefined') {
+            try {
+                window.sessionStorage.setItem(binaanNoticeStorageKey, '1');
+            } catch {
+                // Ignore storage access restrictions.
+            }
+        }
+    };
 
     // `/` focuses the navbar search, except when typing in a field.
     useEffect(() => {
@@ -210,7 +255,9 @@ function ShellInner({
                     ? fasilitatorRoutes.kelolaKamar.url()
                     : role === 'admin_aset'
                       ? adminAsetRoutes.kelolaKamar.url()
-                      : adminRoutes.kelolaKamar.url(),
+                      : role === 'admin_layanan'
+                        ? adminLayananRoutes.kelolaKamar.url()
+                        : adminRoutes.kelolaKamar.url(),
             );
             return;
         }
@@ -718,6 +765,53 @@ function ShellInner({
                     onClick={() => setUserMenuOpen(false)}
                     className="fixed inset-0 z-10 cursor-default"
                 />
+            )}
+
+            {binaanNotice !== null && (
+                <Modal
+                    open={
+                        !binaanNoticeDismissed &&
+                        currentPage !== 'registration'
+                    }
+                    onClose={dismissBinaanNotice}
+                    title="PEMBERITAHUAN UNTUK MAHASISWA BINAAN ANDALAS RESIDENCE"
+                >
+                    <div className="space-y-4 text-sm">
+                        <div className="border-primary/25 bg-primary/5 rounded-xl border p-4 leading-relaxed">
+                            <p className="font-medium">
+                                {binaanNotice.message}
+                            </p>
+                        </div>
+                        <p className="text-base-content/70 text-xs">
+                            Sebagai mahasiswa binaan yang melanjutkan hunian ke
+                            Tahun Ajaran{' '}
+                            <strong>{binaanNotice.period_name}</strong>, status
+                            Anda pada tahun ajaran baru adalah{' '}
+                            <strong>Mahasiswa Hunian</strong> dengan pilihan
+                            satuan tarif <strong>Per Tahun</strong> maupun{' '}
+                            <strong>Per 6 Bulan</strong>.
+                        </p>
+                        <div className="flex flex-wrap justify-end gap-2 pt-1">
+                            <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={dismissBinaanNotice}
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() => {
+                                    dismissBinaanNotice();
+                                    router.visit(binaanNotice.register_url);
+                                }}
+                            >
+                                Daftar Sekarang
+                            </button>
+                        </div>
+                    </div>
+                </Modal>
             )}
         </div>
     );

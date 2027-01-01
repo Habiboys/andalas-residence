@@ -7,6 +7,7 @@ import { workflow as residenceWorkflow } from '@/routes/residence';
 import {
     ExecutiveDashboardView,
     type DashboardBuilding,
+    type DashboardPeriodMaps,
     type ExecutiveDashboardData,
 } from '../../components/ExecutiveDashboardView';
 import { StatusBadge, Table } from '../../components/ui';
@@ -111,12 +112,16 @@ export default function AdminDashboard({
     pembayaran = [],
     executive_dashboard,
     gedung = [],
+    upcoming_gedung = null,
+    period_maps = null,
     can_update_room_status = false,
 }: {
     stats?: DashboardStats;
     pembayaran?: PembayaranRow[];
     executive_dashboard?: ExecutiveDashboardData;
     gedung?: DashboardBuilding[];
+    upcoming_gedung?: DashboardBuilding[] | null;
+    period_maps?: DashboardPeriodMaps | null;
     can_update_room_status?: boolean;
 }) {
     const role = String(usePage().props.role ?? 'staff_admin');
@@ -135,7 +140,7 @@ export default function AdminDashboard({
             ? layanan.riwayatPenghuni.url()
             : admin.riwayatPenghuni.url(),
         roomMap: isLayanan
-            ? '#pemetaan-kamar-section'
+            ? layanan.pemetaanKamar.url()
             : admin.pemetaanKamar.url(),
         finance: isLayanan ? layanan.keuangan.url() : admin.keuangan.url(),
         workflow: residenceWorkflow.url(),
@@ -237,6 +242,8 @@ export default function AdminDashboard({
             data={data}
             links={links}
             gedung={gedung}
+            upcomingGedung={upcoming_gedung}
+            periodMaps={period_maps}
             canUpdateRoomStatus={can_update_room_status}
             extraBottomContent={
                 <section className="space-y-3">

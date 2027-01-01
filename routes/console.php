@@ -3,6 +3,7 @@
 use App\Actions\Checkout\AutoApproveExpiredCheckouts;
 use App\Actions\Checkout\EndTemporaryStays;
 use App\Jobs\SendDamageReportNotification;
+use App\Services\AcademicPeriodService;
 use App\Services\RoomReservations;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -15,6 +16,7 @@ Artisan::command('inspire', function () {
 
 Schedule::call(fn () => app(RoomReservations::class)->expire())->name('expire-residence-reservations')->everyMinute()->withoutOverlapping();
 Schedule::call(fn () => app(EndTemporaryStays::class)->handle())->name('end-temporary-stays')->everyMinute()->withoutOverlapping();
+Schedule::call(fn () => app(AcademicPeriodService::class)->syncAcademicYear())->name('sync-academic-year')->hourly()->withoutOverlapping();
 Schedule::call(fn () => app(AutoApproveExpiredCheckouts::class)->handle())->name('auto-approve-expired-checkouts')->hourly()->withoutOverlapping();
 
 Artisan::command('damage-reports:retry-notifications', function (): void {
