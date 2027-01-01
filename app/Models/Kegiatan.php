@@ -28,9 +28,16 @@ class Kegiatan extends BaseModel
         return $this->hasOne(AttendanceSession::class, 'kegiatan_id');
     }
 
+    /** @return BelongsTo<Gedung, $this> */
     public function gedung(): BelongsTo
     {
         return $this->belongsTo(Gedung::class);
+    }
+
+    /** @return BelongsTo<JenisKegiatan, $this> */
+    public function jenisKegiatan(): BelongsTo
+    {
+        return $this->belongsTo(JenisKegiatan::class, 'jenis_kegiatan_id');
     }
 
     public function allowsFacilitator(User $user): bool

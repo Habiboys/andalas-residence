@@ -56,6 +56,7 @@ use App\Models\VirtualAccount;
 use App\Services\AttendanceEligibility;
 use App\Services\AttendanceStatusResolver;
 use App\Services\DamageReportAccess;
+use App\Services\ExecutiveDashboardMetrics;
 use App\Services\MasterDataService;
 use App\Services\MonthlyAttendanceRecapService;
 use App\Services\MonthlyLeaveAllowance;
@@ -194,6 +195,11 @@ class RolePageController extends Controller
                     ? $request->user()->parentStudentLinks()->with(['studentProfile.user', 'studentProfile.penempatanKamar.kamar.lantai.gedung'])->get()
                     : [],
                 'pembayaran' => $this->payments($request),
+                ...($request->user()->hasAnyRole(['superadmin', 'staff_admin', 'admin_layanan', 'pimpinan']) ? [
+                    'executive_dashboard' => app(ExecutiveDashboardMetrics::class)->build($request->user()),
+                    'gedung' => $this->gedungTree($request->user()),
+                    'can_update_room_status' => $request->user()->can('gedung.manage') || $request->user()->can('room-availability.manage'),
+                ] : []),
                 ...($request->user()->hasRole('pimpinan') ? [
                     'keuangan' => TransaksiKeuangan::query()->latest()->get(),
                     'tiket' => $this->tickets($request),
@@ -1553,7 +1559,7 @@ class RolePageController extends Controller
         if ($reviewer) {
             $this->authorizePermission($request, 'perizinan.review');
         }
-        $monitor = $request->user()->hasRole('staff_admin');
+        $monitor = $request->user()->hasAnyRole(['staff_admin', 'pimpinan']);
         $query = PengajuanIzinPulang::with([
             'mahasiswa.user:id,nama,nim_nip,no_hp',
             'mahasiswa.penempatanKamar' => fn ($q) => $q->where('status', 'aktif')->with('kamar:id,nomor_kamar'),

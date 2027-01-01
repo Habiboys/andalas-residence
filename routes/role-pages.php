@@ -15,7 +15,7 @@ $pages = [
     'admin_aset' => ['dashboard', 'pemetaan-kamar', 'kelola-bangunan', 'kelola-kamar', 'kelola-aset', 'stok-aset'],
     'orang_tua' => ['dashboard'],
     'teknisi' => ['dashboard', 'tiket', 'update-tiket', 'riwayat-penilaian'],
-    'pimpinan' => ['dashboard', 'riwayat-penghuni', 'laporan-keuangan', 'laporan-aset'],
+    'pimpinan' => ['dashboard', 'mahasiswa', 'riwayat-penghuni', 'pemetaan-kamar', 'perizinan', 'laporan-keuangan', 'laporan-aset'],
 ];
 
 Route::middleware('role:superadmin|staff_admin|admin_layanan|fasilitator')->group(function () {
@@ -96,6 +96,7 @@ $componentAliases = [
     'admin.mahasiswa' => 'admin/data-mahasiswa',
     'admin_layanan.mahasiswa' => 'admin/data-mahasiswa',
     'fasilitator.mahasiswa' => 'admin/data-mahasiswa',
+    'pimpinan.mahasiswa' => 'admin/data-mahasiswa',
     'admin_layanan.riwayat-penghuni' => 'admin/riwayat-penghuni',
     'pimpinan.riwayat-penghuni' => 'admin/riwayat-penghuni',
     'admin_layanan.verifikasi-pembayaran' => 'admin/verifikasi-pembayaran',
@@ -103,6 +104,8 @@ $componentAliases = [
     'admin_aset.pemetaan-kamar' => 'admin/pemetaan-kamar',
     'fasilitator.pemetaan-kamar' => 'admin/pemetaan-kamar',
     'go.pemetaan-kamar' => 'admin/pemetaan-kamar',
+    'pimpinan.pemetaan-kamar' => 'admin/pemetaan-kamar',
+    'pimpinan.perizinan' => 'admin/perizinan',
     'admin_aset.kelola-bangunan' => 'admin/kelola-bangunan',
     'admin_aset.kelola-kamar' => 'admin/kelola-kamar',
     'fasilitator.kelola-kamar' => 'admin/kelola-kamar',
@@ -129,6 +132,7 @@ foreach ($pages as $role => $rolePages) {
                 'admin.mahasiswa' => 'data-mahasiswa',
                 'admin_layanan.mahasiswa' => 'data-mahasiswa',
                 'fasilitator.mahasiswa' => 'data-mahasiswa',
+                'pimpinan.mahasiswa' => 'data-mahasiswa',
                 'admin_layanan.verifikasi-pembayaran' => 'verifikasi-pembayaran',
                 'admin_layanan.penempatan-kamar' => 'penempatan-kamar',
                 'admin_aset.pemetaan-kamar' => 'pemetaan-kamar',

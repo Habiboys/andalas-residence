@@ -1,23 +1,17 @@
 import { Link, usePage } from '@inertiajs/react';
-import {
-    ChartCard,
-    DonutChart,
-    OccupancyChart,
-    TrendAreaChart,
-    TrendBarChart,
-    TrendLineChart,
-} from '../../components/charts';
+import { ArrowUpRight } from 'lucide-react';
 import * as admin from '@/routes/admin';
 import * as layanan from '@/routes/admin_layanan';
-import { PageHeader, StatCard, Table, StatusBadge } from '../../components/ui';
+import { index as damageReportsIndex } from '@/routes/damage-reports';
+import { workflow as residenceWorkflow } from '@/routes/residence';
+import {
+    ExecutiveDashboardView,
+    type DashboardBuilding,
+    type ExecutiveDashboardData,
+} from '../../components/ExecutiveDashboardView';
+import { StatusBadge, Table } from '../../components/ui';
+import { formatRupiah } from '../../lib/format';
 import type { DashboardStats } from '../../lib/types';
-
-const formatRupiah = (n: number) =>
-    new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        minimumFractionDigits: 0,
-    }).format(n);
 
 type PembayaranRow = {
     id: string;
@@ -29,19 +23,132 @@ type PembayaranRow = {
     mahasiswa?: { user?: { nim_nip?: string; nama?: string } };
 };
 
+function buildFallbackData(
+    stats?: DashboardStats,
+    pembayaran: PembayaranRow[] = [],
+): ExecutiveDashboardData {
+    const totalRooms = stats?.okupansi.total_kamar ?? 0;
+    const emptyRooms = stats?.okupansi.kosong ?? 0;
+    const occupiedRooms = Math.max(0, totalRooms - emptyRooms);
+    const pendingPayments = pembayaran.filter(
+        (p) => p.status === 'menunggu_verifikasi',
+    );
+
+    return {
+        generated_at: new Date().toISOString(),
+        timezone: 'Asia/Jakarta',
+        month_label: new Date().toLocaleDateString('id-ID', {
+            month: 'long',
+            year: 'numeric',
+        }),
+        pending_approvals: stats?.pengajuan_pending ?? 0,
+        pending_payments_count:
+            stats?.pembayaran_pending ?? pendingPayments.length,
+        residents: {
+            total_aktif: stats?.penghuni_aktif ?? 0,
+            mahasiswa_binaan: 0,
+            mahasiswa_hunian: 0,
+            penghuni_asn: 0,
+            mahasiswa_internasional: 0,
+        },
+        rooms: {
+            total_kamar: totalRooms,
+            kamar_rusak: 0,
+            kamar_maintenance: 0,
+            kamar_dengan_laporan_rusak: 0,
+            kamar_kotor: 0,
+            kamar_siap_huni: emptyRooms,
+            kamar_sudah_diisi: occupiedRooms,
+            kamar_penuh: stats?.okupansi.penuh ?? 0,
+            kamar_terisi_sebagian: Math.max(
+                0,
+                occupiedRooms - (stats?.okupansi.penuh ?? 0),
+            ),
+            persentase_terisi:
+                totalRooms > 0
+                    ? Math.round((occupiedRooms / totalRooms) * 100)
+                    : 0,
+        },
+        damage_reports: {
+            aktif: stats?.tiket_aktif ?? 0,
+            menunggu: 0,
+            dikerjakan: 0,
+            selesai_bulan_ini: 0,
+            total: stats?.tiket_aktif ?? 0,
+        },
+        finance: {
+            pemasukan_bulan_ini: 0,
+            pemasukan_total: 0,
+            pengeluaran_bulan_ini: 0,
+            menunggu_verifikasi_nominal: pendingPayments.reduce(
+                (sum, p) => sum + Number(p.nominal ?? 0),
+                0,
+            ),
+            menunggu_verifikasi_jumlah: pendingPayments.length,
+        },
+        monthly_activity: {
+            pendaftar_bulan_ini: 0,
+            checkout_bulan_ini: 0,
+            checkout_selesai_bulan_ini: 0,
+        },
+        leaves: {
+            sedang_izin: 0,
+            menunggu_persetujuan: 0,
+            total_bulan_ini: 0,
+        },
+        charts: {
+            by_faculty: [],
+            by_cohort: [],
+            by_gender: { laki_laki: 0, perempuan: 0, lainnya: 0, total: 0 },
+            weekly_revenue: [],
+            subuh_daily_ah: [],
+        },
+    };
+}
+
 export default function AdminDashboard({
     stats,
     pembayaran = [],
+    executive_dashboard,
+    gedung = [],
+    can_update_room_status = false,
 }: {
     stats?: DashboardStats;
     pembayaran?: PembayaranRow[];
+    executive_dashboard?: ExecutiveDashboardData;
+    gedung?: DashboardBuilding[];
+    can_update_room_status?: boolean;
 }) {
+    const role = String(usePage().props.role ?? 'staff_admin');
+    const isLayanan = role === 'admin_layanan';
+
+    const paymentVerifyUrl = isLayanan
+        ? layanan.verifikasiPembayaran.url()
+        : admin.verifikasiPembayaran.url();
+
+    const links = {
+        damageReports: damageReportsIndex.url(),
+        residents: isLayanan
+            ? layanan.mahasiswa.url()
+            : admin.mahasiswa.url(),
+        residentHistory: isLayanan
+            ? layanan.riwayatPenghuni.url()
+            : admin.riwayatPenghuni.url(),
+        roomMap: isLayanan
+            ? '#pemetaan-kamar-section'
+            : admin.pemetaanKamar.url(),
+        finance: isLayanan ? layanan.keuangan.url() : admin.keuangan.url(),
+        workflow: residenceWorkflow.url(),
+        leaves: isLayanan ? residenceWorkflow.url() : admin.perizinan.url(),
+    };
+
+    const data =
+        executive_dashboard ?? buildFallbackData(stats, pembayaran);
+
     const pendingPembayaran = (pembayaran ?? []).filter(
         (p) => p.status === 'menunggu_verifikasi',
     );
 
-    const isVerifiedPayment = (status?: string) =>
-        ['lunas', 'terverifikasi'].includes(status ?? '');
     const formatPaymentKind = (jenis?: string) => {
         const labels: Record<string, string> = {
             sewa_asrama: 'Sewa Asrama',
@@ -53,87 +160,16 @@ export default function AdminDashboard({
             perpanjangan: 'Perpanjangan',
             listrik_air: 'Listrik & Air',
         };
-        if (!jenis) return 'Belum dikategorikan';
+        if (!jenis) {
+            return 'Belum dikategorikan';
+        }
         return labels[jenis] ?? jenis;
     };
-
-    const role = usePage().props.role;
-    const paymentUrl =
-        role === 'admin_layanan'
-            ? layanan.verifikasiPembayaran.url()
-            : admin.verifikasiPembayaran.url();
-    const monthly = Object.values(
-        pembayaran
-            .filter(
-                (item) => isVerifiedPayment(item.status) && item.created_at,
-            )
-            .reduce<Record<string, { bulan: string; total: number }>>(
-                (result, item) => {
-                    const month = item.created_at!.slice(0, 7);
-                    result[month] ??= { bulan: month, total: 0 };
-                    result[month].total += Number(item.nominal ?? 0);
-                    return result;
-                },
-                {},
-            ),
-    ).sort((a, b) => a.bulan.localeCompare(b.bulan));
-    const okupansiPct = stats
-        ? Math.round(
-              ((stats.okupansi.total_kamar - stats.okupansi.kosong) /
-                  Math.max(stats.okupansi.total_kamar, 1)) *
-                  100,
-          )
-        : 0;
-    const paymentTypes = Object.values(
-        pembayaran.reduce<Record<string, { jenis: string; jumlah: number }>>(
-            (result, item) => {
-                const jenis = formatPaymentKind(item.jenis_pembayaran);
-                result[jenis] ??= { jenis, jumlah: 0 };
-                result[jenis].jumlah += 1;
-                return result;
-            },
-            {},
-        ),
-    );
-    const paymentActivity = Object.values(
-        pembayaran.reduce<
-            Record<
-                string,
-                {
-                    bulan: string;
-                    menunggu: number;
-                    terverifikasi: number;
-                    ditolak: number;
-                }
-            >
-        >((result, item) => {
-            if (!item.created_at) {
-                return result;
-            }
-            const bulan = item.created_at.slice(0, 7);
-            result[bulan] ??= {
-                bulan,
-                menunggu: 0,
-                terverifikasi: 0,
-                ditolak: 0,
-            };
-            if (item.status === 'menunggu_verifikasi') {
-                result[bulan].menunggu += 1;
-            }
-            if (isVerifiedPayment(item.status)) {
-                result[bulan].terverifikasi += 1;
-            }
-            if (item.status === 'ditolak') {
-                result[bulan].ditolak += 1;
-            }
-            return result;
-        }, {}),
-    ).sort((a, b) => a.bulan.localeCompare(b.bulan));
 
     const tableColumns = [
         {
             key: 'nim',
-            label: 'NIM',
+            label: 'NIM / Identitas',
             render: (row: Record<string, unknown>) =>
                 String(
                     (row.mahasiswa as PembayaranRow['mahasiswa'])?.user
@@ -184,7 +220,10 @@ export default function AdminDashboard({
             key: 'aksi',
             label: 'Aksi',
             render: () => (
-                <Link className="btn btn-xs btn-primary" href={paymentUrl}>
+                <Link
+                    className="btn btn-xs btn-primary"
+                    href={paymentVerifyUrl}
+                >
                     Verifikasi
                 </Link>
             ),
@@ -192,150 +231,46 @@ export default function AdminDashboard({
     ];
 
     return (
-        <div className="space-y-6">
-            <PageHeader
-                title="Dashboard Administrasi"
-                subtitle="Ringkasan aktivitas dan status terkini asrama"
-            />
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard
-                    label="Penghuni Aktif"
-                    value={stats?.penghuni_aktif ?? 0}
-                    color="green"
-                />
-                <StatCard
-                    label="Pengajuan Pending"
-                    value={stats?.pengajuan_pending ?? 0}
-                    color="gold"
-                />
-                <StatCard
-                    label="Tiket Aktif"
-                    value={stats?.tiket_aktif ?? 0}
-                    color="red"
-                />
-                <StatCard
-                    label="Tingkat Okupansi"
-                    value={`${okupansiPct}%`}
-                    color="green"
-                />
-            </div>
-
-            <div className="grid gap-4 xl:grid-cols-3">
-                <ChartCard
-                    title="Keterisian kamar"
-                    subtitle="Kamar yang memiliki penghuni"
-                >
-                    <OccupancyChart
-                        total={stats?.okupansi.total_kamar ?? 0}
-                        empty={stats?.okupansi.kosong ?? 0}
+        <ExecutiveDashboardView
+            title="Dashboard Administrasi"
+            subtitle="Ringkasan operasional, hunian, keuangan, dan pembinaan Andalas Residence"
+            data={data}
+            links={links}
+            gedung={gedung}
+            canUpdateRoomStatus={can_update_room_status}
+            extraBottomContent={
+                <section className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 className="font-display text-base font-bold">
+                                Pembayaran Menunggu Verifikasi (
+                                {pendingPembayaran.length})
+                            </h2>
+                            <p className="text-base-content/60 text-xs">
+                                Daftar bukti pembayaran terbaru yang perlu
+                                dikonfirmasi oleh bagian keuangan.
+                            </p>
+                        </div>
+                        <Link
+                            href={paymentVerifyUrl}
+                            className="btn btn-outline btn-sm gap-1.5"
+                        >
+                            Buka Verifikasi Pembayaran
+                            <ArrowUpRight className="size-3.5" />
+                        </Link>
+                    </div>
+                    <Table
+                        columns={tableColumns}
+                        data={
+                            pendingPembayaran as unknown as Record<
+                                string,
+                                unknown
+                            >[]
+                        }
+                        emptyMessage="Tidak ada pembayaran yang menunggu verifikasi."
                     />
-                </ChartCard>
-                <ChartCard
-                    title="Status pembayaran"
-                    subtitle="Distribusi bukti pembayaran yang tercatat"
-                >
-                    <DonutChart
-                        data={[
-                            {
-                                name: 'Terverifikasi',
-                                value: pembayaran.filter((p) =>
-                                    isVerifiedPayment(p.status),
-                                ).length,
-                                color: '#27745a',
-                            },
-                            {
-                                name: 'Menunggu',
-                                value: pendingPembayaran.length,
-                                color: '#dbad4a',
-                            },
-                            {
-                                name: 'Ditolak',
-                                value: pembayaran.filter(
-                                    (p) => p.status === 'ditolak',
-                                ).length,
-                                color: '#bc6676',
-                            },
-                        ]}
-                    />
-                </ChartCard>
-                <ChartCard
-                    title="Pembayaran terverifikasi"
-                    subtitle="Total per bulan berdasarkan tanggal pembayaran dicatat"
-                >
-                    <TrendAreaChart
-                        data={monthly}
-                        xKey="bulan"
-                        series={[
-                            {
-                                key: 'total',
-                                name: 'Pembayaran',
-                                color: '#578cc8',
-                            },
-                        ]}
-                        valueFormatter={formatRupiah}
-                    />
-                </ChartCard>
-            </div>
-            <div className="grid gap-4 xl:grid-cols-2">
-                <ChartCard
-                    title="Jenis pembayaran"
-                    subtitle="Jumlah transaksi yang tercatat menurut jenis pembayaran"
-                >
-                    <TrendBarChart
-                        data={paymentTypes}
-                        xKey="jenis"
-                        series={[
-                            {
-                                key: 'jumlah',
-                                name: 'Jumlah transaksi',
-                                color: '#578cc8',
-                            },
-                        ]}
-                    />
-                </ChartCard>
-                <ChartCard
-                    title="Aktivitas pembayaran"
-                    subtitle="Jumlah transaksi per status dan bulan pencatatan"
-                >
-                    <TrendLineChart
-                        data={paymentActivity}
-                        xKey="bulan"
-                        series={[
-                            {
-                                key: 'terverifikasi',
-                                name: 'Terverifikasi',
-                                color: '#27745a',
-                            },
-                            {
-                                key: 'menunggu',
-                                name: 'Menunggu verifikasi',
-                                color: '#dbad4a',
-                            },
-                            {
-                                key: 'ditolak',
-                                name: 'Ditolak',
-                                color: '#bc6676',
-                            },
-                        ]}
-                    />
-                </ChartCard>
-            </div>
-            <section className="space-y-4">
-                <h2 className="font-semibold">
-                    Pembayaran Menunggu Verifikasi
-                </h2>
-                <Table
-                    columns={tableColumns}
-                    data={
-                        pendingPembayaran as unknown as Record<
-                            string,
-                            unknown
-                        >[]
-                    }
-                    emptyMessage="Tidak ada pembayaran pending"
-                />
-            </section>
-        </div>
+                </section>
+            }
+        />
     );
 }

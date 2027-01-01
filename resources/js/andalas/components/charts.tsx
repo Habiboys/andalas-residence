@@ -83,11 +83,13 @@ function Chart({
     series,
     type,
     label,
+    height = 280,
 }: {
     options: ApexOptions;
     series: ApexOptions['series'];
     type: 'bar' | 'line' | 'area' | 'donut' | 'radialBar';
     label: string;
+    height?: number;
 }) {
     const [mounted, setMounted] = useState(false);
     useEffect(() => setMounted(true), []);
@@ -99,7 +101,7 @@ function Chart({
                         options={options}
                         series={series}
                         type={type}
-                        height={280}
+                        height={height}
                         width="100%"
                     />
                 </Suspense>
@@ -186,6 +188,150 @@ export function TrendLineChart(props: TrendProps) {
 }
 export function TrendAreaChart(props: TrendProps) {
     return <TrendChart {...props} type="area" />;
+}
+
+export function HorizontalBarChart({
+    data,
+    xKey,
+    yKey,
+    seriesName = 'Jumlah',
+    color = '#27745a',
+    valueFormatter,
+}: {
+    data: Array<Record<string, unknown>>;
+    xKey: string;
+    yKey: string;
+    seriesName?: string;
+    color?: string;
+    valueFormatter?: (value: number) => string;
+}) {
+    const base = useOptions();
+    if (!data.length) {
+        return (
+            <div className="text-base-content/60 flex h-70 items-center justify-center text-sm">
+                Belum ada data untuk ditampilkan.
+            </div>
+        );
+    }
+    const dynamicHeight = Math.max(280, Math.min(460, data.length * 34 + 60));
+    const options: ApexOptions = {
+        ...base,
+        chart: {
+            ...base.chart,
+            height: dynamicHeight,
+        },
+        colors: [color],
+        plotOptions: {
+            bar: {
+                horizontal: true,
+                borderRadius: 5,
+                barHeight: '62%',
+            },
+        },
+        dataLabels: {
+            enabled: true,
+            offsetX: 6,
+            style: { fontSize: '11px', fontWeight: 600 },
+            formatter: (val) =>
+                valueFormatter
+                    ? valueFormatter(Number(val))
+                    : Number(val).toLocaleString('id-ID'),
+        },
+        xaxis: {
+            categories: data.map((row) => String(row[xKey] ?? '')),
+            labels: {
+                formatter: (val) =>
+                    valueFormatter
+                        ? valueFormatter(Number(val))
+                        : Number(val).toLocaleString('id-ID', {
+                              maximumFractionDigits: 0,
+                          }),
+            },
+            axisBorder: { show: false },
+            axisTicks: { show: false },
+        },
+        yaxis: {
+            labels: {
+                maxWidth: 190,
+                style: { fontSize: '12px' },
+            },
+        },
+        tooltip: { ...base.tooltip, y: { formatter: valueFormatter } },
+    };
+
+    return (
+        <Chart
+            type="bar"
+            options={options}
+            series={[
+                {
+                    name: seriesName,
+                    data: data.map((row) => Number(row[yKey] ?? 0)),
+                },
+            ]}
+            label={seriesName}
+            height={dynamicHeight}
+        />
+    );
+}
+
+export function StackedBarChart({
+    data,
+    xKey,
+    series,
+    valueFormatter,
+}: TrendProps) {
+    const base = useOptions();
+    if (!data.length) {
+        return (
+            <div className="text-base-content/60 flex h-70 items-center justify-center text-sm">
+                Belum ada data kegiatan Subuh pada periode ini.
+            </div>
+        );
+    }
+    const options: ApexOptions = {
+        ...base,
+        chart: {
+            ...base.chart,
+            stacked: true,
+        },
+        colors: series.map((item) => item.color),
+        plotOptions: {
+            bar: {
+                borderRadius: 4,
+                columnWidth: '52%',
+            },
+        },
+        xaxis: {
+            categories: data.map((row) => String(row[xKey] ?? '')),
+            axisBorder: { show: false },
+            axisTicks: { show: false },
+        },
+        yaxis: {
+            min: 0,
+            labels: {
+                formatter:
+                    valueFormatter ??
+                    ((value) =>
+                        value.toLocaleString('id-ID', {
+                            maximumFractionDigits: 0,
+                        })),
+            },
+        },
+        tooltip: { ...base.tooltip, y: { formatter: valueFormatter } },
+    };
+
+    return (
+        <Chart
+            type="bar"
+            options={options}
+            series={series.map((item) => ({
+                name: item.name,
+                data: data.map((row) => Number(row[item.key] ?? 0)),
+            }))}
+            label={series.map((item) => item.name).join(', ')}
+        />
+    );
 }
 
 export function DonutChart({

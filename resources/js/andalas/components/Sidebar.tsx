@@ -451,13 +451,25 @@ const PIMPINAN_NAV: NavGroup[] = [
         ],
     },
     {
-        group: 'Laporan',
+        group: 'Operasional & Penghuni',
         items: [
+            { label: 'Pemetaan Kamar', page: 'pemetaan-kamar', icon: Map },
+            { label: 'Data Penghuni', page: 'data-mahasiswa', icon: Users },
             {
                 label: 'Riwayat Penghuni',
                 page: 'riwayat-penghuni',
                 icon: History,
             },
+            {
+                label: 'Monitoring Perizinan',
+                page: 'perizinan',
+                icon: Inbox,
+            },
+        ],
+    },
+    {
+        group: 'Laporan',
+        items: [
             {
                 label: 'Rekap Tagihan (Clearing UKT)',
                 page: 'rekap-tagihan',

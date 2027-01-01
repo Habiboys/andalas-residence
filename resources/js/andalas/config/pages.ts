@@ -143,7 +143,10 @@ const GO_PAGES: Record<string, string> = {
 
 const PIMPINAN_PAGES: Record<string, string> = {
     dashboard: 'Dashboard Eksekutif',
+    'data-mahasiswa': 'Data Penghuni',
     'riwayat-penghuni': 'Riwayat Penghuni',
+    'pemetaan-kamar': 'Pemetaan Kamar',
+    perizinan: 'Monitoring Perizinan',
     'rekap-tagihan': 'Rekap Tagihan (Clearing UKT)',
     'laporan-keuangan': 'Laporan Keuangan',
     'laporan-aset': 'Laporan Aset',
